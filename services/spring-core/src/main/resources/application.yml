@@ -1,0 +1,25 @@
+spring:
+  application:
+    name: kfs-spring-core
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/kfs_compliance}
+    username: ${SPRING_DATASOURCE_USERNAME:kfs_admin}
+    password: ${SPRING_DATASOURCE_PASSWORD:kfs_dev_password_change_me}
+    driver-class-name: org.postgresql.Driver
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+kfs:
+  python-llm:
+    base-url: ${PYTHON_LLM_BASE_URL:http://localhost:8000}
+    internal-token: ${INTERNAL_SERVICE_TOKEN:dev-internal-token-change-me}
+    connect-timeout-seconds: 2
+    read-timeout-seconds: 120
+
