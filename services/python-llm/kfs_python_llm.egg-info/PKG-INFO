@@ -1,0 +1,22 @@
+Metadata-Version: 2.4
+Name: kfs-python-llm
+Version: 0.1.0
+Summary: Dual-mode LLM gateway and MIT PDF ingestion service for Code-as-Auditor RBI KFS
+Requires-Python: >=3.12
+Requires-Dist: fastapi>=0.115.0
+Requires-Dist: uvicorn[standard]>=0.32.0
+Requires-Dist: pydantic>=2.9.0
+Requires-Dist: pydantic-settings>=2.6.0
+Requires-Dist: instructor>=1.7.0
+Requires-Dist: openai>=1.55.0
+Requires-Dist: httpx>=0.27.0
+Requires-Dist: tenacity>=9.0.0
+Requires-Dist: docling>=2.59.0
+Requires-Dist: pypdfium2>=4.30.0
+Requires-Dist: rapidocr>=3.0.0
+Requires-Dist: onnxruntime>=1.24.0
+Requires-Dist: reportlab>=4.2.0
+Requires-Dist: pillow>=11.0.0
+Provides-Extra: dev
+Requires-Dist: pytest>=8.3.0; extra == "dev"
+Requires-Dist: pytest-asyncio>=0.24.0; extra == "dev"
