@@ -1,0 +1,94 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg18
+    container_name: kfs-postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-kfs_compliance}
+      POSTGRES_USER: ${POSTGRES_USER:-kfs_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-kfs_dev_password_change_me}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    networks:
+      - app_net
+      - airgap_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-kfs_admin} -d ${POSTGRES_DB:-kfs_compliance}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    mem_limit: 512m
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: kfs-ollama
+    profiles: ["airgap-container"]
+    volumes:
+      - ollama_data:/root/.ollama
+    networks:
+      - airgap_net
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  python-llm:
+    build:
+      context: ./services/python-llm
+    container_name: kfs-python-llm
+    environment:
+      COMPLIANCE_LLM_MODE: ${COMPLIANCE_LLM_MODE:-AIRGAPPED}
+      LLM_PROVIDER: ${LLM_PROVIDER:-ollama}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:7b}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      DOCLING_ARTIFACTS_PATH: /app/models/docling
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-dev-internal-token-change-me}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./models/docling:/app/models/docling
+    ports:
+      - "${PYTHON_LLM_PORT:-8000}:8000"
+    networks:
+      - app_net
+      - airgap_net
+    mem_limit: 3g
+
+  spring-core:
+    build:
+      context: ./services/spring-core
+    container_name: kfs-spring-core
+    depends_on:
+      postgres:
+        condition: service_healthy
+      python-llm:
+        condition: service_healthy
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-kfs_compliance}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-kfs_admin}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-kfs_dev_password_change_me}
+      PYTHON_LLM_BASE_URL: http://python-llm:8000
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-dev-internal-token-change-me}
+    ports:
+      - "${SPRING_PORT:-8080}:8080"
+    networks:
+      - app_net
+      - airgap_net
+    mem_limit: 1g
+
+networks:
+  app_net:
+    driver: bridge
+  airgap_net:
+    driver: bridge
+    internal: true
+
+volumes:
+  postgres_data:
+  ollama_data:
+

@@ -1,0 +1,11 @@
+research_workspace/
+.venv/
+.pytest_cache/
+__pycache__/
+*.pyc
+.env
+target/
+.mvn/
+models/
+fixtures/rbi/*.pdf
+*.log
