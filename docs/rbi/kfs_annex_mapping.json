@@ -1,0 +1,47 @@
+{
+  "schema_version": "1.0.0",
+  "rbi_master_directions": [
+    "RBI (NBFCs - Responsible Business Conduct) Directions, 2025 (Para 29, Annex I; Para 30; Para 34(8)-(9))",
+    "RBI (Commercial Banks - Responsible Business Conduct) Directions, 2025 (Para 348, Annex XIII; Para 351)",
+    "RBI (NBFCs - Credit Facilities) Directions, 2025 (Chapter III, Paras 6-12)"
+  ],
+  "legacy_circulars": [
+    "RBI/2024-25/18 DOR.STR.REC.13/13.03.00/2024-25 (2024-04-15, consolidated 2025-11-28)",
+    "RBI/2023-24/53 DoR.MCS.REC.28/01.01.001/2023-24 (2023-08-18, consolidated 2025-11-28)",
+    "RBI/2025-26/36 DOR.STR.REC.19/21.07.001/2025-26 (2025-05-08, consolidated 2025-11-28)"
+  ],
+  "part_1_quantitative_fields": [
+    {"sl_no": "1", "key": "proposal_account_no", "label": "Loan proposal / account No.", "type": "string"},
+    {"sl_no": "1b", "key": "loan_type", "label": "Type of Loan", "type": "string"},
+    {"sl_no": "2", "key": "sanctioned_amount_inr", "label": "Sanctioned Loan amount (in Rupees)", "type": "decimal_string"},
+    {"sl_no": "3", "key": "disbursal_schedule", "label": "Disbursal schedule", "type": "string"},
+    {"sl_no": "4", "key": "loan_term", "label": "Loan term (year/months/days)", "type": "string"},
+    {"sl_no": "5", "key": "epi_details", "label": "Instalment details (Type, Number of EPIs, EPI amount, Commencement)", "type": "object"},
+    {"sl_no": "6", "key": "interest_rate_and_type", "label": "Interest rate (%) and type (fixed or floating or hybrid)", "type": "object"},
+    {"sl_no": "6b", "key": "floating_interest_benchmark", "label": "Additional Information in case of Floating rate of interest", "type": "object"},
+    {"sl_no": "7", "key": "fee_charges_summary", "label": "Fee / Charges payable (A: to RE, B: to third party through RE)", "type": "object"},
+    {"sl_no": "8", "key": "apr_percent", "label": "Annual Percentage Rate (APR) (%)", "type": "decimal_string"},
+    {"sl_no": "9", "key": "contingent_charges", "label": "Details of Contingent Charges (Penal charges, Foreclosure, Switching)", "type": "object"}
+  ],
+  "part_2_qualitative_fields": [
+    {"sl_no": "P2.1", "key": "recovery_agent_clause", "label": "Clause of Loan agreement relating to engagement of recovery agents", "type": "string"},
+    {"sl_no": "P2.2", "key": "grievance_redressal_clause", "label": "Clause of Loan agreement which details grievance redressal mechanism", "type": "string"},
+    {"sl_no": "P2.3", "key": "nodal_grievance_officer_contact", "label": "Phone number and email id of the nodal grievance redressal officer", "type": "string"},
+    {"sl_no": "P2.4", "key": "securitization_transfer_disclosure", "label": "Whether the loan is, or in future maybe, subject to transfer to other REs or securitisation", "type": "string"},
+    {"sl_no": "P2.5", "key": "collaborative_lending_details", "label": "In case of lending under collaborative lending arrangements (name, proportion, blended rate)", "type": "object"},
+    {"sl_no": "P2.6", "key": "cooling_off_period_days", "label": "Cooling off/look-up period, in terms of RE's board approved policy, during which borrower shall not be charged any penalty on prepayment of loan", "type": "integer_or_string"},
+    {"sl_no": "P2.7", "key": "lsp_acting_as_recovery_agent", "label": "Details of LSP acting as recovery agent and authorized to approach the borrower", "type": "string"}
+  ],
+  "annex_b_apr_benchmark": {
+    "sanctioned_amount_inr": "20000.00",
+    "tenure_months": 24,
+    "epi_inr": "970.00",
+    "interest_rate_percent": "15.00",
+    "total_interest_inr": "3274.00",
+    "fees_to_re_inr": "240.00",
+    "fees_third_party_via_re_inr": "160.00",
+    "net_disbursed_amount_inr": "19600.00",
+    "expected_apr_percent": "17.07"
+  }
+}
+
