@@ -9,6 +9,11 @@ spring:
     username: ${SPRING_DATASOURCE_USERNAME:kfs_admin}
     password: ${SPRING_DATASOURCE_PASSWORD:kfs_dev_password_change_me}
     driver-class-name: org.postgresql.Driver
+    hikari:
+      maximum-pool-size: 16
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
 
 management:
   endpoints:
@@ -22,4 +27,7 @@ kfs:
     internal-token: ${INTERNAL_SERVICE_TOKEN:dev-internal-token-change-me}
     connect-timeout-seconds: 2
     read-timeout-seconds: 120
-
+  engine:
+    max-ast-depth: 32
+    cel-enabled: true
+    notify-listener-enabled: ${KFS_NOTIFY_LISTENER_ENABLED:true}
