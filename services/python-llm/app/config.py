@@ -50,6 +50,14 @@ class Settings(BaseSettings):
         default="dev-internal-token-change-me",
         alias="INTERNAL_SERVICE_TOKEN",
     )
+    compliance_dev_profile: str = Field(
+        default="LAPTOP_16GB",
+        alias="COMPLIANCE_DEV_PROFILE",
+    )
+    ollama_keep_alive: str | int = Field(
+        default=0,
+        alias="OLLAMA_KEEP_ALIVE",
+    )
     request_timeout_seconds: float = Field(default=60.0, alias="LLM_REQUEST_TIMEOUT_S")
     token_budget_per_call: int = Field(default=6000, alias="LLM_TOKEN_BUDGET")
 

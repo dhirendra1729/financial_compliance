@@ -1,12 +1,77 @@
-"""FastAPI entrypoint for the Code-as-Auditor Python LLM & PDF Ingestion Service."""
+"""FastAPI entrypoint for the Code-as-Auditor Python LLM & Ingestion Service."""
 
 from __future__ import annotations
 
+import asyncio
 from contextlib import asynccontextmanager
+from typing import Any
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, Header, HTTPException, status
+from pydantic import BaseModel, ConfigDict, Field
 
-from app.config import get_settings
+from app.compiler.clause_segmenter import segment_clauses
+from app.compiler.irac_compiler import CompiledClauseArtifact, compile_clause_with_repair
+from app.compiler.metrics_scorer import score_compiled_clauses
+from app.config import Settings, get_settings
+from app.ingestion.subprocess_docling import extract_document
+
+# 16 GB laptop rule: never overlap Docling/PyTorch allocations and Ollama 7B VRAM usage.
+INFERENCE_SEMAPHORE = asyncio.Semaphore(1)
+
+
+class IngestRegulationRequest(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    rule_id: str = Field(alias="ruleId")
+    issuer: str
+    jurisdiction: str
+    domain_pack: str = Field(default="GENERAL", alias="domainPack")
+    title: str
+    citation_ref: str = Field(default="UNSPECIFIED", alias="citationRef")
+    source_type: str = Field(default="text", alias="sourceType")
+    raw_content: str | None = Field(default=None, alias="rawContent")
+    file_path: str | None = Field(default=None, alias="filePath")
+
+
+class CompiledClauseResponse(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    clauseId: str
+    citationRef: str
+    sourceText: str
+    applicabilityAst: dict[str, Any]
+    ruleAst: dict[str, Any]
+    astSha256: str
+    deoGenFixtures: list[dict[str, Any]]
+    citationEdges: list[dict[str, str]]
+
+
+class CompileMetricsResponse(BaseModel):
+    totalClauses: int
+    schemaValidRate: float
+    boundaryFixturePassRate: float
+    astRoundTripRate: float
+    citationGroundednessRate: float
+    humanEditDistanceRatio: float
+
+
+class IngestRegulationResponse(BaseModel):
+    status: str
+    modelUsed: str
+    parsedText: str
+    clauses: list[CompiledClauseResponse]
+    metrics: CompileMetricsResponse
+
+
+def require_internal_token(
+    x_internal_service_token: str | None = Header(default=None),
+    settings: Settings = Depends(get_settings),
+) -> None:
+    if not x_internal_service_token or x_internal_service_token != settings.internal_service_token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or missing X-Internal-Service-Token",
+        )
 
 
 @asynccontextmanager
@@ -34,3 +99,75 @@ async def health() -> dict[str, str]:
         "model": settings.ollama_model,
     }
 
+
+def _compile_clauses_sync(
+    *,
+    req: IngestRegulationRequest,
+    settings: Settings,
+    instructor_client: Any | None = None,
+) -> tuple[str, list[CompiledClauseArtifact]]:
+    extracted = extract_document(
+        source_type=req.source_type,
+        raw_content=req.raw_content,
+        file_path=req.file_path,
+        artifacts_path=settings.docling_artifacts_path,
+    )
+    clauses = segment_clauses(extracted.markdown_text, default_citation_ref=req.citation_ref)
+    if not clauses:
+        raise ValueError("Extracted regulatory document produced zero clauses")
+
+    artifacts = [
+        compile_clause_with_repair(
+            clause,
+            jurisdiction=req.jurisdiction,
+            title=req.title,
+            settings=settings,
+            instructor_client=instructor_client,
+            unload_after=(idx == len(clauses) - 1),
+        )
+        for idx, clause in enumerate(clauses)
+    ]
+    return extracted.markdown_text, artifacts
+
+
+@app.post(
+    "/v1/internal/ingest-regulation",
+    response_model=IngestRegulationResponse,
+    dependencies=[Depends(require_internal_token)],
+)
+async def ingest_regulation(
+    req: IngestRegulationRequest,
+    settings: Settings = Depends(get_settings),
+) -> IngestRegulationResponse:
+    async with INFERENCE_SEMAPHORE:
+        parsed_text, artifacts = await asyncio.to_thread(
+            _compile_clauses_sync, req=req, settings=settings
+        )
+
+    scorecard = score_compiled_clauses(artifacts)
+    return IngestRegulationResponse(
+        status="REVIEW_PENDING",
+        modelUsed=settings.ollama_model,
+        parsedText=parsed_text,
+        clauses=[
+            CompiledClauseResponse(
+                clauseId=a.clause_id,
+                citationRef=a.citation_ref,
+                sourceText=a.source_text,
+                applicabilityAst=a.applicability_ast,
+                ruleAst=a.rule_ast,
+                astSha256=a.ast_sha256,
+                deoGenFixtures=a.deo_gen_fixtures,
+                citationEdges=a.citation_edges,
+            )
+            for a in artifacts
+        ],
+        metrics=CompileMetricsResponse(
+            totalClauses=scorecard.total_clauses,
+            schemaValidRate=scorecard.schema_valid_rate,
+            boundaryFixturePassRate=scorecard.boundary_fixture_pass_rate,
+            astRoundTripRate=scorecard.ast_round_trip_rate,
+            citationGroundednessRate=scorecard.citation_groundedness_rate,
+            humanEditDistanceRatio=scorecard.human_edit_distance_ratio,
+        ),
+    )
