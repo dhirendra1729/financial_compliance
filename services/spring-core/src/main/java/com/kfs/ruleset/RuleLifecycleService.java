@@ -1,0 +1,328 @@
+package com.kfs.ruleset;
+
+import com.kfs.client.PythonLlmClient;
+import com.kfs.engine.applicability.RuleApplicabilityEvaluator;
+import com.kfs.engine.applicability.RuleApplicabilityEvaluator.ApplicabilityDecision;
+import com.kfs.engine.ast.EvaluationContext;
+import com.kfs.engine.ast.RuleEvaluator;
+import com.kfs.engine.ast.RuleNode;
+import com.kfs.engine.ast.TraceNode;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.ObjectMapper;
+
+/**
+ * Enforces the human-in-the-loop rule lifecycle:
+ * DRAFT / REVIEW_PENDING -> APPROVED -> ACTIVE -> SUPERSEDED / REPEALED.
+ * LLM-compiled rules NEVER auto-activate.
+ */
+@Service
+public class RuleLifecycleService {
+
+    public record IngestCommand(
+            String ruleId,
+            String issuer,
+            String jurisdiction,
+            String domainPack,
+            String title,
+            String citationRef,
+            LocalDate validFrom,
+            LocalDate validTo,
+            String amendmentType,
+            UUID supersedesVersionId,
+            String sourceType,
+            String rawContent,
+            String filePath
+    ) {}
+
+    public record ManualDraftCommand(
+            String ruleId,
+            String issuer,
+            String jurisdiction,
+            String domainPack,
+            String title,
+            String citationRef,
+            LocalDate validFrom,
+            LocalDate validTo,
+            String amendmentType,
+            UUID supersedesVersionId,
+            String sourceText,
+            String applicabilityAstJson,
+            String ruleAstJson,
+            String deoGenFixturesJson,
+            String compileMetricsJson
+    ) {}
+
+    public record RuleEvaluationResult(
+            String ruleId,
+            UUID ruleVersionId,
+            int versionNum,
+            String jurisdiction,
+            String citationRef,
+            ApplicabilityDecision applicability,
+            TraceNode trace
+    ) {}
+
+    private final RuleRepository ruleRepository;
+    private final RuleCacheService ruleCacheService;
+    private final RuleApplicabilityEvaluator applicabilityEvaluator;
+    private final RuleEvaluator ruleEvaluator;
+    private final PythonLlmClient pythonLlmClient;
+    private final ObjectMapper objectMapper;
+
+    public RuleLifecycleService(
+            RuleRepository ruleRepository,
+            RuleCacheService ruleCacheService,
+            RuleApplicabilityEvaluator applicabilityEvaluator,
+            RuleEvaluator ruleEvaluator,
+            PythonLlmClient pythonLlmClient,
+            ObjectMapper objectMapper
+    ) {
+        this.ruleRepository = ruleRepository;
+        this.ruleCacheService = ruleCacheService;
+        this.applicabilityEvaluator = applicabilityEvaluator;
+        this.ruleEvaluator = ruleEvaluator;
+        this.pythonLlmClient = pythonLlmClient;
+        this.objectMapper = objectMapper;
+    }
+
+    @Transactional
+    public List<RuleVersionRecord> ingestRegulation(IngestCommand cmd) {
+        PythonLlmClient.IngestRegulationResponse response = pythonLlmClient.ingestRegulation(
+                new PythonLlmClient.IngestRegulationRequest(
+                        cmd.ruleId(),
+                        cmd.issuer(),
+                        cmd.jurisdiction(),
+                        cmd.domainPack(),
+                        cmd.title(),
+                        cmd.citationRef(),
+                        cmd.sourceType() != null ? cmd.sourceType() : "text",
+                        cmd.rawContent(),
+                        cmd.filePath()
+                )
+        );
+        if (response == null || response.clauses() == null || response.clauses().isEmpty()) {
+            throw new IllegalStateException("Ingestion service returned zero compiled clauses");
+        }
+
+        String metricsJson = response.metrics() != null
+                ? objectMapper.writeValueAsString(response.metrics())
+                : "{}";
+
+        List<RuleVersionRecord> inserted = new ArrayList<>();
+        for (int i = 0; i < response.clauses().size(); i++) {
+            PythonLlmClient.CompiledClauseDto clause = response.clauses().get(i);
+            String effectiveRuleId = response.clauses().size() == 1
+                    ? cmd.ruleId()
+                    : cmd.ruleId() + "__" + (clause.clauseId() != null ? clause.clauseId() : ("C" + (i + 1)));
+
+            String appJson = objectMapper.writeValueAsString(clause.applicabilityAst());
+            String ruleJson = objectMapper.writeValueAsString(clause.ruleAst());
+            // Fail-closed validation: AST must deserialize cleanly into closed RuleNode hierarchy.
+            ruleCacheService.parseAst(appJson);
+            ruleCacheService.parseAst(ruleJson);
+
+            ruleRepository.upsertRuleHeader(
+                    effectiveRuleId,
+                    cmd.issuer(),
+                    cmd.jurisdiction(),
+                    cmd.domainPack(),
+                    cmd.title()
+            );
+            int versionNum = ruleRepository.nextVersionNum(effectiveRuleId);
+            String fixturesJson = clause.deoGenFixtures() != null
+                    ? objectMapper.writeValueAsString(clause.deoGenFixtures())
+                    : "[]";
+            String sha = (clause.astSha256() != null && clause.astSha256().length() == 64)
+                    ? clause.astSha256()
+                    : sha256Hex(ruleJson);
+
+            UUID versionId = ruleRepository.insertVersion(
+                    effectiveRuleId,
+                    versionNum,
+                    "REVIEW_PENDING",
+                    cmd.validFrom(),
+                    cmd.validTo(),
+                    cmd.supersedesVersionId(),
+                    cmd.amendmentType(),
+                    clause.citationRef() != null ? clause.citationRef() : cmd.citationRef(),
+                    clause.sourceText(),
+                    appJson,
+                    ruleJson,
+                    sha,
+                    fixturesJson,
+                    metricsJson
+            );
+
+            if (clause.citationEdges() != null) {
+                for (Map<String, String> edge : clause.citationEdges()) {
+                    String edgeType = edge.getOrDefault("edge_type", "REFERENCES");
+                    String targetRef = edge.getOrDefault("target_ref", "");
+                    if (!targetRef.isBlank()) {
+                        ruleRepository.insertCitationEdge(versionId, edgeType, targetRef);
+                    }
+                }
+            }
+            inserted.add(ruleRepository.findVersionById(versionId).orElseThrow());
+        }
+        return inserted;
+    }
+
+    @Transactional
+    public RuleVersionRecord submitReviewPendingDraft(ManualDraftCommand cmd) {
+        ruleCacheService.parseAst(cmd.applicabilityAstJson());
+        ruleCacheService.parseAst(cmd.ruleAstJson());
+
+        ruleRepository.upsertRuleHeader(
+                cmd.ruleId(),
+                cmd.issuer(),
+                cmd.jurisdiction(),
+                cmd.domainPack(),
+                cmd.title()
+        );
+        int nextVer = ruleRepository.nextVersionNum(cmd.ruleId());
+        String sha = sha256Hex(cmd.ruleAstJson());
+        UUID id = ruleRepository.insertVersion(
+                cmd.ruleId(),
+                nextVer,
+                "REVIEW_PENDING",
+                cmd.validFrom(),
+                cmd.validTo(),
+                cmd.supersedesVersionId(),
+                cmd.amendmentType(),
+                cmd.citationRef(),
+                cmd.sourceText(),
+                cmd.applicabilityAstJson(),
+                cmd.ruleAstJson(),
+                sha,
+                cmd.deoGenFixturesJson(),
+                cmd.compileMetricsJson()
+        );
+        return ruleRepository.findVersionById(id).orElseThrow();
+    }
+
+    @Transactional
+    public RuleVersionRecord approveVersion(UUID versionId, String approvedBy, String reviewNotes) {
+        if (approvedBy == null || approvedBy.isBlank()) {
+            throw new IllegalArgumentException("approvedBy must be non-blank for human sign-off");
+        }
+        RuleVersionRecord rec = ruleRepository.findVersionById(versionId)
+                .orElseThrow(() -> new IllegalArgumentException("Rule version not found: " + versionId));
+        if (!"DRAFT".equals(rec.status()) && !"REVIEW_PENDING".equals(rec.status())) {
+            throw new IllegalStateException("Only DRAFT or REVIEW_PENDING can be approved; found " + rec.status());
+        }
+        ruleCacheService.parseAst(rec.applicabilityAstJson());
+        ruleCacheService.parseAst(rec.ruleAstJson());
+
+        ruleRepository.approveVersion(versionId, approvedBy.trim(), reviewNotes);
+        return ruleRepository.findVersionById(versionId).orElseThrow();
+    }
+
+    @Transactional
+    public RuleVersionRecord activateVersion(UUID versionId, String approvedBy, String reviewNotes) {
+        if (approvedBy == null || approvedBy.isBlank()) {
+            throw new IllegalArgumentException("approvedBy must be non-blank to activate a rule");
+        }
+        RuleVersionRecord rec = ruleRepository.findVersionById(versionId)
+                .orElseThrow(() -> new IllegalArgumentException("Rule version not found: " + versionId));
+        if (!"APPROVED".equals(rec.status())) {
+            throw new IllegalStateException(
+                    "Fail-closed gate: version must be APPROVED before activation (current status=" + rec.status() + ")"
+            );
+        }
+        ruleCacheService.parseAst(rec.applicabilityAstJson());
+        ruleCacheService.parseAst(rec.ruleAstJson());
+
+        if (rec.supersedesVersionId() != null) {
+            ruleRepository.supersedeVersion(rec.supersedesVersionId(), rec.validFrom());
+        }
+
+        ruleRepository.activateVersion(versionId, approvedBy.trim(), reviewNotes);
+        ruleRepository.notifyRuleActivated(rec.ruleId());
+        ruleCacheService.invalidateAll();
+        return ruleRepository.findVersionById(versionId).orElseThrow();
+    }
+
+    @Transactional
+    public RuleVersionRecord repealVersion(UUID versionId, LocalDate repealDate, String approvedBy, String reviewNotes) {
+        if (approvedBy == null || approvedBy.isBlank()) {
+            throw new IllegalArgumentException("approvedBy must be non-blank to repeal a rule");
+        }
+        RuleVersionRecord rec = ruleRepository.findVersionById(versionId)
+                .orElseThrow(() -> new IllegalArgumentException("Rule version not found: " + versionId));
+        ruleRepository.repealVersion(
+                versionId,
+                repealDate != null ? repealDate : LocalDate.now(),
+                approvedBy.trim(),
+                reviewNotes
+        );
+        ruleRepository.notifyRuleActivated(rec.ruleId());
+        ruleCacheService.invalidateAll();
+        return ruleRepository.findVersionById(versionId).orElseThrow();
+    }
+
+    public List<RuleVersionRecord> getReviewQueue() {
+        return ruleRepository.findReviewQueue();
+    }
+
+    public List<RuleEvaluationResult> evaluateAsOf(EvaluationContext ctx) {
+        LocalDate effectiveDate = ctx.asOfDate() != null ? ctx.asOfDate() : LocalDate.now();
+        EvaluationContext effectiveCtx = ctx.asOfDate() != null
+                ? ctx
+                : new EvaluationContext(
+                        ctx.companyId(),
+                        ctx.companyType(),
+                        ctx.operatingStates(),
+                        ctx.targetState(),
+                        effectiveDate,
+                        ctx.facts()
+                );
+        List<RuleCacheService.CompiledRuleEntry> entries = ruleCacheService.getActiveRulesAsOf(effectiveDate);
+
+        List<RuleEvaluationResult> results = new ArrayList<>(entries.size());
+        for (RuleCacheService.CompiledRuleEntry entry : entries) {
+            ApplicabilityDecision appDecision = applicabilityEvaluator.checkApplicability(
+                    entry.applicabilityAst(), effectiveCtx);
+            TraceNode trace = appDecision.applicable()
+                    ? ruleEvaluator.evaluate(entry.ruleAst(), effectiveCtx)
+                    : new TraceNode(
+                            "applicability",
+                            "APPLICABILITY",
+                            appDecision.status(),
+                            "Excluded by applicability AST (" + appDecision.status() + ")",
+                            List.of(),
+                            Map.of(),
+                            List.of(appDecision.trace())
+                    );
+            results.add(new RuleEvaluationResult(
+                    entry.record().ruleId(),
+                    entry.record().ruleVersionId(),
+                    entry.record().versionNum(),
+                    entry.record().jurisdiction(),
+                    entry.record().citationRef(),
+                    appDecision,
+                    trace
+            ));
+        }
+        return results;
+    }
+
+    private static String sha256Hex(String input) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] digest = md.digest(input.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 unavailable", e);
+        }
+    }
+}
