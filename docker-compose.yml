@@ -2,6 +2,14 @@ services:
   postgres:
     image: pgvector/pgvector:pg18
     container_name: kfs-postgres
+    command:
+      - "postgres"
+      - "-c"
+      - "shared_buffers=512MB"
+      - "-c"
+      - "work_mem=8MB"
+      - "-c"
+      - "maintenance_work_mem=128MB"
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-kfs_compliance}
       POSTGRES_USER: ${POSTGRES_USER:-kfs_admin}
@@ -18,12 +26,18 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
-    mem_limit: 512m
+    mem_limit: 768m
 
   ollama:
     image: ollama/ollama:latest
     container_name: kfs-ollama
     profiles: ["airgap-container"]
+    environment:
+      OLLAMA_MAX_LOADED_MODELS: 1
+      OLLAMA_NUM_PARALLEL: 1
+      OLLAMA_KEEP_ALIVE: 0
+      OLLAMA_FLASH_ATTENTION: 1
+      OLLAMA_KV_CACHE_TYPE: q8_0
     volumes:
       - ollama_data:/root/.ollama
     networks:
@@ -40,9 +54,11 @@ services:
     container_name: kfs-python-llm
     environment:
       COMPLIANCE_LLM_MODE: ${COMPLIANCE_LLM_MODE:-AIRGAPPED}
+      COMPLIANCE_DEV_PROFILE: ${COMPLIANCE_DEV_PROFILE:-LAPTOP_16GB}
       LLM_PROVIDER: ${LLM_PROVIDER:-ollama}
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
       OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:7b}
+      OLLAMA_KEEP_ALIVE: ${OLLAMA_KEEP_ALIVE:-0}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
@@ -74,6 +90,7 @@ services:
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-kfs_dev_password_change_me}
       PYTHON_LLM_BASE_URL: http://python-llm:8000
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-dev-internal-token-change-me}
+      JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--Xms256m -Xmx512m -XX:MaxMetaspaceSize=192m -Xss256k}
     ports:
       - "${SPRING_PORT:-8080}:8080"
     networks:
@@ -91,4 +108,3 @@ networks:
 volumes:
   postgres_data:
   ollama_data:
-
