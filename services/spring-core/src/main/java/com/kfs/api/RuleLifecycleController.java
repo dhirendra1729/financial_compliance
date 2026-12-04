@@ -5,7 +5,10 @@ import com.kfs.ruleset.RuleLifecycleService;
 import com.kfs.ruleset.RuleLifecycleService.IngestCommand;
 import com.kfs.ruleset.RuleLifecycleService.ManualDraftCommand;
 import com.kfs.ruleset.RuleLifecycleService.RuleEvaluationResult;
+import com.kfs.ruleset.RulePackLoaderService;
 import com.kfs.ruleset.RuleVersionRecord;
+import java.io.IOException;
+import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -38,10 +41,33 @@ public class RuleLifecycleController {
             Map<String, Object> facts
     ) {}
 
-    private final RuleLifecycleService lifecycleService;
+    public record LoadPackRequest(
+            String yamlPath,
+            boolean activateWithApproval,
+            String approvedBy,
+            String reviewNotes
+    ) {}
 
-    public RuleLifecycleController(RuleLifecycleService lifecycleService) {
+    private final RuleLifecycleService lifecycleService;
+    private final RulePackLoaderService packLoaderService;
+
+    public RuleLifecycleController(
+            RuleLifecycleService lifecycleService,
+            RulePackLoaderService packLoaderService
+    ) {
         this.lifecycleService = lifecycleService;
+        this.packLoaderService = packLoaderService;
+    }
+
+    @PostMapping("/packs/load")
+    public ResponseEntity<List<RuleVersionRecord>> loadPack(@RequestBody LoadPackRequest request) throws IOException {
+        List<RuleVersionRecord> loaded = packLoaderService.loadPack(
+                Path.of(request.yamlPath()),
+                request.activateWithApproval(),
+                request.approvedBy(),
+                request.reviewNotes()
+        );
+        return ResponseEntity.status(HttpStatus.CREATED).body(loaded);
     }
 
     @PostMapping("/ingest")

@@ -1,0 +1,249 @@
+package com.kfs.audit;
+
+import com.kfs.client.PythonLlmClient;
+import com.kfs.client.PythonLlmClient.AuditDocumentInputDto;
+import com.kfs.client.PythonLlmClient.AuditExtractRequest;
+import com.kfs.client.PythonLlmClient.AuditExtractResponse;
+import com.kfs.engine.ast.EvaluationContext;
+import com.kfs.engine.ast.Verdict;
+import com.kfs.ruleset.RuleLifecycleService;
+import com.kfs.ruleset.RuleLifecycleService.RuleEvaluationResult;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.LocalDate;
+import java.util.HexFormat;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.ObjectMapper;
+
+/**
+ * Orchestrates multi-jurisdiction document compliance audits:
+ * Python pre-flattening IPI scan + datamarked span extraction -> deterministic Java RuleNode evaluation
+ * -> fail-closed INDETERMINATE escalation & persistence in cases.document_audits.
+ */
+@Service
+public class DocumentAuditService {
+
+    public record DocumentAuditResult(
+            UUID auditRunId,
+            String companyId,
+            String companyType,
+            String targetState,
+            LocalDate asOfDate,
+            String overallVerdict,
+            String docSha256,
+            List<String> ipiFlags,
+            List<String> unverifiedFields,
+            List<String> missingFields,
+            List<RuleEvaluationResult> ruleResults
+    ) {}
+
+    private final PythonLlmClient pythonLlmClient;
+    private final RuleLifecycleService ruleLifecycleService;
+    private final DocumentAuditRepository auditRepository;
+    private final ObjectMapper objectMapper;
+
+    public DocumentAuditService(
+            PythonLlmClient pythonLlmClient,
+            RuleLifecycleService ruleLifecycleService,
+            DocumentAuditRepository auditRepository,
+            ObjectMapper objectMapper
+    ) {
+        this.pythonLlmClient = pythonLlmClient;
+        this.ruleLifecycleService = ruleLifecycleService;
+        this.auditRepository = auditRepository;
+        this.objectMapper = objectMapper;
+    }
+
+    @Transactional
+    public DocumentAuditResult auditDocuments(
+            String companyId,
+            String companyType,
+            List<String> operatingStates,
+            String targetState,
+            LocalDate asOfDate,
+            List<AuditDocumentInputDto> documents
+    ) {
+        AuditExtractResponse extracted = pythonLlmClient.extractDocumentFacts(
+                new AuditExtractRequest(companyId, documents)
+        );
+        return evaluateAndPersist(
+                companyId,
+                companyType,
+                operatingStates,
+                targetState,
+                asOfDate,
+                extracted.docSha256(),
+                extracted.facts(),
+                extracted.ipiFlags(),
+                extracted.unverifiedFields(),
+                extracted.missingFields()
+        );
+    }
+
+    @Transactional
+    public DocumentAuditResult auditPreExtractedFacts(
+            String companyId,
+            String companyType,
+            List<String> operatingStates,
+            String targetState,
+            LocalDate asOfDate,
+            String docSha256,
+            Map<String, Object> facts,
+            List<String> ipiFlags,
+            List<String> unverifiedFields,
+            List<String> extractorMissingFields
+    ) {
+        String effectiveSha = (docSha256 != null && docSha256.length() == 64)
+                ? docSha256
+                : sha256Hex(objectMapper.writeValueAsString(facts != null ? facts : Map.of()));
+        return evaluateAndPersist(
+                companyId,
+                companyType,
+                operatingStates,
+                targetState,
+                asOfDate,
+                effectiveSha,
+                facts,
+                ipiFlags,
+                unverifiedFields,
+                extractorMissingFields
+        );
+    }
+
+    public Optional<DocumentAuditRecord> getAudit(UUID auditRunId) {
+        return auditRepository.findById(auditRunId);
+    }
+
+    private DocumentAuditResult evaluateAndPersist(
+            String companyId,
+            String companyType,
+            List<String> operatingStates,
+            String targetState,
+            LocalDate asOfDate,
+            String docSha256,
+            Map<String, Object> rawFacts,
+            List<String> rawIpiFlags,
+            List<String> rawUnverified,
+            List<String> rawExtractorMissing
+    ) {
+        LocalDate effectiveDate = asOfDate != null ? asOfDate : LocalDate.now();
+        Map<String, Object> facts = rawFacts != null ? rawFacts : Map.of();
+        List<String> ipiFlags = rawIpiFlags != null ? rawIpiFlags : List.of();
+        List<String> unverified = rawUnverified != null ? rawUnverified : List.of();
+        List<String> extractorMissing = rawExtractorMissing != null ? rawExtractorMissing : List.of();
+
+        EvaluationContext ctx = new EvaluationContext(
+                companyId,
+                companyType,
+                operatingStates != null ? operatingStates : List.of(),
+                targetState,
+                effectiveDate,
+                facts
+        );
+
+        List<RuleEvaluationResult> results = ruleLifecycleService.evaluateAsOf(ctx);
+
+        Set<String> allMissing = new LinkedHashSet<>(extractorMissing);
+        allMissing.addAll(unverified);
+        boolean anyFail = false;
+        boolean anyIndeterminate = !unverified.isEmpty() || !ipiFlags.isEmpty();
+        boolean anyApplicable = false;
+        boolean anyExempt = false;
+
+        for (RuleEvaluationResult r : results) {
+            if (!r.applicability().applicable()) {
+                if (r.applicability().status() == Verdict.NOT_APPLICABLE_EXEMPT) {
+                    anyExempt = true;
+                } else if (r.applicability().status() == Verdict.INDETERMINATE) {
+                    anyIndeterminate = true;
+                    collectMissing(r.applicability().trace(), allMissing);
+                }
+                continue;
+            }
+            anyApplicable = true;
+            Verdict v = r.trace().verdict();
+            if (v == Verdict.FAIL) {
+                anyFail = true;
+            } else if (v == Verdict.INDETERMINATE) {
+                anyIndeterminate = true;
+                collectMissing(r.trace(), allMissing);
+            }
+        }
+
+        String overallVerdict;
+        if (anyFail) {
+            overallVerdict = "FAIL";
+        } else if (anyIndeterminate || !allMissing.isEmpty() && !anyApplicable) {
+            overallVerdict = "INDETERMINATE";
+        } else if (!anyApplicable) {
+            overallVerdict = anyExempt ? "EXEMPTED" : "INDETERMINATE";
+        } else {
+            overallVerdict = "PASS";
+        }
+
+        List<String> missingList = List.copyOf(allMissing);
+        String ipiJson = objectMapper.writeValueAsString(ipiFlags);
+        String missingJson = objectMapper.writeValueAsString(missingList);
+        String traceJson = objectMapper.writeValueAsString(Map.of(
+                "unverifiedFields", unverified,
+                "rules", results
+        ));
+
+        UUID runId = auditRepository.insertAudit(
+                companyId,
+                companyType,
+                targetState,
+                effectiveDate,
+                overallVerdict,
+                docSha256,
+                ipiJson,
+                missingJson,
+                traceJson,
+                null
+        );
+
+        return new DocumentAuditResult(
+                runId,
+                companyId,
+                companyType,
+                targetState,
+                effectiveDate,
+                overallVerdict,
+                docSha256,
+                ipiFlags,
+                unverified,
+                missingList,
+                results
+        );
+    }
+
+    private static void collectMissing(com.kfs.engine.ast.TraceNode trace, Set<String> out) {
+        if (trace == null) return;
+        if (trace.missingFields() != null) {
+            out.addAll(trace.missingFields());
+        }
+        if (trace.children() != null) {
+            for (var child : trace.children()) {
+                collectMissing(child, out);
+            }
+        }
+    }
+
+    private static String sha256Hex(String input) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            return HexFormat.of().formatHex(md.digest(input.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 unavailable", e);
+        }
+    }
+}
+
