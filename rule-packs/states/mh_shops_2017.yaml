@@ -1,0 +1,44 @@
+packId: MH_SHOPS_2017
+issuer: GOVT_MAHARASHTRA
+jurisdiction: MH
+domainPack: STATE_LABOUR
+effectiveDate: "2017-12-19"
+rules:
+  - ruleId: MH_SHOPS_2017_REG_HOURS
+    title: Maharashtra Shops & Establishments Registration Window & Daily Hours Ceiling
+    citationRef: "Maharashtra Shops and Establishments (Regulation of Employment and Conditions of Service) Act, 2017 s.6, s.12"
+    amendmentType: ORIGINAL
+    sourceText: >-
+      Every commercial establishment in Maharashtra employing 10 or more workers shall apply for
+      registration within 60 days of business commencement (s.6), and no adult worker shall be
+      required to work more than 9 hours on any day (s.12).
+    applicabilityAst:
+      op: ALL_OF
+      nodeId: mh-shops-app
+      children:
+        - op: IN_SET
+          nodeId: mh-shops-state
+          fieldPath: target_state
+          allowedValues: ["MH"]
+          negate: false
+        - op: DECIMAL_CMP
+          nodeId: mh-shops-workers
+          leftFieldPath: adult_worker_count
+          operator: GTE
+          rightLiteral: 10
+    ruleAst:
+      op: ALL_OF
+      nodeId: mh-shops-rules
+      children:
+        - op: DATE_WITHIN_DAYS
+          nodeId: mh-shops-reg-60d
+          laterFieldPath: registration_application_date
+          earlierFieldPath: commencement_date
+          minDays: 0
+          maxDays: 60
+        - op: DECIMAL_CMP
+          nodeId: mh-shops-hours-9h
+          leftFieldPath: daily_work_hours
+          operator: LTE
+          rightLiteral: 9.0
+

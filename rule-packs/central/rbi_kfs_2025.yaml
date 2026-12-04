@@ -1,0 +1,153 @@
+packId: RBI_KFS_2025
+issuer: RBI
+jurisdiction: IN_FEDERAL
+domainPack: RBI_RETAIL_LENDING
+effectiveDate: "2025-11-28"
+rules:
+  - ruleId: KFS-RULE-01
+    title: RBI KFS Reducing-Balance IRR APR Parity
+    citationRef: "RBI (NBFCs - RBC) Directions 2025 Para 29 & Annex I; RBI/2024-25/18"
+    amendmentType: ORIGINAL
+    sourceText: >-
+      Every Regulated Entity shall compute and disclose the Annual Percentage Rate (APR) in the
+      Key Facts Statement using reducing-balance IRR on net disbursed amount (sanctioned principal
+      minus upfront fees to RE and third-party charges collected via RE).
+    applicabilityAst:
+      op: ALL_OF
+      nodeId: kfs01-app
+      children:
+        - op: IN_SET
+          nodeId: kfs01-re
+          fieldPath: company_type
+          allowedValues: ["RBI_NBFC", "RBI_SCHEDULED_BANK", "RBI_COOP_BANK", "RE_DIGITAL_LENDER"]
+          negate: false
+        - op: IN_SET
+          nodeId: kfs01-jur
+          fieldPath: target_state
+          allowedValues: ["IN_FEDERAL", "MH", "KA", "DL", "TN", "GJ", "ALL"]
+          negate: false
+    ruleAst:
+      op: APR_IRR_CHECK
+      nodeId: kfs01-apr
+      sanctionedAmountField: sanctioned_amount
+      feesToReField: fees_to_re
+      feesThirdPartyViaReField: fees_third_party_via_re
+      epiAmountField: epi_amount
+      tenureMonthsField: tenure_months
+      statedAprField: stated_apr_pct
+      tolerancePercent: 0.10
+
+  - ruleId: KFS-RULE-02
+    title: Undisclosed Fees & Prepayment Penalty Ban (Para 34(8)-(9))
+    citationRef: "RBI (NBFCs - RBC) Directions 2025 Para 30 & Para 34(8)-(9); RBI/2025-26/36"
+    amendmentType: ORIGINAL
+    sourceText: >-
+      Fees or charges included in the Loan Agreement that were not disclosed in the KFS shall not
+      be charged without explicit borrower consent. Microfinance/floating individual non-business
+      loans shall carry zero foreclosure or prepayment penalty (Para 34(8)-(9)).
+    applicabilityAst:
+      op: IN_SET
+      nodeId: kfs02-app
+      fieldPath: company_type
+      allowedValues: ["RBI_NBFC", "RBI_SCHEDULED_BANK", "RBI_COOP_BANK", "RE_DIGITAL_LENDER"]
+      negate: false
+    ruleAst:
+      op: ALL_OF
+      nodeId: kfs02-root
+      children:
+        - op: SET_DIFF_EMPTY
+          nodeId: kfs02-fee-diff
+          sourceSetField: sanction_fees_set
+          baselineSetField: kfs_fees_set
+          explicitConsentField: explicit_borrower_consent
+        - op: DECIMAL_CMP
+          nodeId: kfs02-prepay-ban
+          leftFieldPath: prepayment_penalty_pct
+          operator: EQ
+          rightLiteral: 0.0
+          tolerance: 0.001
+
+  - ruleId: KFS-RULE-03
+    title: Penal Charges Upfront Disclosure & Non-Capitalization
+    citationRef: "RBI (NBFCs - Credit Facilities) Directions 2025 Ch III; RBI/2023-24/53"
+    amendmentType: ORIGINAL
+    sourceText: >-
+      Penal charges for default shall not be capitalised and exact quantum/rate must be stated upfront
+      inside the KFS rather than redirecting the borrower solely to a website link.
+    applicabilityAst:
+      op: IN_SET
+      nodeId: kfs03-app
+      fieldPath: company_type
+      allowedValues: ["RBI_NBFC", "RBI_SCHEDULED_BANK", "RBI_COOP_BANK", "RE_DIGITAL_LENDER"]
+      negate: false
+    ruleAst:
+      op: ALL_OF
+      nodeId: kfs03-root
+      children:
+        - op: IN_SET
+          nodeId: kfs03-no-cap
+          fieldPath: penal_capitalization_absent
+          allowedValues: ["true"]
+          negate: false
+        - op: IN_SET
+          nodeId: kfs03-no-web-only
+          fieldPath: website_only_penal_ref
+          allowedValues: ["false"]
+          negate: false
+
+  - ruleId: KFS-RULE-04
+    title: Digital Cooling-Off Period & KFS Validity Window
+    citationRef: "RBI (NBFCs - RBC) Directions 2025 Para 29; RBI Digital Lending Directions 2025"
+    amendmentType: ORIGINAL
+    sourceText: >-
+      Borrowers shall receive a board-approved cooling-off/look-up period of at least 3 days for
+      digital loans to exit without prepayment penalty, and the KFS validity shall meet minimum
+      3 working days (or 1 day for <=7-day tenor loans).
+    applicabilityAst:
+      op: IN_SET
+      nodeId: kfs04-app
+      fieldPath: company_type
+      allowedValues: ["RBI_NBFC", "RBI_SCHEDULED_BANK", "RBI_COOP_BANK", "RE_DIGITAL_LENDER"]
+      negate: false
+    ruleAst:
+      op: ALL_OF
+      nodeId: kfs04-root
+      children:
+        - op: DECIMAL_CMP
+          nodeId: kfs04-cooling
+          leftFieldPath: cooling_off_days
+          operator: GTE
+          rightLiteral: 3
+        - op: DECIMAL_CMP
+          nodeId: kfs04-validity
+          leftFieldPath: kfs_validity_days
+          operator: GTE
+          rightLiteral: 3
+
+  - ruleId: KFS-RULE-05
+    title: Grievance Officer, Recovery Clause & Securitisation Disclosure Parity
+    citationRef: "RBI (NBFCs - RBC) Directions 2025 Annex I Part 2 (P2.1-P2.7)"
+    amendmentType: ORIGINAL
+    sourceText: >-
+      KFS Part 2 shall explicitly state the nodal grievance redressal officer phone/email, recovery
+      agent engagement clause reference, and securitisation/transfer disclosure.
+    applicabilityAst:
+      op: IN_SET
+      nodeId: kfs05-app
+      fieldPath: company_type
+      allowedValues: ["RBI_NBFC", "RBI_SCHEDULED_BANK", "RBI_COOP_BANK", "RE_DIGITAL_LENDER"]
+      negate: false
+    ruleAst:
+      op: ALL_OF
+      nodeId: kfs05-root
+      children:
+        - op: PRESENT
+          nodeId: kfs05-nodal
+          fieldPath: nodal_grievance_officer_contact
+        - op: PRESENT
+          nodeId: kfs05-recovery
+          fieldPath: recovery_clause_disclosed
+        - op: PRESENT
+          nodeId: kfs05-securitisation
+          fieldPath: securitisation_disclosure_present
+

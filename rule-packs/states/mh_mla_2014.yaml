@@ -1,0 +1,58 @@
+packId: MH_MLA_2014
+issuer: GOVT_MAHARASHTRA
+jurisdiction: MH
+domainPack: STATE_MONEY_LENDING
+effectiveDate: "2014-01-16"
+rules:
+  - ruleId: MH_MLA_2014_S2_14_S31
+    title: Maharashtra Money-Lending Act Licence, Interest Cap & Compounding Ban
+    citationRef: "Maharashtra Money-Lending (Regulation) Act, 2014 s.2(14), s.4, s.31; Nedumpilli Finance Co. Ltd. v. State of Kerala (2022)"
+    amendmentType: ORIGINAL
+    sourceText: >-
+      No person shall carry on the business of money-lending in Maharashtra without a valid
+      licence (s.4), nor charge compound interest or exceed the notified State rate ceiling (<= 18%
+      unsecured ceiling, s.31). Entities regulated by RBI (RBI_NBFC, RBI_SCHEDULED_BANK) are exempt
+      under s.2(14) & Nedumpilli precedent.
+    applicabilityAst:
+      op: EXCEPTION_GUARD
+      nodeId: mh-mla-app
+      applicableCondition:
+        op: IN_SET
+        nodeId: mh-state-match
+        fieldPath: target_state
+        allowedValues: ["MH"]
+        negate: false
+      unlessException:
+        op: IN_SET
+        nodeId: rbi-entity-carveout
+        fieldPath: company_type
+        allowedValues: ["RBI_NBFC", "RBI_SCHEDULED_BANK"]
+        negate: false
+      effectOnException: NOT_APPLICABLE_EXEMPT
+      complianceCondition:
+        op: IN_SET
+        nodeId: mh-covered-lenders
+        fieldPath: company_type
+        allowedValues: ["STATE_LENDER", "PROPRIETORSHIP_LENDER", "MICROFINANCE_NGO"]
+        negate: false
+    ruleAst:
+      op: ALL_OF
+      nodeId: mh-mla-checks
+      children:
+        - op: IN_SET
+          nodeId: mh-licence-valid
+          fieldPath: mh_licence_valid
+          allowedValues: ["true"]
+          negate: false
+        - op: IN_SET
+          nodeId: mh-no-compounding
+          fieldPath: compound_interest_charged
+          allowedValues: ["false"]
+          negate: false
+        - op: DECIMAL_CMP
+          nodeId: mh-rate-ceiling
+          leftFieldPath: stated_apr_pct
+          operator: LTE
+          rightLiteral: 18.0
+          tolerance: 0.01
+
