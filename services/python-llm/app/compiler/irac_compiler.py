@@ -8,6 +8,7 @@ from typing import Annotated, Any, Literal, Union
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
+from app.compiler.ast_eval import check_citation_grounded, evaluate_deogen_fixture
 from app.compiler.clause_segmenter import SegmentedClause
 from app.config import Settings
 
@@ -221,6 +222,7 @@ Allowed `op` schemas (use ONLY these exact camelCase keys):
 - SET_DIFF_EMPTY: {"op":"SET_DIFF_EMPTY","nodeId":"id","sourceSetField":"sanction_fees_set","baselineSetField":"kfs_fees_set","explicitConsentField":"explicit_borrower_consent"}
 
 NOTE: Use fieldPath "target_state" for jurisdiction filtering, "company_type" for actor filtering, and flat snake_case keys inside `facts` in `deo_gen_fixtures`.
+For APR_IRR_CHECK fixtures, use RBI Annex B values {"sanctioned_amount":20000,"fees_to_re":400,"fees_third_party_via_re":0,"epi_amount":970,"tenure_months":24,"stated_apr_pct":17.10} for PASS and "stated_apr_pct":25.0 for FAIL.
 `deo_gen_fixtures` MUST have 3 fixtures:
 1. scenario "PASS" -> expected_applicable: true, expected_verdict: "PASS"
 2. scenario "INDETERMINATE" -> facts: {}, expected_applicable: true, expected_verdict: "INDETERMINATE"
@@ -301,6 +303,7 @@ def compile_clause_with_repair(
     instructor_client: Any | None = None,
     max_repair_attempts: int = 10,
     unload_after: bool = True,
+    enforce_deogen_parity: bool = True,
 ) -> CompiledClauseArtifact:
     """3-stage IRAC -> RuleNode AST -> DeoGen compiler with bounded N<=10 repair loop."""
     try:
@@ -340,6 +343,7 @@ def compile_clause_with_repair(
             irac = IracDecomposition.model_validate_json(irac_raw)
 
         last_error: str | None = None
+        best_schema_valid: CompiledClauseArtifact | None = None
         attempts = 0
         messages: list[dict[str, str]] = [
             {"role": "system", "content": _AST_SYSTEM_PROMPT},
@@ -367,7 +371,6 @@ def compile_clause_with_repair(
                         messages=messages,
                     )
                 else:
-                    # Unload on last attempt if unload_after=True; keep warm during active retries
                     raw_json = _ollama_chat_json(settings, keep_alive="2m", messages=messages)
                     candidate = CompiledClauseBundle.model_validate_json(raw_json)
 
@@ -376,7 +379,7 @@ def compile_clause_with_repair(
                 if not (app_ok and rule_ok):
                     raise ValueError("AST round-trip parity check failed")
 
-                return CompiledClauseArtifact(
+                artifact = CompiledClauseArtifact(
                     clause_id=clause.clause_id,
                     citation_ref=clause.citation_ref,
                     source_text=clause.source_text,
@@ -392,6 +395,24 @@ def compile_clause_with_repair(
                     repair_attempts=attempts,
                     repair_error=None,
                 )
+                best_schema_valid = artifact
+
+                if enforce_deogen_parity:
+                    mismatches: list[str] = []
+                    if not check_citation_grounded(artifact.grounded_quote, clause.source_text):
+                        mismatches.append("grounded_quote must be an exact substring (>=12 chars) from Original Clause Text")
+                    for idx_f, fix in enumerate(artifact.deo_gen_fixtures, start=1):
+                        matched, actual = evaluate_deogen_fixture(app_dict, rule_dict, fix)
+                        if not matched:
+                            mismatches.append(
+                                f"Fixture #{idx_f} ({fix.get('scenario')}, company_type={fix.get('company_type')}, "
+                                f"target_state={fix.get('target_state')}): expected {fix.get('expected_verdict')}, "
+                                f"AST evaluated to {actual}"
+                            )
+                    if mismatches:
+                        raise ValueError("; ".join(mismatches))
+
+                return artifact
             except (ValidationError, ValueError, Exception) as exc:
                 last_error = _compact_error(str(exc))
                 # Keep history bounded so context stays crisp on 7B models
@@ -401,12 +422,18 @@ def compile_clause_with_repair(
                     {
                         "role": "user",
                         "content": (
-                            f"Validation error on previous JSON: {last_error}\n"
-                            "Return ONLY corrected valid JSON matching the exact camelCase op schemas "
-                            "with zero unknown properties."
+                            f"Validation / DeoGen execution mismatch on previous JSON: {last_error}\n"
+                            "Fix the AST structure, fieldPaths, or DeoGen fixtures so every fixture evaluates to its "
+                            "expected_verdict and grounded_quote is verbatim from the clause. "
+                            "Return ONLY corrected valid JSON."
                         ),
                     }
                 )
+
+        if best_schema_valid is not None:
+            return best_schema_valid.model_copy(
+                update={"repair_attempts": attempts, "repair_error": last_error}
+            )
 
         fallback_app = {
             "op": "PRESENT",

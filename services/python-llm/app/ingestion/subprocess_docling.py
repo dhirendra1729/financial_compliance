@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import os
 from concurrent.futures import ProcessPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
 from bs4 import BeautifulSoup
+
+from app.ingestion.pdf_security_audit import pre_flatten_pdf_audit
 
 
 @dataclass(frozen=True)
@@ -16,27 +18,65 @@ class ExtractedDocument:
     char_count: int
     page_count: int
     extraction_backend: str
+    ipi_flags: list[str] = field(default_factory=list)
 
 
-def _extract_pdf_in_worker(pdf_path: str, artifacts_path: str) -> tuple[str, int]:
-    """Run Docling in a disposable worker process so PyTorch/OCR allocations exit with the child."""
+def _extract_pdf_in_worker(
+    pdf_path: str, artifacts_path: str, *, do_ocr: bool = False
+) -> tuple[str, int, str]:
+    """Run Docling in a disposable worker process with offline artifacts, RapidOCR, and PyPdfium fallback."""
     os.environ.setdefault("HF_HUB_OFFLINE", "1")
     os.environ.setdefault("TRANSFORMERS_OFFLINE", "1")
 
+    from docling.backend.pypdfium2_backend import PyPdfiumDocumentBackend
     from docling.datamodel.base_models import InputFormat
-    from docling.datamodel.pipeline_options import PdfPipelineOptions
+    from docling.datamodel.pipeline_options import PdfPipelineOptions, RapidOcrOptions
     from docling.document_converter import DocumentConverter, PdfFormatOption
 
-    pipeline_options = PdfPipelineOptions(artifacts_path=artifacts_path)
-    converter = DocumentConverter(
-        format_options={
-            InputFormat.PDF: PdfFormatOption(pipeline_options=pipeline_options),
-        }
-    )
-    result = converter.convert(pdf_path)
-    markdown_text = result.document.export_to_markdown()
-    page_count = len(getattr(result.document, "pages", {}) or {})
-    return markdown_text, max(1, page_count)
+    def _resolve_artifacts_dir(raw_path: str) -> str | None:
+        candidates = [
+            Path(raw_path).expanduser(),
+            Path(__file__).resolve().parents[4] / "models" / "docling",
+        ]
+        for cand in candidates:
+            if cand.exists() and any(cand.iterdir()):
+                return str(cand.resolve())
+        return None
+
+    resolved_artifacts = _resolve_artifacts_dir(artifacts_path)
+
+    def _run_convert(use_pypdfium: bool) -> tuple[str, int]:
+        opts = PdfPipelineOptions(
+            artifacts_path=resolved_artifacts,
+            do_ocr=do_ocr,
+            do_table_structure=True,
+            do_formula_enrichment=False,
+            do_picture_description=False,
+            generate_page_images=False,
+        )
+        if do_ocr:
+            opts.ocr_options = RapidOcrOptions()
+        pdf_opt = (
+            PdfFormatOption(pipeline_options=opts, backend=PyPdfiumDocumentBackend)
+            if use_pypdfium
+            else PdfFormatOption(pipeline_options=opts)
+        )
+        converter = DocumentConverter(format_options={InputFormat.PDF: pdf_opt})
+        result = converter.convert(pdf_path)
+        try:
+            markdown_text = result.document.export_to_markdown()
+            page_count = len(getattr(result.document, "pages", {}) or {})
+        finally:
+            if hasattr(result, "input") and result.input is not None:
+                result.input.release()
+        return markdown_text, max(1, page_count)
+
+    try:
+        md, pages = _run_convert(use_pypdfium=False)
+        return md, pages, "docling_subprocess_ocr" if do_ocr else "docling_subprocess"
+    except Exception:
+        md, pages = _run_convert(use_pypdfium=True)
+        return md, pages, "docling_pypdfium_fallback"
 
 
 def extract_html(html_content: str) -> ExtractedDocument:
@@ -86,19 +126,26 @@ def extract_document(
         resolved = Path(file_path).expanduser().resolve()
         if not resolved.exists():
             raise FileNotFoundError(f"PDF file not found: {resolved}")
+
+        sec = pre_flatten_pdf_audit(resolved)
         with ProcessPoolExecutor(max_workers=1, max_tasks_per_child=1) as pool:
-            future = pool.submit(_extract_pdf_in_worker, str(resolved), artifacts_path)
-            markdown_text, page_count = future.result(timeout=180)
+            future = pool.submit(
+                _extract_pdf_in_worker,
+                str(resolved),
+                artifacts_path,
+                do_ocr=sec.needs_ocr,
+            )
+            markdown_text, page_count, backend = future.result(timeout=180)
         return ExtractedDocument(
             source_type="pdf",
             markdown_text=markdown_text,
             char_count=len(markdown_text),
             page_count=page_count,
-            extraction_backend="docling_subprocess",
+            extraction_backend=backend,
+            ipi_flags=sec.ipi_flags,
         )
 
     text = raw_content
     if not text and file_path:
         text = Path(file_path).read_text(encoding="utf-8")
     return extract_text(text or "")
-
