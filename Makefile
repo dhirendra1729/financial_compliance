@@ -32,6 +32,9 @@ spike-jmh:
 spike-compile:
 	$(PYTHON) spikes/compile_accuracy_bench.py
 
+bench-m2:
+	$(PYTHON) evals/multi_jurisdiction_doc_bench.py
+
 up-pg:
 	docker compose up -d postgres
 
