@@ -5,7 +5,7 @@ spring:
     virtual:
       enabled: true
   datasource:
-    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/kfs_compliance}
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/kfs_compliance?reWriteBatchedInserts=true}
     username: ${SPRING_DATASOURCE_USERNAME:kfs_admin}
     password: ${SPRING_DATASOURCE_PASSWORD:kfs_dev_password_change_me}
     driver-class-name: org.postgresql.Driver
@@ -31,3 +31,7 @@ kfs:
     max-ast-depth: 32
     cel-enabled: true
     notify-listener-enabled: ${KFS_NOTIFY_LISTENER_ENABLED:true}
+  batch:
+    chunk-size: 1000
+    max-concurrency: 8
+    pseudonym-secret: ${P3_PSEUDONYM_SECRET:dev-p3-hmac-secret-change-in-prod}
