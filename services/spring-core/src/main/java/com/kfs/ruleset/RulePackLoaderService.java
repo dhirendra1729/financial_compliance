@@ -1,0 +1,132 @@
+package com.kfs.ruleset;
+
+import com.kfs.ruleset.RuleLifecycleService.ManualDraftCommand;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.yaml.snakeyaml.Yaml;
+import tools.jackson.databind.ObjectMapper;
+
+/**
+ * Loads structured central/state rule packs through the fail-closed RuleLifecycleService.
+ * Packs ALWAYS enter REVIEW_PENDING first and require explicit human approval to activate.
+ */
+@Service
+public class RulePackLoaderService {
+
+    private final RuleLifecycleService lifecycleService;
+    private final RuleRepository ruleRepository;
+    private final ObjectMapper objectMapper;
+
+    public RulePackLoaderService(
+            RuleLifecycleService lifecycleService,
+            RuleRepository ruleRepository,
+            ObjectMapper objectMapper
+    ) {
+        this.lifecycleService = lifecycleService;
+        this.ruleRepository = ruleRepository;
+        this.objectMapper = objectMapper;
+    }
+
+    @SuppressWarnings("unchecked")
+    @Transactional
+    public List<RuleVersionRecord> loadPack(
+            Path yamlPath,
+            boolean activateWithApproval,
+            String approvedBy,
+            String reviewNotes
+    ) throws IOException {
+        Path resolved = Files.exists(yamlPath)
+                ? yamlPath
+                : Path.of("../..").resolve(yamlPath).normalize();
+        if (!Files.exists(resolved)) {
+            throw new IllegalArgumentException("Rule pack not found: " + yamlPath);
+        }
+        if (activateWithApproval && (approvedBy == null || approvedBy.isBlank())) {
+            throw new IllegalArgumentException("approvedBy must be non-blank to approve/activate a rule pack");
+        }
+
+        Yaml yaml = new Yaml();
+        Map<String, Object> pack;
+        try (InputStream in = Files.newInputStream(resolved)) {
+            pack = yaml.load(in);
+        }
+        if (pack == null || !pack.containsKey("rules")) {
+            throw new IllegalArgumentException("Invalid rule pack YAML: missing 'rules'");
+        }
+
+        String issuer = String.valueOf(pack.get("issuer"));
+        String jurisdiction = String.valueOf(pack.get("jurisdiction"));
+        String domainPack = String.valueOf(pack.get("domainPack"));
+        LocalDate effectiveDate = LocalDate.parse(String.valueOf(pack.get("effectiveDate")));
+        List<Map<String, Object>> rules = (List<Map<String, Object>>) pack.get("rules");
+
+        List<RuleVersionRecord> results = new ArrayList<>();
+        for (Map<String, Object> rule : rules) {
+            String ruleId = String.valueOf(rule.get("ruleId"));
+            String title = String.valueOf(rule.get("title"));
+            String citationRef = String.valueOf(rule.get("citationRef"));
+            String amendmentType = String.valueOf(rule.getOrDefault("amendmentType", "ORIGINAL"));
+            String sourceText = String.valueOf(rule.get("sourceText"));
+            String appJson = objectMapper.writeValueAsString(rule.get("applicabilityAst"));
+            String ruleJson = objectMapper.writeValueAsString(rule.get("ruleAst"));
+            String desiredSha = sha256Hex(ruleJson);
+
+            Optional<RuleVersionRecord> existingActive = ruleRepository.findActiveRuleForUpdate(ruleId);
+            if (existingActive.isPresent() && desiredSha.equals(existingActive.get().astSha256())) {
+                results.add(existingActive.get());
+                continue;
+            }
+
+            UUID supersedesId = existingActive.map(RuleVersionRecord::ruleVersionId).orElse(null);
+            String effectiveAmendment = supersedesId != null ? "SUBSTITUTION" : amendmentType;
+            RuleVersionRecord draft = lifecycleService.submitReviewPendingDraft(new ManualDraftCommand(
+                    ruleId,
+                    issuer,
+                    jurisdiction,
+                    domainPack,
+                    title,
+                    citationRef,
+                    effectiveDate,
+                    null,
+                    effectiveAmendment,
+                    supersedesId,
+                    sourceText,
+                    appJson,
+                    ruleJson,
+                    "[]",
+                    "{\"schemaValidRate\":1.0,\"astRoundTripRate\":1.0,\"source\":\"rule_pack\"}"
+            ));
+
+            if (activateWithApproval) {
+                lifecycleService.approveVersion(draft.ruleVersionId(), approvedBy, reviewNotes);
+                results.add(lifecycleService.activateVersion(draft.ruleVersionId(), approvedBy, reviewNotes));
+            } else {
+                results.add(draft);
+            }
+        }
+        return results;
+    }
+
+    private static String sha256Hex(String input) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            return HexFormat.of().formatHex(md.digest(input.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 unavailable", e);
+        }
+    }
+}

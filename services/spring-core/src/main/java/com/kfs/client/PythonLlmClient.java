@@ -50,9 +50,35 @@ public interface PythonLlmClient {
             CompileMetricsDto metrics
     ) {}
 
+    record AuditDocumentInputDto(
+            String docKind,
+            String sourceType,
+            String rawContent,
+            String filePath
+    ) {}
+
+    record AuditExtractRequest(
+            String companyId,
+            List<AuditDocumentInputDto> documents
+    ) {}
+
+    record AuditExtractResponse(
+            String docSha256,
+            List<String> ipiFlags,
+            String parsedText,
+            Map<String, Object> facts,
+            Map<String, String> verifiedQuotes,
+            List<String> unverifiedFields,
+            List<String> missingFields,
+            String modelUsed
+    ) {}
+
     @GetExchange("/v1/health")
     Map<String, String> health();
 
     @PostExchange("/v1/internal/ingest-regulation")
     IngestRegulationResponse ingestRegulation(@RequestBody IngestRegulationRequest request);
+
+    @PostExchange("/v1/internal/audit-extract")
+    AuditExtractResponse extractDocumentFacts(@RequestBody AuditExtractRequest request);
 }
