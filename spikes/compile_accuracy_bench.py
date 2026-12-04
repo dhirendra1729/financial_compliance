@@ -205,7 +205,7 @@ def main() -> int:
             jurisdiction=spec.jurisdiction,
             title=spec.title,
             settings=settings,
-            max_repair_attempts=10,
+            max_repair_attempts=4,
             unload_after=(idx == len(CLAUSE_SPECS)),
         )
         dt = round(time.perf_counter() - t0, 2)

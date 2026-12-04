@@ -134,6 +134,91 @@ def test_irac_compiler_repairs_invalid_output_and_keeps_keep_alive_zero() -> Non
     assert compute_edit_distance_ratio(artifact.rule_ast, modified_ast) > 0.0
 
 
+def test_deogen_mismatch_triggers_repair_and_fixes_within_budget() -> None:
+    clause = SegmentedClause(
+        clause_id="C2",
+        citation_ref="MH_MLA_2014 Sec 31",
+        source_text="No state money-lender shall charge interest exceeding 18.0 percent per annum.",
+    )
+    irac = IracDecomposition(
+        issue="Rate cap",
+        rule_summary="Max 18%",
+        actor_scope=["STATE_LENDER"],
+        jurisdictions=["MH"],
+        citation_quotes=["charge interest exceeding 18.0 percent per annum"],
+    )
+    # Schema-valid but wrong operator (GTE instead of LTE -> PASS and FAIL swapped)
+    broken_bundle = CompiledClauseBundle(
+        applicability_ast=StringInSetNode(
+            nodeId="app", fieldPath="target_state", allowedValues=["MH"], negate=False
+        ),
+        rule_ast=AllOfNode(
+            nodeId="r-bad",
+            children=[
+                {
+                    "op": "DECIMAL_CMP",
+                    "nodeId": "c1",
+                    "leftFieldPath": "interest_rate_pct",
+                    "operator": "GTE",
+                    "rightLiteral": 18.0,
+                }
+            ],
+        ),
+        deo_gen_fixtures=[
+            DeoGenFixture(
+                scenario="PASS",
+                company_type="STATE_LENDER",
+                target_state="MH",
+                facts={"interest_rate_pct": 15.0},
+                expected_applicable=True,
+                expected_verdict="PASS",
+            ),
+            DeoGenFixture(
+                scenario="FAIL",
+                company_type="STATE_LENDER",
+                target_state="MH",
+                facts={"interest_rate_pct": 21.0},
+                expected_applicable=True,
+                expected_verdict="FAIL",
+            ),
+        ],
+        citation_edges=[],
+        grounded_quote="charge interest exceeding 18.0 percent per annum",
+    )
+    fixed_bundle = broken_bundle.model_copy(
+        update={
+            "rule_ast": AllOfNode(
+                nodeId="r-ok",
+                children=[
+                    {
+                        "op": "DECIMAL_CMP",
+                        "nodeId": "c1",
+                        "leftFieldPath": "interest_rate_pct",
+                        "operator": "LTE",
+                        "rightLiteral": 18.0,
+                    }
+                ],
+            )
+        }
+    )
+
+    stub = _StubInstructor([irac, broken_bundle, fixed_bundle])
+    settings = Settings(COMPLIANCE_LLM_MODE="AIRGAPPED", LLM_PROVIDER="ollama", OLLAMA_KEEP_ALIVE=0)
+    artifact = compile_clause_with_repair(
+        clause,
+        jurisdiction="MH",
+        title="Money Lending Act",
+        settings=settings,
+        instructor_client=stub,
+        max_repair_attempts=10,
+        enforce_deogen_parity=True,
+    )
+    assert artifact.schema_valid is True
+    assert artifact.repair_attempts == 2
+    assert artifact.repair_error is None
+    assert score_compiled_clauses([artifact]).boundary_fixture_pass_rate == 1.0
+
+
 def test_ingest_endpoint_requires_internal_token_and_returns_review_pending(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

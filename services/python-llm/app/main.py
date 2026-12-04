@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any
 
 from fastapi import Depends, FastAPI, Header, HTTPException, status
@@ -13,6 +15,7 @@ from app.compiler.clause_segmenter import segment_clauses
 from app.compiler.irac_compiler import CompiledClauseArtifact, compile_clause_with_repair
 from app.compiler.metrics_scorer import score_compiled_clauses
 from app.config import Settings, get_settings
+from app.extractor.span_extractor import extract_verified_document_facts
 from app.ingestion.subprocess_docling import extract_document
 
 # 16 GB laptop rule: never overlap Docling/PyTorch allocations and Ollama 7B VRAM usage.
@@ -61,6 +64,35 @@ class IngestRegulationResponse(BaseModel):
     parsedText: str
     clauses: list[CompiledClauseResponse]
     metrics: CompileMetricsResponse
+
+
+class AuditDocumentInput(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    doc_kind: str = Field(default="KFS", alias="docKind")
+    source_type: str = Field(default="pdf", alias="sourceType")
+    raw_content: str | None = Field(default=None, alias="rawContent")
+    file_path: str | None = Field(default=None, alias="filePath")
+
+
+class AuditExtractRequest(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    company_id: str = Field(alias="companyId")
+    documents: list[AuditDocumentInput] = Field(min_length=1)
+
+
+class AuditExtractResponse(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    docSha256: str
+    ipiFlags: list[str]
+    parsedText: str
+    facts: dict[str, Any]
+    verifiedQuotes: dict[str, str]
+    unverifiedFields: list[str]
+    missingFields: list[str]
+    modelUsed: str
 
 
 def require_internal_token(
@@ -170,4 +202,64 @@ async def ingest_regulation(
             citationGroundednessRate=scorecard.citation_groundedness_rate,
             humanEditDistanceRatio=scorecard.human_edit_distance_ratio,
         ),
+    )
+
+
+def _extract_audit_docs_sync(
+    documents: list[AuditDocumentInput],
+    settings: Settings,
+) -> tuple[str, list[str], str]:
+    hasher = hashlib.sha256()
+    ipi_flags: list[str] = []
+    sections: list[str] = []
+
+    for doc in documents:
+        if doc.file_path:
+            p = Path(doc.file_path).expanduser().resolve()
+            if p.exists():
+                hasher.update(p.read_bytes())
+        elif doc.raw_content:
+            hasher.update(doc.raw_content.encode("utf-8"))
+
+        extracted = extract_document(
+            source_type=doc.source_type,
+            raw_content=doc.raw_content,
+            file_path=doc.file_path,
+            artifacts_path=settings.docling_artifacts_path,
+        )
+        for flag in extracted.ipi_flags:
+            ipi_flags.append(f"{doc.doc_kind}:{flag}")
+        sections.append(f"=== {doc.doc_kind} ===\n{extracted.markdown_text}")
+
+    return hasher.hexdigest(), sorted(set(ipi_flags)), "\n\n".join(sections)
+
+
+@app.post(
+    "/v1/internal/audit-extract",
+    response_model=AuditExtractResponse,
+    dependencies=[Depends(require_internal_token)],
+)
+async def audit_extract(
+    req: AuditExtractRequest,
+    settings: Settings = Depends(get_settings),
+) -> AuditExtractResponse:
+    async with INFERENCE_SEMAPHORE:
+        doc_sha256, ipi_flags, combined_text = await asyncio.to_thread(
+            _extract_audit_docs_sync, req.documents, settings
+        )
+        verified = await extract_verified_document_facts(
+            raw_document_text=combined_text,
+            settings=settings,
+            unload_after=True,
+        )
+
+    return AuditExtractResponse(
+        docSha256=doc_sha256,
+        ipiFlags=ipi_flags,
+        parsedText=combined_text,
+        facts=verified.facts,
+        verifiedQuotes=verified.verified_quotes,
+        unverifiedFields=verified.unverified_fields,
+        missingFields=verified.missing_fields,
+        modelUsed=settings.ollama_model,
     )
