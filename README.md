@@ -90,6 +90,11 @@ make bench-m2       # 50-case KFS + MH_MLA_2014 + IPI document audit benchmark (
   - `POST /api/v1/audits/documents` — Audit KFS + Loan Agreement packets (paths or text)
   - `POST /api/v1/audits/documents/upload` — Multipart PDF audit upload
   - `GET /api/v1/audits/documents/{auditRunId}` — Fetch persisted audit run & clause traces
+- **Customer Mapping & Batch Compliance (`spring-core :8080`)**:
+  - `POST /api/v1/customers/mappings` — Register allowlist-validated CSV / JSONata (`JSON_API`) / DB mapping specs
+  - `POST /api/v1/customers/mappings/{companyId}/ingest-csv` & `/ingest-csv-file` & `/ingest-json` — Stream `FastCSV` / bounded `dashjoin/jsonata-java`, normalize Indian dates & `BigDecimal` INR, and quarantine schema drift
+  - `POST /api/v1/audits/batches/{batchId}/run` — Execute Keyset-paginated (`0` `OFFSET`) Virtual-Thread batch across multi-state rules & persist via PG `CopyManager`
+  - `GET /api/v1/audits/batches/{batchId}` & `/export.csv` — Batch summary & `CWE-1236`-safe CSV export
 - **Internal Ingestion/Extraction (`python-llm :8000`, `X-Internal-Service-Token`)**:
   - `POST /v1/internal/ingest-regulation`
   - `POST /v1/internal/audit-extract`
