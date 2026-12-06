@@ -89,6 +89,8 @@ services:
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-kfs_admin}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-kfs_dev_password_change_me}
       PYTHON_LLM_BASE_URL: http://python-llm:8000
+      KFS_TESSERA_ENABLED: "true"
+      KFS_TESSERA_BASE_URL: http://tessera-anchor:8090
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-dev-internal-token-change-me}
       JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--Xms256m -Xmx512m -XX:MaxMetaspaceSize=192m -Xss256k}
     ports:
@@ -97,6 +99,23 @@ services:
       - app_net
       - airgap_net
     mem_limit: 1g
+
+  tessera-anchor:
+    build:
+      context: ./services/tessera-anchor
+    container_name: kfs-tessera-anchor
+    environment:
+      TESSERA_PORT: 8090
+      TESSERA_DATA_DIR: /data/tessera
+      TESSERA_ORIGIN: ${TESSERA_ORIGIN:-kfs.audit.log}
+    volumes:
+      - tessera_data:/data/tessera
+    ports:
+      - "${TESSERA_PORT:-8090}:8090"
+    networks:
+      - app_net
+      - airgap_net
+    mem_limit: 256m
 
 networks:
   app_net:
@@ -108,3 +127,4 @@ networks:
 volumes:
   postgres_data:
   ollama_data:
+  tessera_data:

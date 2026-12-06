@@ -1,4 +1,4 @@
-.PHONY: venv test-python test-java test-integration spike-pdf spike-qwen spike-jmh spike-compile up-pg up up-airgap down verify
+.PHONY: venv test-python test-java test-tessera test-web test-integration dev-web spike-pdf spike-qwen spike-jmh spike-compile up-pg up up-airgap down verify
 
 VENV := .venv
 PYTHON := $(VENV)/bin/python
@@ -15,6 +15,15 @@ test-python:
 
 test-java:
 	cd services/spring-core && mvn -B test
+
+test-tessera:
+	cd services/tessera-anchor && go test -v ./...
+
+test-web:
+	cd apps/web-dashboard && npm test && npm run build
+
+dev-web:
+	cd apps/web-dashboard && npm run dev
 
 test-integration:
 	docker compose up -d postgres
