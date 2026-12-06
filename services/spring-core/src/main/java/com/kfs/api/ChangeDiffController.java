@@ -64,6 +64,11 @@ public class ChangeDiffController {
         return ResponseEntity.status(HttpStatus.CREATED).body(summary);
     }
 
+    @GetMapping
+    public List<com.kfs.diff.ChangeDiffRepository.ChangeDiffRunRow> listDiffs() {
+        return changeDiffService.listRecentDiffs();
+    }
+
     @GetMapping("/{diffId}")
     public ResponseEntity<DiffDetailResponse> getDiff(@PathVariable UUID diffId) {
         return ResponseEntity.ok(changeDiffService.getDiff(diffId));

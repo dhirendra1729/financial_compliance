@@ -26,6 +26,11 @@ public class BatchAuditController {
         this.repository = repository;
     }
 
+    @GetMapping
+    public java.util.List<BatchRunRecord> listBatches() {
+        return repository.findRecentBatchRuns(50);
+    }
+
     @PostMapping("/{batchId}/run")
     public BatchRunSummary runBatch(@PathVariable UUID batchId) {
         return runner.runBatch(batchId);

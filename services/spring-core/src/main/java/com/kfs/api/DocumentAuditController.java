@@ -99,6 +99,11 @@ public class DocumentAuditController {
         }
     }
 
+    @GetMapping
+    public List<DocumentAuditRecord> listRecentAudits() {
+        return documentAuditService.listRecentAudits();
+    }
+
     @GetMapping("/{auditRunId}")
     public ResponseEntity<DocumentAuditRecord> getAudit(@PathVariable UUID auditRunId) {
         return documentAuditService.getAudit(auditRunId)
