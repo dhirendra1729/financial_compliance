@@ -20,7 +20,10 @@ A deterministic, air-gapped compliance verification platform for Indian regulate
    - `AuditLedgerService` writes RFC 8785 JCS canonical envelopes serialized per chain under `pg_advisory_xact_lock`, linking domain-separated `SHA-256` hashes (`"kfs.audit.v1|..."`) onto WORM-triggered `audit.audit_events` with zero raw PII.
    - `CustomerIdentityVaultService` separates encrypted PII via AES-256-GCM DEK/KEK envelope encryption + salted HMACs for lawful DPDP §12 post-retention crypto-shredding without breaking ledger verification.
    - `ChangeDiffService` (`/api/v1/diff`) re-evaluates `v1 -> v2` rules across both persisted `cases.document_audits` (`facts_jsonb` -> `parent_run_id`) and Keyset `customers.record_verdicts` (`parent_verdict_id`), backed by offline Python `z3-solver` consistency (`SAT` / unsat cores / divergence witnesses) and `Optimize()` MaxSMT minimal remediation.
-5. **16 GB Laptop Sequential Profile (`COMPLIANCE_DEV_PROFILE=LAPTOP_16GB`)**:
+5. **Shared Bitemporal `FORCE RLS` Employee Q&A & Tessera Checkpoint Anchoring**:
+   - `rag.knowledge_chunks` indexes shared `GLOBAL` regulations + tenant-scoped `COMPANY_POLICY` chunks with `FORCE ROW LEVEL SECURITY` executed under `kfs_rag_user` (`NOBYPASSRLS`), `pgvector` `0.8+` `hnsw.iterative_scan = 'relaxed_order'`, and GIN `tsvector` Reciprocal Rank Fusion (`RRF`), excluding `DRAFT` rules completely and grounding claims strictly via deterministic post-generation citation checking.
+   - `services/tessera-anchor` (`transparency-dev/tessera` v1.0) anchors immutable `audit.audit_events` SHA-256 digests into signed C2SP `tlog-tiles` checkpoints with RFC 6962 inclusion proofs, paired with the 6-view React + Vite + Tailwind v4 Workbench in `apps/web-dashboard/`.
+6. **16 GB Laptop Sequential Profile (`COMPLIANCE_DEV_PROFILE=LAPTOP_16GB`)**:
    - Docling PDF parsing executes inside `ProcessPoolExecutor(max_workers=1, max_tasks_per_child=1)` so PyTorch/OCR allocations exit cleanly before Ollama (`qwen2.5:7b`, `OLLAMA_KEEP_ALIVE=0`, `num_ctx=8192`) loads, gated behind `asyncio.Semaphore(1)`.
 
 ---
@@ -36,8 +39,11 @@ A deterministic, air-gapped compliance verification platform for Indian regulate
 │       ├── mh_mla_2014.yaml         # Maharashtra Money-Lending Act (RBI_NBFC exemption + 18% cap)
 │       └── mh_shops_2017.yaml       # Maharashtra Shops & Establishments Act
 ├── services/
-│   ├── spring-core/                 # Java 25/27 + Spring Boot 4.2.0 RuleNode engine, Flyway V1-V4, REST APIs
-│   └── python-llm/                  # Python 3.14 FastAPI ingestion, IPI scanner, IRAC compiler & span extractor
+│   ├── spring-core/                 # Java 25/27 + Spring Boot 4.2.0 RuleNode engine, Flyway V1-V9, REST APIs
+│   ├── python-llm/                  # Python 3.14 FastAPI ingestion, IPI scanner, Z3 solver, & RAG synthesizer
+│   └── tessera-anchor/              # Go 1.27 transparency-dev/tessera v1.0 C2SP checkpoint & inclusion proof sidecar
+├── apps/
+│   └── web-dashboard/               # React 19 + Vite + TypeScript + Tailwind v4 6-view Compliance Workbench
 ├── spikes/                          # Annex PDF eval, OpenJDK 27 JMH throughput, qwen2.5:7b schema/compile spikes
 ├── evals/                           # 50-case Multi-Jurisdiction Document Audit benchmark (TEST-108)
 └── docs/benchmarks/                 # Empirical latency, accuracy, RAM/VRAM & benchmark reports
@@ -49,32 +55,59 @@ A deterministic, air-gapped compliance verification platform for Indian regulate
 
 - **Java**: OpenJDK `25+` (verified on OpenJDK `27`) + Maven `3.9+`
 - **Python**: Python `3.14+` virtual environment (`.venv`)
+- **Go**: Go `1.27+` (`services/tessera-anchor`)
+- **Node.js**: Node `22+` + npm (`apps/web-dashboard`)
 - **Docker**: Docker Engine + Docker Compose v2 (`pgvector/pgvector:pg18`)
 - **Local LLM**: Ollama with **`qwen2.5:7b`** pulled locally (`ollama pull qwen2.5:7b`)
 
 ---
 
+## Download & Dependency Installation
+
+Ignored build/runtime directories (`node_modules/`, `.venv/`, `target/`, `dist/`, `models/`, `data/`) are excluded from Git via `.gitignore`. After cloning the repository, download all dependencies locally:
+
+1. **Pull Local LLM Model & Docker PostgreSQL Image**
+   ```bash
+   ollama pull qwen2.5:7b
+   docker compose pull postgres
+   ```
+2. **Create Python Environment (CPU PyTorch, Docling, `z3-solver`, FastAPI)**
+   ```bash
+   make venv
+   ```
+   *(Docling ONNX/OCR models download automatically into `./models/docling` on first PDF run or during `make test-python`.)*
+3. **Install React Dashboard Dependencies (`apps/web-dashboard/node_modules`)**
+   ```bash
+   cd apps/web-dashboard && npm ci
+   # or: npm install
+   ```
+4. **Download Java & Go Dependencies (Optional Pre-Warm; auto-fetched on first test/build)**
+   ```bash
+   cd services/spring-core && mvn -B dependency:go-offline
+   cd ../tessera-anchor && go mod download
+   ```
+
+---
+
 ## Quickstart & Verification Commands
 
-### 1. Create Python Environment (CPU PyTorch + Docling + FastAPI)
+### 1. Run Unit, Solver, Tessera & Dashboard Tests
 ```bash
-make venv
+make test-java     # Spring Boot + RuleNode unit, Vault & embedder tests (excludes @Tag("integration"))
+make test-python   # FastAPI air-gap, IPI scanner, Z3/MaxSMT solver, & RAG citation tests
+make test-tessera  # Go transparency-dev/tessera v1.0 checkpoint & inclusion proof tests
+make test-web      # React Workbench Vitest + tsc + Vite production bundle
+make dev-web       # Start Compliance Workbench locally at http://localhost:5173
 ```
 
-### 2. Run Unit & Security Tests
-```bash
-make test-java     # Spring Boot + RuleNode unit & RCE/security tests (excludes @Tag("integration"))
-make test-python   # FastAPI air-gap, IPI scanner, datamarker, Docling worker, & DeoGen repair tests
-```
-
-### 3. Run PostgreSQL 18 Integration Tests (`@Tag("integration")`)
+### 2. Run PostgreSQL 18 Integration Tests (`@Tag("integration")`)
 Uses local Docker Compose `postgres` container (no Testcontainers):
 ```bash
 make test-integration
 make down
 ```
 
-### 4. Run Benchmarks & Spikes
+### 3. Run Benchmarks & Spikes
 ```bash
 make spike-jmh      # OpenJDK 27 JMH throughput: RuleNode AST (~4.8M ops/s) vs CEL-Java
 make spike-compile  # Multi-law IRAC/AST compile accuracy benchmark (qwen2.5:7b + Docling subprocess)
@@ -106,9 +139,15 @@ make bench-m2       # 50-case KFS + MH_MLA_2014 + IPI document audit benchmark (
 - **Cross-Surface Change-Diff & Formal Solver (`spring-core :8080`)**:
   - `POST /api/v1/diff` & `GET /api/v1/diff/{diffId}` — Re-run `v1 -> v2` diffs across document audits (`parent_run_id`) and Keyset batch records (`parent_verdict_id`) without mutating historical `v1` verdicts
   - `POST /api/v1/diff/analyze-rule` & `POST /api/v1/diff/remediate` — Offline Z3 consistency (`SAT` / unsat cores / regression witness) and MaxSMT minimal compliance remediation
-- **Internal Ingestion, Extraction & Z3 Solver (`python-llm :8000`, `X-Internal-Service-Token`)**:
+- **Bitemporal FORCE-RLS Employee Q&A (`spring-core :8080`)**:
+  - `POST /api/v1/assistant/query` — RRF search (`pgvector` `hnsw.iterative_scan` + `tsvector`) with tenant RLS, historical `asOfDate`, and fail-closed citation checking
+  - `POST /api/v1/assistant/chunks/policy` & `GET /api/v1/assistant/chunks` — Tenant-scoped policy ingestion & RLS-filtered inspection
+- **Tessera Checkpoint & Proof Sidecar (`tessera-anchor :8090` / `spring-core :8080`)**:
+  - `POST /api/v1/privacy/tessera/anchor/{chainId}`, `GET /api/v1/privacy/tessera/checkpoint`, & `GET /api/v1/privacy/tessera/proof/{eventId}` — C2SP checkpoint anchoring & Merkle inclusion proofs
+- **Internal Ingestion, Extraction, Solver & RAG (`python-llm :8000`, `X-Internal-Service-Token`)**:
   - `POST /v1/internal/ingest-regulation`
   - `POST /v1/internal/audit-extract`
   - `POST /v1/internal/solver/verify` & `POST /v1/internal/solver/remediate`
+  - `POST /v1/internal/assistant/synthesize`
   - `GET /v1/health`
 
