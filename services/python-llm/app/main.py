@@ -17,6 +17,11 @@ from app.compiler.metrics_scorer import score_compiled_clauses
 from app.config import Settings, get_settings
 from app.extractor.span_extractor import extract_verified_document_facts
 from app.ingestion.subprocess_docling import extract_document
+from app.solver.z3_verifier import (
+    RuleAstSpec,
+    compute_maxsmt_remediation,
+    verify_rules_consistency,
+)
 
 # 16 GB laptop rule: never overlap Docling/PyTorch allocations and Ollama 7B VRAM usage.
 INFERENCE_SEMAPHORE = asyncio.Semaphore(1)
@@ -262,4 +267,101 @@ async def audit_extract(
         unverifiedFields=verified.unverified_fields,
         missingFields=verified.missing_fields,
         modelUsed=settings.ollama_model,
+    )
+
+
+class SolverRuleAstInput(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    rule_id: str = Field(alias="ruleId")
+    version_num: int = Field(default=1, alias="versionNum")
+    jurisdiction: str | None = None
+    applicability_ast: dict[str, Any] | None = Field(default=None, alias="applicabilityAst")
+    rule_ast: dict[str, Any] = Field(alias="ruleAst")
+
+
+class SolverVerifyRequest(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    rules: list[SolverRuleAstInput] = Field(min_length=1)
+    baseline_rules: list[SolverRuleAstInput] | None = Field(default=None, alias="baselineRules")
+    assume_applicable: bool = Field(default=True, alias="assumeApplicable")
+
+
+class SolverVerifyResponse(BaseModel):
+    status: str
+    satisfiable: bool
+    conflictingRuleIds: list[str]
+    witnessModel: dict[str, Any]
+    regressionWitness: dict[str, Any] | None = None
+    detail: str
+
+
+class SolverRemediateRequest(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    rules: list[SolverRuleAstInput] = Field(min_length=1)
+    current_facts: dict[str, Any] = Field(alias="currentFacts")
+    immutable_fields: list[str] = Field(default_factory=list, alias="immutableFields")
+
+
+class SolverRemediateResponse(BaseModel):
+    status: str
+    recommendedChanges: dict[str, dict[str, Any]]
+    remediatedFacts: dict[str, Any]
+    detail: str
+
+
+def _to_specs(items: list[SolverRuleAstInput] | None) -> list[RuleAstSpec] | None:
+    if items is None:
+        return None
+    return [
+        RuleAstSpec(
+            rule_id=r.rule_id,
+            version_num=r.version_num,
+            jurisdiction=r.jurisdiction,
+            applicability_ast=r.applicability_ast,
+            rule_ast=r.rule_ast,
+        )
+        for r in items
+    ]
+
+
+@app.post(
+    "/v1/internal/solver/verify",
+    response_model=SolverVerifyResponse,
+    dependencies=[Depends(require_internal_token)],
+)
+async def verify_solver_rules(req: SolverVerifyRequest) -> SolverVerifyResponse:
+    res = verify_rules_consistency(
+        rules=_to_specs(req.rules) or [],
+        baseline_rules=_to_specs(req.baseline_rules),
+        assume_applicable=req.assume_applicable,
+    )
+    return SolverVerifyResponse(
+        status=res.status,
+        satisfiable=res.satisfiable,
+        conflictingRuleIds=res.conflicting_rule_ids,
+        witnessModel=res.witness_model,
+        regressionWitness=res.regression_witness,
+        detail=res.detail,
+    )
+
+
+@app.post(
+    "/v1/internal/solver/remediate",
+    response_model=SolverRemediateResponse,
+    dependencies=[Depends(require_internal_token)],
+)
+async def remediate_solver_facts(req: SolverRemediateRequest) -> SolverRemediateResponse:
+    res = compute_maxsmt_remediation(
+        rules=_to_specs(req.rules) or [],
+        current_facts=req.current_facts,
+        immutable_fields=req.immutable_fields,
+    )
+    return SolverRemediateResponse(
+        status=res.status,
+        recommendedChanges=res.recommended_changes,
+        remediatedFacts=res.remediated_facts,
+        detail=res.detail,
     )
