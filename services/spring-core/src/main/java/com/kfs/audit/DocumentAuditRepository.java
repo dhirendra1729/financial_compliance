@@ -26,6 +26,7 @@ public class DocumentAuditRepository {
             String docSha256,
             String ipiFlagsJson,
             String missingFieldsJson,
+            String factsJson,
             String traceJson,
             UUID parentRunId
     ) {
@@ -33,9 +34,9 @@ public class DocumentAuditRepository {
                 INSERT INTO cases.document_audits (
                     company_id, company_type, target_state, as_of_date,
                     overall_verdict, doc_sha256, ipi_flags_jsonb, missing_fields_jsonb,
-                    trace_jsonb, parent_run_id
+                    facts_jsonb, trace_jsonb, parent_run_id
                 )
-                VALUES (?, ?, ?, ?::date, ?, ?, ?::jsonb, ?::jsonb, ?::jsonb, ?)
+                VALUES (?, ?, ?, ?::date, ?, ?, ?::jsonb, ?::jsonb, ?::jsonb, ?::jsonb, ?)
                 RETURNING audit_run_id
                 """,
                 UUID.class,
@@ -47,6 +48,7 @@ public class DocumentAuditRepository {
                 docSha256,
                 ipiFlagsJson != null ? ipiFlagsJson : "[]",
                 missingFieldsJson != null ? missingFieldsJson : "[]",
+                factsJson != null ? factsJson : "{}",
                 traceJson,
                 parentRunId
         );
@@ -56,6 +58,21 @@ public class DocumentAuditRepository {
         return jdbc.query("""
                 SELECT * FROM cases.document_audits WHERE audit_run_id = ?
                 """, this::mapRow, auditRunId).stream().findFirst();
+    }
+
+    public java.util.List<DocumentAuditRecord> findRootAuditsAsOf(String companyId) {
+        if (companyId != null && !companyId.isBlank()) {
+            return jdbc.query("""
+                    SELECT * FROM cases.document_audits
+                    WHERE company_id = ? AND parent_run_id IS NULL
+                    ORDER BY created_at ASC, audit_run_id ASC
+                    """, this::mapRow, companyId);
+        }
+        return jdbc.query("""
+                SELECT * FROM cases.document_audits
+                WHERE parent_run_id IS NULL
+                ORDER BY created_at ASC, audit_run_id ASC
+                """, this::mapRow);
     }
 
     private DocumentAuditRecord mapRow(ResultSet rs, int rowNum) throws SQLException {
@@ -69,6 +86,7 @@ public class DocumentAuditRepository {
                 rs.getString("doc_sha256"),
                 rs.getString("ipi_flags_jsonb"),
                 rs.getString("missing_fields_jsonb"),
+                rs.getString("facts_jsonb"),
                 rs.getString("trace_jsonb"),
                 rs.getObject("parent_run_id", UUID.class),
                 rs.getTimestamp("created_at").toInstant()

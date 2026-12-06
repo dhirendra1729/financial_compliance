@@ -14,6 +14,7 @@ public record DocumentAuditRecord(
         String docSha256,
         String ipiFlagsJson,
         String missingFieldsJson,
+        String factsJson,
         String traceJson,
         UUID parentRunId,
         Instant createdAt

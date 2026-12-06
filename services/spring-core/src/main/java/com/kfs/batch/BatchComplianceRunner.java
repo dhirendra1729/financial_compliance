@@ -56,6 +56,7 @@ public class BatchComplianceRunner {
     private final RuleApplicabilityEvaluator applicabilityEvaluator;
     private final RuleEvaluator ruleEvaluator;
     private final SafeCsvExporter safeCsvExporter;
+    private final com.kfs.privacy.AuditLedgerService auditLedgerService;
     private final ObjectMapper objectMapper;
     private final int chunkSize;
     private final int maxConcurrency;
@@ -66,6 +67,7 @@ public class BatchComplianceRunner {
             RuleApplicabilityEvaluator applicabilityEvaluator,
             RuleEvaluator ruleEvaluator,
             SafeCsvExporter safeCsvExporter,
+            com.kfs.privacy.AuditLedgerService auditLedgerService,
             ObjectMapper objectMapper,
             @Value("${kfs.batch.chunk-size:1000}") int chunkSize,
             @Value("${kfs.batch.max-concurrency:8}") int maxConcurrency
@@ -75,6 +77,7 @@ public class BatchComplianceRunner {
         this.applicabilityEvaluator = applicabilityEvaluator;
         this.ruleEvaluator = ruleEvaluator;
         this.safeCsvExporter = safeCsvExporter;
+        this.auditLedgerService = auditLedgerService;
         this.objectMapper = objectMapper;
         this.chunkSize = Math.max(100, chunkSize);
         this.maxConcurrency = Math.max(1, maxConcurrency);
@@ -141,6 +144,24 @@ public class BatchComplianceRunner {
                 }
             }
             batchRepository.updateBatchStatus(batchId, "COMPLETED", objectMapper.writeValueAsString(countsOut));
+            auditLedgerService.appendEvent(
+                    "BATCH:" + batch.companyId(),
+                    "BATCH_COMPLETED",
+                    null,
+                    null,
+                    null,
+                    null,
+                    "COMPLETED",
+                    List.of(),
+                    Map.of(),
+                    null,
+                    Map.of(
+                            "batchId", batchId.toString(),
+                            "evaluatedRecords", evaluatedRecords,
+                            "verdictsCopied", verdictsCopied,
+                            "verdictCounts", countsOut
+                    )
+            );
 
             long elapsedMs = (System.nanoTime() - startNs) / 1_000_000L;
             return new BatchRunSummary(

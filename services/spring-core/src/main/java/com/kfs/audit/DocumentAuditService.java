@@ -48,17 +48,20 @@ public class DocumentAuditService {
     private final PythonLlmClient pythonLlmClient;
     private final RuleLifecycleService ruleLifecycleService;
     private final DocumentAuditRepository auditRepository;
+    private final com.kfs.privacy.AuditLedgerService auditLedgerService;
     private final ObjectMapper objectMapper;
 
     public DocumentAuditService(
             PythonLlmClient pythonLlmClient,
             RuleLifecycleService ruleLifecycleService,
             DocumentAuditRepository auditRepository,
+            com.kfs.privacy.AuditLedgerService auditLedgerService,
             ObjectMapper objectMapper
     ) {
         this.pythonLlmClient = pythonLlmClient;
         this.ruleLifecycleService = ruleLifecycleService;
         this.auditRepository = auditRepository;
+        this.auditLedgerService = auditLedgerService;
         this.objectMapper = objectMapper;
     }
 
@@ -84,7 +87,8 @@ public class DocumentAuditService {
                 extracted.facts(),
                 extracted.ipiFlags(),
                 extracted.unverifiedFields(),
-                extracted.missingFields()
+                extracted.missingFields(),
+                null
         );
     }
 
@@ -101,6 +105,35 @@ public class DocumentAuditService {
             List<String> unverifiedFields,
             List<String> extractorMissingFields
     ) {
+        return reEvaluateFactsAsOf(
+                companyId,
+                companyType,
+                operatingStates,
+                targetState,
+                asOfDate,
+                docSha256,
+                facts,
+                ipiFlags,
+                unverifiedFields,
+                extractorMissingFields,
+                null
+        );
+    }
+
+    @Transactional
+    public DocumentAuditResult reEvaluateFactsAsOf(
+            String companyId,
+            String companyType,
+            List<String> operatingStates,
+            String targetState,
+            LocalDate asOfDate,
+            String docSha256,
+            Map<String, Object> facts,
+            List<String> ipiFlags,
+            List<String> unverifiedFields,
+            List<String> extractorMissingFields,
+            UUID parentRunId
+    ) {
         String effectiveSha = (docSha256 != null && docSha256.length() == 64)
                 ? docSha256
                 : sha256Hex(objectMapper.writeValueAsString(facts != null ? facts : Map.of()));
@@ -114,7 +147,8 @@ public class DocumentAuditService {
                 facts,
                 ipiFlags,
                 unverifiedFields,
-                extractorMissingFields
+                extractorMissingFields,
+                parentRunId
         );
     }
 
@@ -132,7 +166,8 @@ public class DocumentAuditService {
             Map<String, Object> rawFacts,
             List<String> rawIpiFlags,
             List<String> rawUnverified,
-            List<String> rawExtractorMissing
+            List<String> rawExtractorMissing,
+            UUID parentRunId
     ) {
         LocalDate effectiveDate = asOfDate != null ? asOfDate : LocalDate.now();
         Map<String, Object> facts = rawFacts != null ? rawFacts : Map.of();
@@ -192,6 +227,7 @@ public class DocumentAuditService {
         List<String> missingList = List.copyOf(allMissing);
         String ipiJson = objectMapper.writeValueAsString(ipiFlags);
         String missingJson = objectMapper.writeValueAsString(missingList);
+        String factsJson = objectMapper.writeValueAsString(facts);
         String traceJson = objectMapper.writeValueAsString(Map.of(
                 "unverifiedFields", unverified,
                 "rules", results
@@ -206,8 +242,31 @@ public class DocumentAuditService {
                 docSha256,
                 ipiJson,
                 missingJson,
+                factsJson,
                 traceJson,
-                null
+                parentRunId
+        );
+
+        Map<String, Object> ledgerDetails = new java.util.LinkedHashMap<>();
+        ledgerDetails.put("auditRunId", runId.toString());
+        ledgerDetails.put("docSha256", docSha256);
+        ledgerDetails.put("ipiFlagCount", ipiFlags.size());
+        ledgerDetails.put("ruleCount", results.size());
+        if (parentRunId != null) {
+            ledgerDetails.put("parentRunId", parentRunId.toString());
+        }
+        auditLedgerService.appendEvent(
+                "DOC_AUDIT:" + companyId,
+                "DOCUMENT_AUDIT",
+                null,
+                "DOCUMENT_PACK",
+                null,
+                targetState,
+                overallVerdict,
+                missingList,
+                Map.of(),
+                null,
+                ledgerDetails
         );
 
         return new DocumentAuditResult(

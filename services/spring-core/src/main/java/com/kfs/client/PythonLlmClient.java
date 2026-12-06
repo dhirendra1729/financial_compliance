@@ -73,6 +73,42 @@ public interface PythonLlmClient {
             String modelUsed
     ) {}
 
+    record SolverRuleAstInput(
+            String ruleId,
+            int versionNum,
+            String jurisdiction,
+            Map<String, Object> applicabilityAst,
+            Map<String, Object> ruleAst
+    ) {}
+
+    record SolverVerifyRequest(
+            List<SolverRuleAstInput> rules,
+            List<SolverRuleAstInput> baselineRules,
+            boolean assumeApplicable
+    ) {}
+
+    record SolverVerifyResponse(
+            String status,
+            boolean satisfiable,
+            List<String> conflictingRuleIds,
+            Map<String, Object> witnessModel,
+            Map<String, Object> regressionWitness,
+            String detail
+    ) {}
+
+    record SolverRemediateRequest(
+            List<SolverRuleAstInput> rules,
+            Map<String, Object> currentFacts,
+            List<String> immutableFields
+    ) {}
+
+    record SolverRemediateResponse(
+            String status,
+            Map<String, Map<String, Object>> recommendedChanges,
+            Map<String, Object> remediatedFacts,
+            String detail
+    ) {}
+
     @GetExchange("/v1/health")
     Map<String, String> health();
 
@@ -81,4 +117,10 @@ public interface PythonLlmClient {
 
     @PostExchange("/v1/internal/audit-extract")
     AuditExtractResponse extractDocumentFacts(@RequestBody AuditExtractRequest request);
+
+    @PostExchange("/v1/internal/solver/verify")
+    SolverVerifyResponse verifyRulesConsistency(@RequestBody SolverVerifyRequest request);
+
+    @PostExchange("/v1/internal/solver/remediate")
+    SolverRemediateResponse remediateFacts(@RequestBody SolverRemediateRequest request);
 }
