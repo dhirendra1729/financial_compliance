@@ -1,0 +1,369 @@
+export interface SystemHealth {
+  springCore: string;
+  postgres: string;
+  pythonLlm: Record<string, string>;
+}
+
+export interface RuleVersion {
+  ruleVersionId: string;
+  ruleId: string;
+  issuer: string;
+  jurisdiction: string;
+  domainPack: string;
+  title: string;
+  versionNum: number;
+  status: string;
+  validFrom: string | null;
+  validTo: string | null;
+  citationRef: string;
+  sourceText: string;
+  astSha256: string;
+  compileMetricsJson: string;
+  approvedBy: string | null;
+}
+
+export interface DocumentAuditRecord {
+  auditRunId: string;
+  companyId: string;
+  companyType: string;
+  targetState: string;
+  asOfDate: string;
+  overallVerdict: string;
+  docSha256: string;
+  ipiFlagsJson: string;
+  missingFieldsJson: string;
+  factsJson: string;
+  traceJson: string;
+  parentRunId: string | null;
+  createdAt: string;
+}
+
+export interface DocumentAuditResult {
+  auditRunId: string;
+  companyId: string;
+  companyType: string;
+  targetState: string;
+  asOfDate: string;
+  overallVerdict: string;
+  docSha256: string;
+  ipiFlags: string[];
+  unverifiedFields: string[];
+  missingFields: string[];
+  results: Array<{
+    ruleId: string;
+    versionNum: number;
+    jurisdiction: string;
+    citationRef: string;
+    applicability: { applicable: boolean; status: string };
+    trace: { verdict: string; quotedSourceText?: string };
+  }>;
+}
+
+export interface BatchRunRecord {
+  batchId: string;
+  companyId: string;
+  companyType: string;
+  sourceType: string;
+  asOfDate: string;
+  status: string;
+  totalRows: number;
+  validRows: number;
+  quarantinedRows: number;
+  verdictCountsJson: string;
+  createdAt: string;
+}
+
+export interface ChangeDiffRun {
+  diffId: string;
+  ruleId: string;
+  fromVersion: number;
+  toVersion: number;
+  asOfDate: string;
+  totalDocDiffs: number;
+  totalBatchDiffs: number;
+  changedCount: number;
+  createdAt: string;
+}
+
+export interface ChangeDiffItem {
+  itemId: string;
+  surface: string;
+  sourceRefId: string;
+  newRefId: string;
+  ruleId: string;
+  oldVerdict: string;
+  newVerdict: string;
+  changed: boolean;
+  deltaSummary: string;
+}
+
+export interface KnowledgeChunk {
+  chunkId: string;
+  sourceKind: string;
+  tenantId: string;
+  roleAcl: string[];
+  ruleId: string | null;
+  ruleStatus: string;
+  validFrom: string | null;
+  validTo: string | null;
+  sectionTitle: string;
+  content: string;
+  rrfScore: number;
+}
+
+export interface AssistantCitation {
+  chunkId: string;
+  ruleId: string | null;
+  sectionTitle: string;
+  ruleStatus: string;
+  validFrom: string | null;
+  excerpt: string;
+}
+
+export interface AssistantQueryResponse {
+  question: string;
+  tenantId: string;
+  role: string;
+  asOfDate: string;
+  includeHistory: boolean;
+  answer: string;
+  grounded: boolean;
+  refusalReason: string | null;
+  modelUsed: string;
+  citations: AssistantCitation[];
+  retrievedChunks: KnowledgeChunk[];
+}
+
+export interface ChainSummary {
+  chainId: string;
+  eventCount: number;
+  latestSeq: number;
+  latestEntryHash: string;
+  lastOccurredAt: string;
+}
+
+export interface ChainVerificationResult {
+  chainId: string;
+  valid: boolean;
+  totalEvents: number;
+  brokenSeq: number | null;
+  detail: string;
+}
+
+export interface TesseraCheckpoint {
+  origin: string;
+  treeSize: number;
+  rootHashHex: string;
+  checkpointText: string;
+  verifierKey: string;
+}
+
+export interface TesseraInclusionProof {
+  verified: boolean;
+  leafIndex: number;
+  treeSize: number;
+  rootHashHex: string;
+  leafHashHex: string;
+  proofHashesHex: string[];
+  checkpointText: string;
+}
+
+const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "";
+
+async function apiJson<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, {
+    headers: {
+      "Content-Type": "application/json",
+      ...(init?.headers ?? {}),
+    },
+    ...init,
+  });
+  if (!res.ok) {
+    const body = await res.text();
+    throw new Error(`${res.status} ${res.statusText}: ${body}`);
+  }
+  return res.json() as Promise<T>;
+}
+
+export const complianceApi = {
+  getHealth: () => apiJson<SystemHealth>("/api/v1/system/health"),
+
+  // Ruleset Lifecycle
+  listReviewQueue: () => apiJson<RuleVersion[]>("/api/v1/rules/review-queue"),
+  listActiveRules: (asOfDate?: string) =>
+    apiJson<RuleVersion[]>(
+      `/api/v1/rules/active${asOfDate ? `?asOfDate=${encodeURIComponent(asOfDate)}` : ""}`
+    ),
+  loadPack: (yamlPath: string, activateWithApproval: boolean, approvedBy: string) =>
+    apiJson<RuleVersion[]>("/api/v1/rules/packs/load", {
+      method: "POST",
+      body: JSON.stringify({ yamlPath, activateWithApproval, approvedBy, reviewNotes: "Loaded from UI" }),
+    }),
+  ingestRegulation: (payload: {
+    ruleId: string;
+    issuer: string;
+    jurisdiction: string;
+    domainPack: string;
+    title: string;
+    citationRef: string;
+    rawContent: string;
+    validFrom: string;
+  }) =>
+    apiJson<RuleVersion[]>("/api/v1/rules/ingest", {
+      method: "POST",
+      body: JSON.stringify({ ...payload, sourceType: "text", amendmentType: "ORIGINAL" }),
+    }),
+  approveVersion: (versionId: string, approvedBy: string) =>
+    apiJson<RuleVersion>(`/api/v1/rules/versions/${versionId}/approve`, {
+      method: "POST",
+      body: JSON.stringify({ approvedBy, reviewNotes: "Approved in workbench" }),
+    }),
+  activateVersion: (versionId: string, approvedBy: string) =>
+    apiJson<RuleVersion>(`/api/v1/rules/versions/${versionId}/activate`, {
+      method: "POST",
+      body: JSON.stringify({ approvedBy, reviewNotes: "Activated in workbench" }),
+    }),
+  repealVersion: (versionId: string, approvedBy: string, repealDate: string) =>
+    apiJson<RuleVersion>(`/api/v1/rules/versions/${versionId}/repeal`, {
+      method: "POST",
+      body: JSON.stringify({ approvedBy, repealDate, reviewNotes: "Repealed in workbench" }),
+    }),
+
+  // Document Audits
+  listDocumentAudits: () => apiJson<DocumentAuditRecord[]>("/api/v1/audits/documents"),
+  runDocumentAudit: (payload: {
+    companyId: string;
+    companyType: string;
+    targetState: string;
+    asOfDate: string;
+    rawContent: string;
+  }) =>
+    apiJson<DocumentAuditResult>("/api/v1/audits/documents", {
+      method: "POST",
+      body: JSON.stringify({
+        companyId: payload.companyId,
+        companyType: payload.companyType,
+        operatingStates: [payload.targetState],
+        targetState: payload.targetState,
+        asOfDate: payload.asOfDate,
+        documents: [{ docKind: "KFS_PACKET", sourceType: "text", rawContent: payload.rawContent }],
+      }),
+    }),
+
+  // Customers & Batch
+  listBatches: () => apiJson<BatchRunRecord[]>("/api/v1/audits/batches"),
+  registerMapping: (payload: {
+    companyId: string;
+    sourceType: "CSV" | "JSON_API";
+    headerAllowlistMap: Record<string, string> | null;
+    dateFormat: string;
+    jsonataExpr: string | null;
+  }) =>
+    apiJson<Record<string, unknown>>("/api/v1/customers/mappings", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  ingestCsv: (companyId: string, companyType: string, asOfDate: string, csvContent: string) =>
+    apiJson<{ batchId: string; totalRows: number; validRows: number; quarantinedRows: number }>(
+      `/api/v1/customers/mappings/${encodeURIComponent(companyId)}/ingest-csv`,
+      {
+        method: "POST",
+        body: JSON.stringify({ companyType, asOfDate, csvContent }),
+      }
+    ),
+  runBatch: (batchId: string) =>
+    apiJson<Record<string, unknown>>(`/api/v1/audits/batches/${batchId}/run`, { method: "POST" }),
+  exportBatchCsvUrl: (batchId: string) => `${API_BASE}/api/v1/audits/batches/${batchId}/export.csv`,
+
+  // Change-Diff & Z3 Solver
+  listDiffs: () => apiJson<ChangeDiffRun[]>("/api/v1/diff"),
+  getDiffDetail: (diffId: string) =>
+    apiJson<{ run: ChangeDiffRun; items: ChangeDiffItem[] }>(`/api/v1/diff/${diffId}`),
+  runDiff: (payload: {
+    ruleId: string;
+    fromVersion: number;
+    toVersion: number;
+    asOfDate: string;
+    companyId?: string;
+  }) =>
+    apiJson<{ diffId: string; changedCount: number; totalDocDiffs: number; totalBatchDiffs: number; items: ChangeDiffItem[] }>(
+      "/api/v1/diff",
+      { method: "POST", body: JSON.stringify(payload) }
+    ),
+  analyzeRuleZ3: (ruleId: string, fromVersion: number, toVersion: number) =>
+    apiJson<{
+      status: string;
+      satisfiable: boolean;
+      conflictingRuleIds: string[];
+      witnessModel: Record<string, unknown>;
+      regressionWitness: Record<string, unknown> | null;
+      detail: string;
+    }>("/api/v1/diff/analyze-rule", {
+      method: "POST",
+      body: JSON.stringify({ ruleId, fromVersion, toVersion }),
+    }),
+
+  // Employee Bitemporal RLS Q&A
+  queryAssistant: (payload: {
+    question: string;
+    tenantId: string;
+    role: string;
+    asOfDate?: string;
+    includeHistory?: boolean;
+    topK?: number;
+  }) =>
+    apiJson<AssistantQueryResponse>("/api/v1/assistant/query", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  ingestPolicyChunk: (payload: {
+    tenantId: string;
+    roleAcl: string[];
+    validFrom: string;
+    sectionTitle: string;
+    content: string;
+  }) =>
+    apiJson<{ chunkId: string; tenantId: string; sourceKind: string }>(
+      "/api/v1/assistant/chunks/policy",
+      { method: "POST", body: JSON.stringify(payload) }
+    ),
+  listAssistantChunks: (tenantId: string, includeHistory = false) =>
+    apiJson<KnowledgeChunk[]>(
+      `/api/v1/assistant/chunks?tenantId=${encodeURIComponent(tenantId)}&includeHistory=${includeHistory}`
+    ),
+
+  // Privacy Vault, Audit Chains & Tessera
+  listAuditChains: () => apiJson<ChainSummary[]>("/api/v1/audit/chains"),
+  listChainEvents: (chainId: string) =>
+    apiJson<Array<{ seq: number; eventId: string; eventType: string; verdict: string; entryHash: string; occurredAt: string }>>(
+      `/api/v1/audit/chains/${encodeURIComponent(chainId)}/events`
+    ),
+  verifyAuditChain: (chainId: string) =>
+    apiJson<ChainVerificationResult>(`/api/v1/audit/chains/${encodeURIComponent(chainId)}/verify`),
+  vaultIdentity: (payload: {
+    companyId: string;
+    rawCustomerId: string;
+    rawPiiJson: string;
+    legalRetentionUntil: string;
+    provenanceFields: Record<string, string>;
+  }) =>
+    apiJson<{ customerPseudonymToken: string; legalRetentionUntil: string; fieldHmacs: Record<string, string> }>(
+      "/api/v1/privacy/vault",
+      { method: "POST", body: JSON.stringify(payload) }
+    ),
+  eraseVaultToken: (token: string, asOfDate: string) =>
+    apiJson<{ status: string }>(`/api/v1/privacy/vault/${encodeURIComponent(token)}/erase`, {
+      method: "POST",
+      body: JSON.stringify({ asOfDate }),
+    }),
+  tesseraHealth: () => apiJson<Record<string, unknown>>("/api/v1/privacy/tessera/health"),
+  anchorChainToTessera: (chainId: string) =>
+    apiJson<Array<{ eventId: string; leafIndex: number; treeSize: number; rootHash: string }>>(
+      `/api/v1/privacy/tessera/anchor/${encodeURIComponent(chainId)}`,
+      { method: "POST" }
+    ),
+  getTesseraCheckpoint: () => apiJson<TesseraCheckpoint>("/api/v1/privacy/tessera/checkpoint"),
+  verifyTesseraProof: (eventId: string) =>
+    apiJson<TesseraInclusionProof>(`/api/v1/privacy/tessera/proof/${encodeURIComponent(eventId)}`),
+};
+

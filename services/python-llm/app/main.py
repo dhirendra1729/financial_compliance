@@ -17,6 +17,7 @@ from app.compiler.metrics_scorer import score_compiled_clauses
 from app.config import Settings, get_settings
 from app.extractor.span_extractor import extract_verified_document_facts
 from app.ingestion.subprocess_docling import extract_document
+from app.rag.qa_synthesizer import RetrievedChunkInput, synthesize_grounded_answer
 from app.solver.z3_verifier import (
     RuleAstSpec,
     compute_maxsmt_remediation,
@@ -364,4 +365,110 @@ async def remediate_solver_facts(req: SolverRemediateRequest) -> SolverRemediate
         recommendedChanges=res.recommended_changes,
         remediatedFacts=res.remediated_facts,
         detail=res.detail,
+    )
+
+
+class AssistantChunkInput(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    chunk_id: str = Field(alias="chunkId")
+    source_kind: str = Field(alias="sourceKind")
+    tenant_id: str = Field(alias="tenantId")
+    rule_id: str | None = Field(default=None, alias="ruleId")
+    rule_status: str = Field(alias="ruleStatus")
+    valid_from: str | None = Field(default=None, alias="validFrom")
+    valid_to: str | None = Field(default=None, alias="validTo")
+    section_title: str = Field(default="", alias="sectionTitle")
+    content: str
+    rrf_score: float = Field(default=0.0, alias="rrfScore")
+
+
+class AssistantSynthesizeRequest(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    question: str = Field(min_length=1)
+    as_of_date: str | None = Field(default=None, alias="asOfDate")
+    use_llm: bool = Field(default=False, alias="useLlm")
+    chunks: list[AssistantChunkInput] = Field(default_factory=list)
+
+
+class AssistantCitationDto(BaseModel):
+    chunkId: str
+    ruleId: str | None
+    sectionTitle: str
+    ruleStatus: str
+    validFrom: str | None
+    excerpt: str
+
+
+class AssistantSynthesizeResponse(BaseModel):
+    answer: str
+    grounded: bool
+    refusalReason: str | None = None
+    citations: list[AssistantCitationDto]
+    citedChunkIds: list[str]
+    modelUsed: str
+
+
+@app.post(
+    "/v1/internal/assistant/synthesize",
+    response_model=AssistantSynthesizeResponse,
+    dependencies=[Depends(require_internal_token)],
+)
+async def synthesize_assistant_answer(
+    req: AssistantSynthesizeRequest,
+    settings: Settings = Depends(get_settings),
+) -> AssistantSynthesizeResponse:
+    chunk_inputs = [
+        RetrievedChunkInput(
+            chunk_id=c.chunk_id,
+            source_kind=c.source_kind,
+            tenant_id=c.tenant_id,
+            rule_id=c.rule_id,
+            rule_status=c.rule_status,
+            valid_from=c.valid_from,
+            valid_to=c.valid_to,
+            section_title=c.section_title,
+            content=c.content,
+            rrf_score=c.rrf_score,
+        )
+        for c in req.chunks
+    ]
+
+    if req.use_llm:
+        async with INFERENCE_SEMAPHORE:
+            res = await asyncio.to_thread(
+                synthesize_grounded_answer,
+                req.question,
+                req.as_of_date,
+                chunk_inputs,
+                settings,
+                True,
+            )
+    else:
+        res = synthesize_grounded_answer(
+            question=req.question,
+            as_of_date=req.as_of_date,
+            chunks=chunk_inputs,
+            settings=settings,
+            use_llm=False,
+        )
+
+    return AssistantSynthesizeResponse(
+        answer=res.answer,
+        grounded=res.grounded,
+        refusalReason=res.refusal_reason,
+        citations=[
+            AssistantCitationDto(
+                chunkId=cit.chunk_id,
+                ruleId=cit.rule_id,
+                sectionTitle=cit.section_title,
+                ruleStatus=cit.rule_status,
+                validFrom=cit.valid_from,
+                excerpt=cit.excerpt,
+            )
+            for cit in res.citations
+        ],
+        citedChunkIds=res.cited_chunk_ids,
+        modelUsed=res.model_used,
     )
