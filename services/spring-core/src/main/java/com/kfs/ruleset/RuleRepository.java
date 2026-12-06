@@ -92,6 +92,18 @@ public class RuleRepository {
         return rows.stream().findFirst();
     }
 
+    public Optional<RuleVersionRecord> findVersionByRuleAndVersion(String ruleId, int versionNum) {
+        List<RuleVersionRecord> rows = jdbc.query("""
+                SELECT rv.*, r.issuer, r.jurisdiction, r.domain_pack, r.title,
+                       lower(rv.valid_period) AS valid_from,
+                       upper(rv.valid_period) AS valid_to
+                FROM compliance.rule_versions rv
+                JOIN compliance.rules r ON r.rule_id = rv.rule_id
+                WHERE rv.rule_id = ? AND rv.version_num = ?
+                """, this::mapRow, ruleId, versionNum);
+        return rows.stream().findFirst();
+    }
+
     public List<RuleVersionRecord> findReviewQueue() {
         return jdbc.query("""
                 SELECT rv.*, r.issuer, r.jurisdiction, r.domain_pack, r.title,

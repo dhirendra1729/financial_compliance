@@ -77,6 +77,7 @@ public class RuleLifecycleService {
     private final RuleApplicabilityEvaluator applicabilityEvaluator;
     private final RuleEvaluator ruleEvaluator;
     private final PythonLlmClient pythonLlmClient;
+    private final com.kfs.privacy.AuditLedgerService auditLedgerService;
     private final ObjectMapper objectMapper;
 
     public RuleLifecycleService(
@@ -85,6 +86,7 @@ public class RuleLifecycleService {
             RuleApplicabilityEvaluator applicabilityEvaluator,
             RuleEvaluator ruleEvaluator,
             PythonLlmClient pythonLlmClient,
+            com.kfs.privacy.AuditLedgerService auditLedgerService,
             ObjectMapper objectMapper
     ) {
         this.ruleRepository = ruleRepository;
@@ -92,6 +94,7 @@ public class RuleLifecycleService {
         this.applicabilityEvaluator = applicabilityEvaluator;
         this.ruleEvaluator = ruleEvaluator;
         this.pythonLlmClient = pythonLlmClient;
+        this.auditLedgerService = auditLedgerService;
         this.objectMapper = objectMapper;
     }
 
@@ -249,6 +252,19 @@ public class RuleLifecycleService {
         ruleRepository.activateVersion(versionId, approvedBy.trim(), reviewNotes);
         ruleRepository.notifyRuleActivated(rec.ruleId());
         ruleCacheService.invalidateAll();
+        auditLedgerService.appendEvent(
+                "RULE_LIFECYCLE:" + rec.ruleId(),
+                "RULE_ACTIVATED",
+                null,
+                rec.ruleId(),
+                rec.versionNum(),
+                null,
+                "ACTIVE",
+                List.of(),
+                Map.of(),
+                null,
+                Map.of("versionId", versionId.toString(), "approvedBy", approvedBy.trim())
+        );
         return ruleRepository.findVersionById(versionId).orElseThrow();
     }
 
@@ -259,14 +275,32 @@ public class RuleLifecycleService {
         }
         RuleVersionRecord rec = ruleRepository.findVersionById(versionId)
                 .orElseThrow(() -> new IllegalArgumentException("Rule version not found: " + versionId));
+        LocalDate effectiveRepealDate = repealDate != null ? repealDate : LocalDate.now();
         ruleRepository.repealVersion(
                 versionId,
-                repealDate != null ? repealDate : LocalDate.now(),
+                effectiveRepealDate,
                 approvedBy.trim(),
                 reviewNotes
         );
         ruleRepository.notifyRuleActivated(rec.ruleId());
         ruleCacheService.invalidateAll();
+        auditLedgerService.appendEvent(
+                "RULE_LIFECYCLE:" + rec.ruleId(),
+                "RULE_REPEALED",
+                null,
+                rec.ruleId(),
+                rec.versionNum(),
+                null,
+                "REPEALED",
+                List.of(),
+                Map.of(),
+                null,
+                Map.of(
+                        "versionId", versionId.toString(),
+                        "repealDate", effectiveRepealDate.toString(),
+                        "approvedBy", approvedBy.trim()
+                )
+        );
         return ruleRepository.findVersionById(versionId).orElseThrow();
     }
 
