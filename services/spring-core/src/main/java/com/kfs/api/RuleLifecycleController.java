@@ -87,6 +87,13 @@ public class RuleLifecycleController {
         return lifecycleService.getReviewQueue();
     }
 
+    @GetMapping("/active")
+    public List<RuleVersionRecord> activeRules(
+            @org.springframework.web.bind.annotation.RequestParam(required = false) LocalDate asOfDate
+    ) {
+        return lifecycleService.getActiveRulesAsOf(asOfDate);
+    }
+
     @PostMapping("/versions/{versionId}/approve")
     public RuleVersionRecord approve(
             @PathVariable UUID versionId,

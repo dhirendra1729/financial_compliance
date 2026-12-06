@@ -1,12 +1,21 @@
 package com.kfs.api;
 
+import com.kfs.privacy.AuditLedgerRepository;
+import com.kfs.privacy.AuditLedgerRepository.AuditEventRow;
+import com.kfs.privacy.AuditLedgerRepository.ChainSummaryRow;
 import com.kfs.privacy.AuditLedgerService;
 import com.kfs.privacy.AuditLedgerService.ChainVerificationResult;
 import com.kfs.privacy.CustomerIdentityVaultService;
 import com.kfs.privacy.CustomerIdentityVaultService.DecryptedIdentity;
 import com.kfs.privacy.CustomerIdentityVaultService.VaultedIdentityReceipt;
+import com.kfs.privacy.TesseraClient;
+import com.kfs.privacy.TesseraClient.TesseraAnchorRow;
+import com.kfs.privacy.TesseraClient.TesseraCheckpointResponse;
+import com.kfs.privacy.TesseraClient.TesseraInclusionProofResponse;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -32,13 +41,19 @@ public class PrivacyVaultController {
 
     private final CustomerIdentityVaultService vaultService;
     private final AuditLedgerService ledgerService;
+    private final AuditLedgerRepository ledgerRepository;
+    private final TesseraClient tesseraClient;
 
     public PrivacyVaultController(
             CustomerIdentityVaultService vaultService,
-            AuditLedgerService ledgerService
+            AuditLedgerService ledgerService,
+            AuditLedgerRepository ledgerRepository,
+            TesseraClient tesseraClient
     ) {
         this.vaultService = vaultService;
         this.ledgerService = ledgerService;
+        this.ledgerRepository = ledgerRepository;
+        this.tesseraClient = tesseraClient;
     }
 
     @PostMapping("/privacy/vault")
@@ -68,9 +83,39 @@ public class PrivacyVaultController {
         return ResponseEntity.ok(Map.of("status", "CRYPTO_SHREDDED", "token", token));
     }
 
+    @GetMapping("/audit/chains")
+    public List<ChainSummaryRow> listChains() {
+        return ledgerRepository.listChainSummaries();
+    }
+
+    @GetMapping("/audit/chains/{chainId}/events")
+    public List<AuditEventRow> chainEvents(@PathVariable String chainId) {
+        return ledgerRepository.findChainEvents(chainId);
+    }
+
     @GetMapping("/audit/chains/{chainId}/verify")
     public ChainVerificationResult verifyChain(@PathVariable String chainId) {
         return ledgerService.verifyChain(chainId);
+    }
+
+    @PostMapping("/privacy/tessera/anchor/{chainId}")
+    public ResponseEntity<List<TesseraAnchorRow>> anchorChainToTessera(@PathVariable String chainId) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(tesseraClient.anchorChain(chainId));
+    }
+
+    @GetMapping("/privacy/tessera/checkpoint")
+    public ResponseEntity<TesseraCheckpointResponse> tesseraCheckpoint() {
+        return ResponseEntity.ok(tesseraClient.fetchLatestCheckpoint());
+    }
+
+    @GetMapping("/privacy/tessera/proof/{eventId}")
+    public ResponseEntity<TesseraInclusionProofResponse> tesseraProof(@PathVariable UUID eventId) {
+        return ResponseEntity.ok(tesseraClient.verifyInclusionProofForEvent(eventId));
+    }
+
+    @GetMapping("/privacy/tessera/health")
+    public Map<String, Object> tesseraHealth() {
+        return tesseraClient.health();
     }
 }
 
