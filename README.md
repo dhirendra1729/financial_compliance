@@ -16,7 +16,11 @@ A deterministic, air-gapped compliance verification platform for Indian regulate
 3. **Pre-Flattening IPI Hardening & Span Verification**:
    - `pypdfium2` inspects decoded PDF character fill colors (`white_or_transparent_text`), font sizes (`< 2.5pt`), invisible render modes (`Tr 3`), off-page text, and `/JavaScript` / `/OpenAction` tokens before text extraction.
    - Untrusted text is wrapped with per-call randomized spotlighting/datamarking; LLM extractions require exact `verbatim_quote` substring verification or fail closed to `INDETERMINATE`.
-4. **16 GB Laptop Sequential Profile (`COMPLIANCE_DEV_PROFILE=LAPTOP_16GB`)**:
+4. **Trust Layer (`P^3` JCS Ledger & Vault), Cross-Surface Change-Diff & Offline Z3 Solver**:
+   - `AuditLedgerService` writes RFC 8785 JCS canonical envelopes serialized per chain under `pg_advisory_xact_lock`, linking domain-separated `SHA-256` hashes (`"kfs.audit.v1|..."`) onto WORM-triggered `audit.audit_events` with zero raw PII.
+   - `CustomerIdentityVaultService` separates encrypted PII via AES-256-GCM DEK/KEK envelope encryption + salted HMACs for lawful DPDP §12 post-retention crypto-shredding without breaking ledger verification.
+   - `ChangeDiffService` (`/api/v1/diff`) re-evaluates `v1 -> v2` rules across both persisted `cases.document_audits` (`facts_jsonb` -> `parent_run_id`) and Keyset `customers.record_verdicts` (`parent_verdict_id`), backed by offline Python `z3-solver` consistency (`SAT` / unsat cores / divergence witnesses) and `Optimize()` MaxSMT minimal remediation.
+5. **16 GB Laptop Sequential Profile (`COMPLIANCE_DEV_PROFILE=LAPTOP_16GB`)**:
    - Docling PDF parsing executes inside `ProcessPoolExecutor(max_workers=1, max_tasks_per_child=1)` so PyTorch/OCR allocations exit cleanly before Ollama (`qwen2.5:7b`, `OLLAMA_KEEP_ALIVE=0`, `num_ctx=8192`) loads, gated behind `asyncio.Semaphore(1)`.
 
 ---
@@ -93,10 +97,18 @@ make bench-m2       # 50-case KFS + MH_MLA_2014 + IPI document audit benchmark (
 - **Customer Mapping & Batch Compliance (`spring-core :8080`)**:
   - `POST /api/v1/customers/mappings` — Register allowlist-validated CSV / JSONata (`JSON_API`) / DB mapping specs
   - `POST /api/v1/customers/mappings/{companyId}/ingest-csv` & `/ingest-csv-file` & `/ingest-json` — Stream `FastCSV` / bounded `dashjoin/jsonata-java`, normalize Indian dates & `BigDecimal` INR, and quarantine schema drift
+- **Batch Execution & Export (`spring-core :8080`)**:
   - `POST /api/v1/audits/batches/{batchId}/run` — Execute Keyset-paginated (`0` `OFFSET`) Virtual-Thread batch across multi-state rules & persist via PG `CopyManager`
   - `GET /api/v1/audits/batches/{batchId}` & `/export.csv` — Batch summary & `CWE-1236`-safe CSV export
-- **Internal Ingestion/Extraction (`python-llm :8000`, `X-Internal-Service-Token`)**:
+- **Privacy Vault & Cryptographic Audit Ledger (`spring-core :8080`)**:
+  - `POST /api/v1/privacy/vault` & `POST /api/v1/privacy/vault/erase` — Envelope-encrypt customer PII (AES-256-GCM) with salted HMAC provenance and enforce lawful DPDP §12 post-retention crypto-shredding
+  - `GET /api/v1/privacy/audit-chains/{chainId}/verify` — Recompute RFC 8785 JCS + `"kfs.audit.v1|..."` hash-chain integrity across an event chain
+- **Cross-Surface Change-Diff & Formal Solver (`spring-core :8080`)**:
+  - `POST /api/v1/diff` & `GET /api/v1/diff/{diffId}` — Re-run `v1 -> v2` diffs across document audits (`parent_run_id`) and Keyset batch records (`parent_verdict_id`) without mutating historical `v1` verdicts
+  - `POST /api/v1/diff/analyze-rule` & `POST /api/v1/diff/remediate` — Offline Z3 consistency (`SAT` / unsat cores / regression witness) and MaxSMT minimal compliance remediation
+- **Internal Ingestion, Extraction & Z3 Solver (`python-llm :8000`, `X-Internal-Service-Token`)**:
   - `POST /v1/internal/ingest-regulation`
   - `POST /v1/internal/audit-extract`
+  - `POST /v1/internal/solver/verify` & `POST /v1/internal/solver/remediate`
   - `GET /v1/health`
 
