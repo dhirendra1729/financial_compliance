@@ -35,3 +35,5 @@ kfs:
     chunk-size: 1000
     max-concurrency: 8
     pseudonym-secret: ${P3_PSEUDONYM_SECRET:dev-p3-hmac-secret-change-in-prod}
+  vault:
+    kek-base64: ${KFS_VAULT_KEK_BASE64:}
