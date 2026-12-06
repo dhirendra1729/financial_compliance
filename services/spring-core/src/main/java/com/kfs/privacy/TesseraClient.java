@@ -1,0 +1,184 @@
+package com.kfs.privacy;
+
+import com.kfs.privacy.AuditLedgerRepository.AuditEventRow;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClient;
+
+/**
+ * Integrates immutable audit.audit_events with the Go transparency-dev/tessera v1.0 C2SP checkpoint sidecar.
+ */
+@Service
+public class TesseraClient {
+
+    public record TesseraLeafRequest(
+            String chainId,
+            long seq,
+            String eventId,
+            String entryHash
+    ) {}
+
+    public record TesseraAnchorReceipt(
+            long leafIndex,
+            long treeSize,
+            String rootHashHex,
+            String leafHashHex,
+            String checkpointText
+    ) {}
+
+    public record TesseraAnchorRow(
+            UUID anchorId,
+            UUID auditEventId,
+            String chainId,
+            String entryHash,
+            long leafIndex,
+            long treeSize,
+            String rootHash,
+            String checkpointText,
+            Instant createdAt
+    ) {}
+
+    public record TesseraCheckpointResponse(
+            String origin,
+            long treeSize,
+            String rootHashHex,
+            String checkpointText,
+            String verifierKey
+    ) {}
+
+    public record TesseraInclusionProofResponse(
+            boolean verified,
+            long leafIndex,
+            long treeSize,
+            String rootHashHex,
+            String leafHashHex,
+            List<String> proofHashesHex,
+            String checkpointText
+    ) {}
+
+    private final AuditLedgerRepository ledgerRepository;
+    private final JdbcTemplate jdbc;
+    private final RestClient restClient;
+    private final boolean enabled;
+
+    public TesseraClient(
+            AuditLedgerRepository ledgerRepository,
+            JdbcTemplate jdbc,
+            RestClient.Builder restClientBuilder,
+            @Value("${kfs.tessera.base-url:http://localhost:8090}") String baseUrl,
+            @Value("${kfs.tessera.enabled:false}") boolean enabled
+    ) {
+        this.ledgerRepository = ledgerRepository;
+        this.jdbc = jdbc;
+        this.restClient = restClientBuilder.baseUrl(baseUrl).build();
+        this.enabled = enabled;
+    }
+
+    public boolean isEnabled() {
+        return enabled;
+    }
+
+    public TesseraAnchorRow anchorEvent(AuditEventRow ev) {
+        var existing = findAnchorForEvent(ev.eventId());
+        if (existing.isPresent()) {
+            return existing.get();
+        }
+        TesseraAnchorReceipt receipt = restClient.post()
+                .uri("/v1/entries")
+                .body(new TesseraLeafRequest(ev.chainId(), ev.seq(), ev.eventId().toString(), ev.entryHash()))
+                .retrieve()
+                .body(TesseraAnchorReceipt.class);
+        if (receipt == null) {
+            throw new IllegalStateException("Tessera sidecar returned empty anchor receipt");
+        }
+        return jdbc.queryForObject("""
+                INSERT INTO audit.tessera_anchors (
+                    audit_event_id, chain_id, entry_hash, leaf_index, tree_size, root_hash, checkpoint_text
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (audit_event_id) DO UPDATE
+                SET root_hash = EXCLUDED.root_hash
+                RETURNING anchor_id, audit_event_id, chain_id, entry_hash, leaf_index, tree_size, root_hash, checkpoint_text, created_at
+                """,
+                (rs, rn) -> new TesseraAnchorRow(
+                        rs.getObject("anchor_id", UUID.class),
+                        rs.getObject("audit_event_id", UUID.class),
+                        rs.getString("chain_id"),
+                        rs.getString("entry_hash"),
+                        rs.getLong("leaf_index"),
+                        rs.getLong("tree_size"),
+                        rs.getString("root_hash"),
+                        rs.getString("checkpoint_text"),
+                        rs.getTimestamp("created_at").toInstant()
+                ),
+                ev.eventId(),
+                ev.chainId(),
+                ev.entryHash(),
+                receipt.leafIndex(),
+                receipt.treeSize(),
+                receipt.rootHashHex(),
+                receipt.checkpointText()
+        );
+    }
+
+    public List<TesseraAnchorRow> anchorChain(String chainId) {
+        List<AuditEventRow> events = ledgerRepository.findChainEvents(chainId);
+        List<TesseraAnchorRow> anchored = new ArrayList<>(events.size());
+        for (AuditEventRow ev : events) {
+            anchored.add(anchorEvent(ev));
+        }
+        return anchored;
+    }
+
+    public TesseraCheckpointResponse fetchLatestCheckpoint() {
+        return restClient.get()
+                .uri("/v1/checkpoint")
+                .retrieve()
+                .body(TesseraCheckpointResponse.class);
+    }
+
+    public TesseraInclusionProofResponse verifyInclusionProofForEvent(UUID eventId) {
+        TesseraAnchorRow anchor = findAnchorForEvent(eventId)
+                .orElseThrow(() -> new IllegalArgumentException("Event is not anchored in Tessera: " + eventId));
+        return restClient.get()
+                .uri(uriBuilder -> uriBuilder.path("/v1/proofs/inclusion").queryParam("index", anchor.leafIndex()).build())
+                .retrieve()
+                .body(TesseraInclusionProofResponse.class);
+    }
+
+    public java.util.Optional<TesseraAnchorRow> findAnchorForEvent(UUID eventId) {
+        return jdbc.query("""
+                SELECT anchor_id, audit_event_id, chain_id, entry_hash, leaf_index, tree_size, root_hash, checkpoint_text, created_at
+                FROM audit.tessera_anchors
+                WHERE audit_event_id = ?
+                """,
+                (rs, rn) -> new TesseraAnchorRow(
+                        rs.getObject("anchor_id", UUID.class),
+                        rs.getObject("audit_event_id", UUID.class),
+                        rs.getString("chain_id"),
+                        rs.getString("entry_hash"),
+                        rs.getLong("leaf_index"),
+                        rs.getLong("tree_size"),
+                        rs.getString("root_hash"),
+                        rs.getString("checkpoint_text"),
+                        rs.getTimestamp("created_at").toInstant()
+                ),
+                eventId
+        ).stream().findFirst();
+    }
+
+    public Map<String, Object> health() {
+        try {
+            return restClient.get().uri("/v1/health").retrieve().body(Map.class);
+        } catch (Exception ex) {
+            return Map.of("status", "unreachable", "detail", ex.getMessage());
+        }
+    }
+}
+

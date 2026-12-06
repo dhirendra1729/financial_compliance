@@ -78,6 +78,7 @@ public class RuleLifecycleService {
     private final RuleEvaluator ruleEvaluator;
     private final PythonLlmClient pythonLlmClient;
     private final com.kfs.privacy.AuditLedgerService auditLedgerService;
+    private final com.kfs.assistant.KnowledgeBaseService knowledgeBaseService;
     private final ObjectMapper objectMapper;
 
     public RuleLifecycleService(
@@ -87,6 +88,7 @@ public class RuleLifecycleService {
             RuleEvaluator ruleEvaluator,
             PythonLlmClient pythonLlmClient,
             com.kfs.privacy.AuditLedgerService auditLedgerService,
+            com.kfs.assistant.KnowledgeBaseService knowledgeBaseService,
             ObjectMapper objectMapper
     ) {
         this.ruleRepository = ruleRepository;
@@ -95,6 +97,7 @@ public class RuleLifecycleService {
         this.ruleEvaluator = ruleEvaluator;
         this.pythonLlmClient = pythonLlmClient;
         this.auditLedgerService = auditLedgerService;
+        this.knowledgeBaseService = knowledgeBaseService;
         this.objectMapper = objectMapper;
     }
 
@@ -175,7 +178,9 @@ public class RuleLifecycleService {
                     }
                 }
             }
-            inserted.add(ruleRepository.findVersionById(versionId).orElseThrow());
+            RuleVersionRecord saved = ruleRepository.findVersionById(versionId).orElseThrow();
+            knowledgeBaseService.syncRuleVersion(saved);
+            inserted.add(saved);
         }
         return inserted;
     }
@@ -210,7 +215,9 @@ public class RuleLifecycleService {
                 cmd.deoGenFixturesJson(),
                 cmd.compileMetricsJson()
         );
-        return ruleRepository.findVersionById(id).orElseThrow();
+        RuleVersionRecord saved = ruleRepository.findVersionById(id).orElseThrow();
+        knowledgeBaseService.syncRuleVersion(saved);
+        return saved;
     }
 
     @Transactional
@@ -227,7 +234,9 @@ public class RuleLifecycleService {
         ruleCacheService.parseAst(rec.ruleAstJson());
 
         ruleRepository.approveVersion(versionId, approvedBy.trim(), reviewNotes);
-        return ruleRepository.findVersionById(versionId).orElseThrow();
+        RuleVersionRecord approved = ruleRepository.findVersionById(versionId).orElseThrow();
+        knowledgeBaseService.syncRuleVersion(approved);
+        return approved;
     }
 
     @Transactional
@@ -265,7 +274,13 @@ public class RuleLifecycleService {
                 null,
                 Map.of("versionId", versionId.toString(), "approvedBy", approvedBy.trim())
         );
-        return ruleRepository.findVersionById(versionId).orElseThrow();
+        RuleVersionRecord activated = ruleRepository.findVersionById(versionId).orElseThrow();
+        knowledgeBaseService.syncRuleVersion(activated);
+        if (rec.supersedesVersionId() != null) {
+            ruleRepository.findVersionById(rec.supersedesVersionId())
+                    .ifPresent(knowledgeBaseService::syncRuleVersion);
+        }
+        return activated;
     }
 
     @Transactional
@@ -301,11 +316,17 @@ public class RuleLifecycleService {
                         "approvedBy", approvedBy.trim()
                 )
         );
-        return ruleRepository.findVersionById(versionId).orElseThrow();
+        RuleVersionRecord repealed = ruleRepository.findVersionById(versionId).orElseThrow();
+        knowledgeBaseService.syncRuleVersion(repealed);
+        return repealed;
     }
 
     public List<RuleVersionRecord> getReviewQueue() {
         return ruleRepository.findReviewQueue();
+    }
+
+    public List<RuleVersionRecord> getActiveRulesAsOf(LocalDate asOfDate) {
+        return ruleRepository.findActiveRulesAsOf(asOfDate != null ? asOfDate : LocalDate.now());
     }
 
     public List<RuleEvaluationResult> evaluateAsOf(EvaluationContext ctx) {

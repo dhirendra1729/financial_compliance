@@ -108,6 +108,35 @@ public class AuditLedgerRepository {
                 """, this::mapRow, chainId);
     }
 
+    public record ChainSummaryRow(
+            String chainId,
+            long eventCount,
+            long latestSeq,
+            String latestEntryHash,
+            Instant lastOccurredAt
+    ) {}
+
+    public List<ChainSummaryRow> listChainSummaries() {
+        return jdbc.query("""
+                SELECT DISTINCT ON (chain_id)
+                       chain_id,
+                       COUNT(*) OVER (PARTITION BY chain_id) AS event_count,
+                       seq AS latest_seq,
+                       entry_hash AS latest_entry_hash,
+                       occurred_at AS last_occurred_at
+                FROM audit.audit_events
+                ORDER BY chain_id ASC, seq DESC
+                """,
+                (rs, rn) -> new ChainSummaryRow(
+                        rs.getString("chain_id"),
+                        rs.getLong("event_count"),
+                        rs.getLong("latest_seq"),
+                        rs.getString("latest_entry_hash"),
+                        rs.getTimestamp("last_occurred_at").toInstant()
+                )
+        );
+    }
+
     private AuditEventRow mapRow(ResultSet rs, int rowNum) throws SQLException {
         java.sql.Date ret = rs.getDate("legal_retention_until");
         Integer rver = rs.getObject("rule_version_num") != null ? rs.getInt("rule_version_num") : null;

@@ -278,6 +278,10 @@ public class ChangeDiffService {
         return new DiffDetailResponse(run, diffRepository.findDiffItems(diffId));
     }
 
+    public List<ChangeDiffRunRow> listRecentDiffs() {
+        return diffRepository.findRecentDiffRuns(50);
+    }
+
     public SolverVerifyResponse analyzeRuleVersions(String ruleId, int fromVersion, int toVersion) {
         RuleVersionRecord toRec = ruleRepository.findVersionByRuleAndVersion(ruleId, toVersion)
                 .orElseThrow(() -> new IllegalArgumentException("Rule version not found: " + ruleId + " v" + toVersion));

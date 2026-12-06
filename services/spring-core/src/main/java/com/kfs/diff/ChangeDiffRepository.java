@@ -135,6 +135,15 @@ public class ChangeDiffRepository {
                 """, this::mapRunRow, diffId).stream().findFirst();
     }
 
+    public List<ChangeDiffRunRow> findRecentDiffRuns(int limit) {
+        int lim = Math.max(1, Math.min(limit, 100));
+        return jdbc.query("""
+                SELECT * FROM compliance.change_diff_runs
+                ORDER BY created_at DESC
+                LIMIT ?
+                """, this::mapRunRow, lim);
+    }
+
     public List<ChangeDiffItemRow> findDiffItems(UUID diffId) {
         return jdbc.query("""
                 SELECT * FROM compliance.change_diff_items
