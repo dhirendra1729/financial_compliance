@@ -37,3 +37,8 @@ kfs:
     pseudonym-secret: ${P3_PSEUDONYM_SECRET:dev-p3-hmac-secret-change-in-prod}
   vault:
     kek-base64: ${KFS_VAULT_KEK_BASE64:}
+  tessera:
+    enabled: ${KFS_TESSERA_ENABLED:false}
+    base-url: ${KFS_TESSERA_BASE_URL:http://localhost:8090}
+  assistant:
+    use-ollama-synthesis: ${KFS_ASSISTANT_USE_OLLAMA:false}

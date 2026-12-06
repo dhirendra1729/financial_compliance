@@ -1,0 +1,50 @@
+@import "tailwindcss";
+
+:root {
+  --bg-canvas: oklch(0.975 0.004 240);
+  --bg-surface: oklch(1 0 0);
+  --bg-subtle: oklch(0.955 0.006 235);
+  --bg-sidebar: oklch(0.205 0.024 242);
+  --text-primary: oklch(0.21 0.022 242);
+  --text-muted: oklch(0.46 0.018 240);
+  --text-on-dark: oklch(0.95 0.005 240);
+  --border-subtle: oklch(0.885 0.01 238);
+  --accent-brand: oklch(0.51 0.145 162);
+  --accent-brand-hover: oklch(0.44 0.145 162);
+  --accent-soft: oklch(0.945 0.035 162);
+  --status-pass: oklch(0.47 0.145 154);
+  --status-pass-bg: oklch(0.94 0.04 154);
+  --status-fail: oklch(0.50 0.19 26);
+  --status-fail-bg: oklch(0.95 0.035 26);
+  --status-warn: oklch(0.54 0.15 72);
+  --status-warn-bg: oklch(0.955 0.045 80);
+  --font-sans: "IBM Plex Sans", "Inter", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", "IBM Plex Mono", ui-monospace, monospace;
+}
+
+body {
+  margin: 0;
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  overflow-x: clip;
+  -webkit-font-smoothing: antialiased;
+}
+
+code, pre, .font-mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent-brand);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    transition-duration: 0.001ms !important;
+  }
+}
+
