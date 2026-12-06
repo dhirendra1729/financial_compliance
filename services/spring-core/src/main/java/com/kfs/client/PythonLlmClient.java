@@ -109,6 +109,44 @@ public interface PythonLlmClient {
             String detail
     ) {}
 
+    record AssistantChunkInput(
+            String chunkId,
+            String sourceKind,
+            String tenantId,
+            String ruleId,
+            String ruleStatus,
+            String validFrom,
+            String validTo,
+            String sectionTitle,
+            String content,
+            double rrfScore
+    ) {}
+
+    record AssistantSynthesizeRequest(
+            String question,
+            String asOfDate,
+            boolean useLlm,
+            List<AssistantChunkInput> chunks
+    ) {}
+
+    record AssistantCitationDto(
+            String chunkId,
+            String ruleId,
+            String sectionTitle,
+            String ruleStatus,
+            String validFrom,
+            String excerpt
+    ) {}
+
+    record AssistantSynthesizeResponse(
+            String answer,
+            boolean grounded,
+            String refusalReason,
+            List<AssistantCitationDto> citations,
+            List<String> citedChunkIds,
+            String modelUsed
+    ) {}
+
     @GetExchange("/v1/health")
     Map<String, String> health();
 
@@ -123,4 +161,7 @@ public interface PythonLlmClient {
 
     @PostExchange("/v1/internal/solver/remediate")
     SolverRemediateResponse remediateFacts(@RequestBody SolverRemediateRequest request);
+
+    @PostExchange("/v1/internal/assistant/synthesize")
+    AssistantSynthesizeResponse synthesizeAssistantAnswer(@RequestBody AssistantSynthesizeRequest request);
 }

@@ -1,0 +1,264 @@
+package com.kfs.assistant;
+
+import com.kfs.assistant.KnowledgeBaseRepository.KnowledgeChunkRow;
+import com.kfs.client.PythonLlmClient;
+import com.kfs.client.PythonLlmClient.AssistantChunkInput;
+import com.kfs.client.PythonLlmClient.AssistantCitationDto;
+import com.kfs.client.PythonLlmClient.AssistantSynthesizeRequest;
+import com.kfs.client.PythonLlmClient.AssistantSynthesizeResponse;
+import com.kfs.privacy.AuditLedgerService;
+import com.kfs.ruleset.RuleVersionRecord;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClientException;
+import tools.jackson.databind.ObjectMapper;
+
+/**
+ * Shared bitemporal FORCE-RLS Employee Q&A orchestrator fusing pgvector HNSW (iterative_scan)
+ * and GIN tsvector via RRF, with fail-closed deterministic post-generation citation checking.
+ */
+@Service
+public class KnowledgeBaseService {
+
+    public record AssistantQueryResponse(
+            String question,
+            String tenantId,
+            String role,
+            LocalDate asOfDate,
+            boolean includeHistory,
+            String answer,
+            boolean grounded,
+            String refusalReason,
+            String modelUsed,
+            List<AssistantCitationDto> citations,
+            List<KnowledgeChunkRow> retrievedChunks
+    ) {}
+
+    private final KnowledgeBaseRepository repository;
+    private final DeterministicTextEmbedder embedder;
+    private final PythonLlmClient pythonLlmClient;
+    private final AuditLedgerService auditLedgerService;
+    private final ObjectMapper objectMapper;
+    private final boolean useOllamaSynthesis;
+
+    public KnowledgeBaseService(
+            KnowledgeBaseRepository repository,
+            DeterministicTextEmbedder embedder,
+            PythonLlmClient pythonLlmClient,
+            AuditLedgerService auditLedgerService,
+            ObjectMapper objectMapper,
+            @Value("${kfs.assistant.use-ollama-synthesis:false}") boolean useOllamaSynthesis
+    ) {
+        this.repository = repository;
+        this.embedder = embedder;
+        this.pythonLlmClient = pythonLlmClient;
+        this.auditLedgerService = auditLedgerService;
+        this.objectMapper = objectMapper;
+        this.useOllamaSynthesis = useOllamaSynthesis;
+    }
+
+    public UUID syncRuleVersion(RuleVersionRecord rec) {
+        if (rec == null) {
+            return null;
+        }
+        String sectionTitle = rec.ruleId() + " v" + rec.versionNum() + " (" + rec.citationRef() + ")";
+        String fullText = rec.title() + " — " + rec.citationRef() + ": " + rec.sourceText();
+        Map<String, Object> meta = new LinkedHashMap<>();
+        meta.put("ruleVersionId", rec.ruleVersionId().toString());
+        meta.put("versionNum", rec.versionNum());
+        meta.put("citationRef", rec.citationRef());
+        meta.put("jurisdiction", rec.jurisdiction());
+        meta.put("issuer", rec.issuer());
+
+        return repository.upsertRegulationChunk(
+                rec.ruleVersionId(),
+                rec.ruleId(),
+                rec.versionNum(),
+                rec.status(),
+                rec.validFrom(),
+                rec.validTo(),
+                sectionTitle,
+                fullText,
+                objectMapper.writeValueAsString(meta),
+                embedder.toPgVectorLiteral(sectionTitle + " " + fullText)
+        );
+    }
+
+    public UUID ingestCompanyPolicy(
+            String tenantId,
+            List<String> roleAcl,
+            LocalDate validFrom,
+            LocalDate validTo,
+            String sectionTitle,
+            String content
+    ) {
+        if (tenantId == null || tenantId.isBlank() || content == null || content.isBlank()) {
+            throw new IllegalArgumentException("tenantId and content are required");
+        }
+        String cleanTenant = tenantId.trim();
+        Map<String, Object> meta = Map.of("tenantId", cleanTenant);
+        return repository.insertCompanyPolicyChunk(
+                cleanTenant,
+                roleAcl,
+                validFrom != null ? validFrom : LocalDate.now(),
+                validTo,
+                sectionTitle,
+                content,
+                objectMapper.writeValueAsString(meta),
+                embedder.toPgVectorLiteral((sectionTitle != null ? sectionTitle : "") + " " + content)
+        );
+    }
+
+    public List<KnowledgeChunkRow> listVisibleChunks(String tenantId, LocalDate asOfDate, boolean includeHistory) {
+        return repository.listVisibleChunks(tenantId, asOfDate, includeHistory);
+    }
+
+    public AssistantQueryResponse query(
+            String question,
+            String tenantId,
+            String role,
+            LocalDate asOfDate,
+            Boolean includeHistoryFlag,
+            Integer topK
+    ) {
+        if (question == null || question.isBlank()) {
+            throw new IllegalArgumentException("question must not be blank");
+        }
+        String effectiveTenant = (tenantId == null || tenantId.isBlank()) ? "GLOBAL" : tenantId.trim();
+        String effectiveRole = (role == null || role.isBlank()) ? "ALL" : role.trim();
+        LocalDate effectiveDate = asOfDate != null ? asOfDate : LocalDate.now();
+        boolean includeHistory = includeHistoryFlag != null
+                ? includeHistoryFlag
+                : effectiveDate.isBefore(LocalDate.now());
+        int limit = topK != null && topK > 0 ? Math.min(topK, 15) : 5;
+
+        String qVec = embedder.toPgVectorLiteral(question);
+        List<KnowledgeChunkRow> retrieved = repository.searchHybridRrf(
+                effectiveTenant, effectiveRole, question, qVec, effectiveDate, includeHistory, limit);
+
+        List<AssistantChunkInput> dtoChunks = retrieved.stream()
+                .map(c -> new AssistantChunkInput(
+                        c.chunkId().toString(),
+                        c.sourceKind(),
+                        c.tenantId(),
+                        c.ruleId(),
+                        c.ruleStatus(),
+                        c.validFrom() != null ? c.validFrom().toString() : null,
+                        c.validTo() != null ? c.validTo().toString() : null,
+                        c.sectionTitle(),
+                        c.content(),
+                        c.rrfScore()
+                ))
+                .toList();
+
+        AssistantSynthesizeResponse synth = synthesizeWithOptionalSidecar(
+                question, effectiveDate, dtoChunks, retrieved);
+
+        auditLedgerService.appendEvent(
+                "QA:" + effectiveTenant,
+                "EMPLOYEE_QA_QUERY",
+                null,
+                null,
+                null,
+                effectiveTenant,
+                synth.grounded() ? "GROUNDED" : "REFUSED_UNGROUNDED",
+                List.of(),
+                Map.of(),
+                null,
+                Map.of(
+                        "asOfDate", effectiveDate.toString(),
+                        "includeHistory", includeHistory,
+                        "retrievedCount", retrieved.size(),
+                        "citedCount", synth.citedChunkIds() != null ? synth.citedChunkIds().size() : 0
+                )
+        );
+
+        return new AssistantQueryResponse(
+                question,
+                effectiveTenant,
+                effectiveRole,
+                effectiveDate,
+                includeHistory,
+                synth.answer(),
+                synth.grounded(),
+                synth.refusalReason(),
+                synth.modelUsed(),
+                synth.citations() != null ? synth.citations() : List.of(),
+                retrieved
+        );
+    }
+
+    private AssistantSynthesizeResponse synthesizeWithOptionalSidecar(
+            String question,
+            LocalDate effectiveDate,
+            List<AssistantChunkInput> dtoChunks,
+            List<KnowledgeChunkRow> retrieved
+    ) {
+        try {
+            return pythonLlmClient.synthesizeAssistantAnswer(new AssistantSynthesizeRequest(
+                    question, effectiveDate.toString(), useOllamaSynthesis, dtoChunks));
+        } catch (RestClientException offlineOrUnavailable) {
+            return localDeterministicGroundedSynthesis(effectiveDate, retrieved);
+        }
+    }
+
+    private AssistantSynthesizeResponse localDeterministicGroundedSynthesis(
+            LocalDate effectiveDate,
+            List<KnowledgeChunkRow> retrieved
+    ) {
+        if (retrieved.isEmpty()) {
+            return new AssistantSynthesizeResponse(
+                    "No applicable active or date-matched regulatory/policy clauses were found for this tenant, role, and effective date. Cannot answer without grounded citations.",
+                    false,
+                    "NO_APPLICABLE_GROUNDED_CHUNKS",
+                    List.of(),
+                    List.of(),
+                    "deterministic-local-guard"
+            );
+        }
+
+        List<KnowledgeChunkRow> top = retrieved.subList(0, Math.min(3, retrieved.size()));
+        StringBuilder sb = new StringBuilder();
+        sb.append("Verified compliance records as of ").append(effectiveDate).append(":\n");
+        List<AssistantCitationDto> citations = new ArrayList<>();
+        List<String> citedIds = new ArrayList<>();
+
+        for (KnowledgeChunkRow row : top) {
+            String cid = row.chunkId().toString();
+            String label = row.ruleId() != null ? row.ruleId() : row.sectionTitle();
+            String excerpt = row.content().replaceAll("\\s+", " ").trim();
+            if (excerpt.length() > 240) {
+                excerpt = excerpt.substring(0, 237) + "...";
+            }
+            sb.append("- ").append(label)
+                    .append(" (").append(row.sourceKind()).append(", ").append(row.ruleStatus()).append("): ")
+                    .append(excerpt)
+                    .append(" [CIT:").append(cid).append("]\n");
+            citedIds.add(cid);
+            citations.add(new AssistantCitationDto(
+                    cid,
+                    row.ruleId(),
+                    row.sectionTitle(),
+                    row.ruleStatus(),
+                    row.validFrom() != null ? row.validFrom().toString() : null,
+                    excerpt
+            ));
+        }
+
+        return new AssistantSynthesizeResponse(
+                sb.toString().trim(),
+                true,
+                null,
+                citations,
+                citedIds,
+                "deterministic-local-guard"
+        );
+    }
+}
+

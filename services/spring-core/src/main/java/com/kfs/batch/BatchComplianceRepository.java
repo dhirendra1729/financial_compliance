@@ -72,6 +72,12 @@ public class BatchComplianceRepository {
                 this::mapBatchRun, batchId).stream().findFirst();
     }
 
+    public List<BatchRunRecord> findRecentBatchRuns(int limit) {
+        int lim = Math.max(1, Math.min(limit, 100));
+        return jdbc.query("SELECT * FROM customers.batch_runs ORDER BY created_at DESC LIMIT ?",
+                this::mapBatchRun, lim);
+    }
+
     public void updateBatchStatus(UUID batchId, String status, String verdictCountsJson) {
         jdbc.update("""
                 UPDATE customers.batch_runs

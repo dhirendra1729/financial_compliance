@@ -156,6 +156,10 @@ public class DocumentAuditService {
         return auditRepository.findById(auditRunId);
     }
 
+    public List<DocumentAuditRecord> listRecentAudits() {
+        return auditRepository.findRecent(50);
+    }
+
     private DocumentAuditResult evaluateAndPersist(
             String companyId,
             String companyType,

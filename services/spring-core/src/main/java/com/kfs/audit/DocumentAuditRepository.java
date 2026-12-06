@@ -60,6 +60,15 @@ public class DocumentAuditRepository {
                 """, this::mapRow, auditRunId).stream().findFirst();
     }
 
+    public java.util.List<DocumentAuditRecord> findRecent(int limit) {
+        int lim = Math.max(1, Math.min(limit, 100));
+        return jdbc.query("""
+                SELECT * FROM cases.document_audits
+                ORDER BY created_at DESC, audit_run_id DESC
+                LIMIT ?
+                """, this::mapRow, lim);
+    }
+
     public java.util.List<DocumentAuditRecord> findRootAuditsAsOf(String companyId) {
         if (companyId != null && !companyId.isBlank()) {
             return jdbc.query("""
