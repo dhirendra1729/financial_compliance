@@ -16,3 +16,15 @@ models/
 data/
 fixtures/rbi/*.pdf
 *.log
+.gemini/
+.impeccable/
+PRODUCT.md
+DESIGN.md
+.env.*
+!.env.example
+.vite/
+coverage/
+htmlcov/
+.coverage
+.DS_Store
+services/tessera-anchor/tessera-anchor
