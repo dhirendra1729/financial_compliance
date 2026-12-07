@@ -1,5 +1,7 @@
 export interface SystemHealth {
-  springCore: string;
+  service?: string;
+  status?: string;
+  springCore?: string;
   postgres: string;
   pythonLlm: Record<string, string>;
 }
@@ -38,6 +40,24 @@ export interface DocumentAuditRecord {
   createdAt: string;
 }
 
+export interface TraceNodeDto {
+  nodeId: string;
+  op: string;
+  verdict: string;
+  detail?: string;
+  quotedSourceText?: string;
+  missingFields?: string[];
+}
+
+export interface DocumentRuleResult {
+  ruleId: string;
+  versionNum: number;
+  jurisdiction: string;
+  citationRef: string;
+  applicability: { applicable: boolean; status: string; trace?: TraceNodeDto | null };
+  trace?: TraceNodeDto | null;
+}
+
 export interface DocumentAuditResult {
   auditRunId: string;
   companyId: string;
@@ -49,14 +69,8 @@ export interface DocumentAuditResult {
   ipiFlags: string[];
   unverifiedFields: string[];
   missingFields: string[];
-  results: Array<{
-    ruleId: string;
-    versionNum: number;
-    jurisdiction: string;
-    citationRef: string;
-    applicability: { applicable: boolean; status: string };
-    trace: { verdict: string; quotedSourceText?: string };
-  }>;
+  ruleResults?: DocumentRuleResult[];
+  results?: DocumentRuleResult[];
 }
 
 export interface BatchRunRecord {
@@ -71,6 +85,13 @@ export interface BatchRunRecord {
   quarantinedRows: number;
   verdictCountsJson: string;
   createdAt: string;
+}
+
+export interface QuarantineRow {
+  quarantineId?: string;
+  rowNumber: number;
+  reason: string;
+  rawLine: string;
 }
 
 export interface ChangeDiffRun {
@@ -179,8 +200,25 @@ async function apiJson<T>(path: string, init?: RequestInit): Promise<T> {
     ...init,
   });
   if (!res.ok) {
-    const body = await res.text();
-    throw new Error(`${res.status} ${res.statusText}: ${body}`);
+    const body = (await res.text()).trim();
+    if (!body && (res.status === 500 || res.status === 502 || res.status === 504)) {
+      throw new Error(
+        "Spring Core service (:8080) is not running. Start backend services to run live checks."
+      );
+    }
+    if (body.startsWith("{")) {
+      try {
+        const parsed = JSON.parse(body) as { message?: string; error?: string };
+        if (parsed.message) {
+          throw new Error(`${res.status} ${parsed.error ?? res.statusText}: ${parsed.message}`);
+        }
+      } catch (e) {
+        if (e instanceof Error && !e.message.startsWith("Unexpected") && !e.message.startsWith("JSON")) {
+          throw e;
+        }
+      }
+    }
+    throw new Error(body ? `${res.status} ${res.statusText}: ${body}` : `${res.status} ${res.statusText}`);
   }
   return res.json() as Promise<T>;
 }
@@ -197,7 +235,7 @@ export const complianceApi = {
   loadPack: (yamlPath: string, activateWithApproval: boolean, approvedBy: string) =>
     apiJson<RuleVersion[]>("/api/v1/rules/packs/load", {
       method: "POST",
-      body: JSON.stringify({ yamlPath, activateWithApproval, approvedBy, reviewNotes: "Loaded from UI" }),
+      body: JSON.stringify({ yamlPath, activateWithApproval, approvedBy, reviewNotes: "Loaded from workbench" }),
     }),
   ingestRegulation: (payload: {
     ruleId: string;
@@ -252,6 +290,8 @@ export const complianceApi = {
 
   // Customers & Batch
   listBatches: () => apiJson<BatchRunRecord[]>("/api/v1/audits/batches"),
+  getQuarantineRows: (batchId: string) =>
+    apiJson<QuarantineRow[]>(`/api/v1/customers/mappings/batches/${encodeURIComponent(batchId)}/quarantine`),
   registerMapping: (payload: {
     companyId: string;
     sourceType: "CSV" | "JSON_API";
@@ -301,6 +341,16 @@ export const complianceApi = {
     }>("/api/v1/diff/analyze-rule", {
       method: "POST",
       body: JSON.stringify({ ruleId, fromVersion, toVersion }),
+    }),
+  remediateFactsZ3: (ruleVersionId: string, currentFacts: Record<string, unknown>, immutableFields: string[]) =>
+    apiJson<{
+      status: string;
+      recommendedChanges: Record<string, { from: unknown; to: unknown }>;
+      remediatedFacts: Record<string, unknown>;
+      detail: string;
+    }>("/api/v1/diff/remediate", {
+      method: "POST",
+      body: JSON.stringify({ ruleVersionId, currentFacts, immutableFields }),
     }),
 
   // Employee Bitemporal RLS Q&A
@@ -366,4 +416,3 @@ export const complianceApi = {
   verifyTesseraProof: (eventId: string) =>
     apiJson<TesseraInclusionProof>(`/api/v1/privacy/tessera/proof/${encodeURIComponent(eventId)}`),
 };
-
