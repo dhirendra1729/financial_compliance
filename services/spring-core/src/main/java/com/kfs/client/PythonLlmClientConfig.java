@@ -22,6 +22,7 @@ public class PythonLlmClientConfig {
             @Value("${kfs.python-llm.read-timeout-seconds:120}") long readTimeoutSeconds
     ) {
         HttpClient jdkHttpClient = HttpClient.newBuilder()
+                .version(HttpClient.Version.HTTP_1_1)
                 .connectTimeout(Duration.ofSeconds(connectTimeoutSeconds))
                 .build();
         JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(jdkHttpClient);
