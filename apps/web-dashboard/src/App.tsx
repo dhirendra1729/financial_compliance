@@ -1,53 +1,174 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
-  Activity,
   Database,
-  FileSearch,
+  FileText,
   GitCompare,
-  MessageSquareText,
+  MessageSquare,
   Scale,
-  ShieldCheck,
+  Shield,
 } from "lucide-react";
+import { complianceApi, type SystemHealth } from "./lib/api";
+import { type OverviewMetrics, OverviewCorridor } from "./components/OverviewCorridor";
 import { BatchMappingView } from "./components/BatchMappingView";
 import { ChangeDiffView } from "./components/ChangeDiffView";
 import { DocumentAuditView } from "./components/DocumentAuditView";
 import { EmployeeQaView } from "./components/EmployeeQaView";
+import { LandingPage } from "./components/LandingPage";
 import { RulesView } from "./components/RulesView";
 import { TrustLedgerView } from "./components/TrustLedgerView";
-import { complianceApi, type SystemHealth } from "./lib/api";
-
-type TabId = "rules" | "docs" | "batches" | "diff" | "qa" | "trust";
+import { ViewErrorBoundary, type TabId } from "./components/ui";
 
 const NAV_ITEMS: Array<{ id: TabId; label: string; icon: typeof Scale }> = [
-  { id: "rules", label: "Rules & Review Queue", icon: Scale },
-  { id: "docs", label: "Document Audits", icon: FileSearch },
+  { id: "rules", label: "Rules & Queue", icon: Scale },
+  { id: "docs", label: "Document Audits", icon: FileText },
   { id: "batches", label: "Mappings & Batch", icon: Database },
   { id: "diff", label: "Change-Diff & Z3", icon: GitCompare },
-  { id: "qa", label: "Employee Bitemporal Q&A", icon: MessageSquareText },
-  { id: "trust", label: "Vault & Tessera Trust Log", icon: ShieldCheck },
+  { id: "qa", label: "Employee Q&A", icon: MessageSquare },
+  { id: "trust", label: "Vault & Tessera", icon: Shield },
 ];
 
-export function App() {
-  const [tab, setTab] = useState<TabId>("rules");
-  const [health, setHealth] = useState<SystemHealth | null>(null);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+type RouteView = "home" | TabId;
 
-  useEffect(() => {
-    complianceApi
-      .getHealth()
-      .then(setHealth)
-      .catch(() => setHealth(null));
+function readHashRoute(): RouteView {
+  const h = window.location.hash.replace(/^#/, "") as TabId;
+  return NAV_ITEMS.some((n) => n.id === h) ? h : "home";
+}
+
+const INITIAL_OVERVIEW: OverviewMetrics = {
+  activeRulesCount: 0,
+  reviewQueueCount: 0,
+  docExceptionCount: 0,
+  batchRunCount: 0,
+  totalDiffChanges: 0,
+  chainCount: 0,
+  tesseraTreeSize: null,
+  tesseraRootPrefix: null,
+};
+
+export function App() {
+  const [route, setRoute] = useState<RouteView>(readHashRoute);
+  const [health, setHealth] = useState<SystemHealth | null>(null);
+  const [overview, setOverview] = useState<OverviewMetrics>(INITIAL_OVERVIEW);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [loadingOverview, setLoadingOverview] = useState(false);
+
+  const selectRoute = useCallback((next: RouteView) => {
+    setErrorMsg(null);
+    setRoute(next);
+    const targetHash = next === "home" ? "#home" : `#${next}`;
+    if (window.location.hash !== targetHash) {
+      window.history.pushState(null, "", targetHash);
+    }
+    window.scrollTo({ top: 0, behavior: "auto" });
   }, []);
 
+  const selectTab = useCallback(
+    (next: TabId) => {
+      selectRoute(next);
+    },
+    [selectRoute]
+  );
+
+  useEffect(() => {
+    const handleHashChange = () => {
+      setRoute(readHashRoute());
+    };
+    window.addEventListener("hashchange", handleHashChange);
+    return () => window.removeEventListener("hashchange", handleHashChange);
+  }, []);
+
+  const refreshOverview = useCallback(async () => {
+    try {
+      const [h, rules, queue, docs, batches, diffs, chains, cp] = await Promise.all([
+        complianceApi.getHealth(),
+        complianceApi.listActiveRules().catch(() => []),
+        complianceApi.listReviewQueue().catch(() => []),
+        complianceApi.listDocumentAudits().catch(() => []),
+        complianceApi.listBatches().catch(() => []),
+        complianceApi.listDiffs().catch(() => []),
+        complianceApi.listAuditChains().catch(() => []),
+        complianceApi.getTesseraCheckpoint().catch(() => null),
+      ]);
+      setHealth(h);
+      setOverview({
+        activeRulesCount: rules.length,
+        reviewQueueCount: queue.length,
+        docExceptionCount: docs.filter((d) => d.overallVerdict !== "PASS").length,
+        batchRunCount: batches.length,
+        totalDiffChanges: diffs.reduce((acc, d) => acc + (d.changedCount || 0), 0),
+        chainCount: chains.length,
+        tesseraTreeSize: cp?.treeSize ?? null,
+        tesseraRootPrefix: cp?.rootHashHex ? cp.rootHashHex.slice(0, 10) : null,
+      });
+    } catch {
+      setHealth(null);
+      setOverview(INITIAL_OVERVIEW);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshOverview();
+  }, [refreshOverview]);
+
+  async function handleQuickLoadPacks() {
+    setLoadingOverview(true);
+    setErrorMsg(null);
+    try {
+      await Promise.all([
+        complianceApi.loadPack("rule-packs/central/rbi_kfs_2025.yaml", true, "compliance-officer-1"),
+        complianceApi.loadPack("rule-packs/states/mh_mla_2014.yaml", true, "compliance-officer-1"),
+      ]);
+      await refreshOverview();
+    } catch (err) {
+      setErrorMsg((err as Error).message);
+    } finally {
+      setLoadingOverview(false);
+    }
+  }
+
+  const handleViewError = useCallback((msg: string) => {
+    if (msg.includes("Spring Core service (:8080) is not running")) {
+      setHealth(null);
+      return;
+    }
+    setErrorMsg(msg);
+  }, []);
+
+  const tesseraOnline = overview.tesseraTreeSize !== null;
+
+  if (route === "home") {
+    return (
+      <LandingPage
+        onNavigate={selectTab}
+        activeRulesCount={overview.activeRulesCount}
+        tesseraTreeSize={overview.tesseraTreeSize}
+      />
+    );
+  }
+
+  const tab: TabId = route;
+
   return (
-    <div className="min-h-dvh grid md:grid-cols-[260px_1fr]">
-      <aside className="flex flex-col justify-between bg-(--bg-sidebar) p-5 text-(--text-on-dark)">
-        <div>
-          <div className="mb-6">
-            <h1 className="text-base font-semibold tracking-tight">Code-as-Auditor</h1>
-            <p className="mt-0.5 text-xs text-slate-300">Multi-Jurisdiction Compliance Engine</p>
-          </div>
-          <nav aria-label="Primary surfaces" className="space-y-1">
+    <div className="min-h-dvh px-3 py-3 sm:px-6 sm:py-5">
+      {/* Frosted Studio Frame mirroring luminous alabaster enclosure */}
+      <div className="mx-auto max-w-[1420px] rounded-[28px] border border-white/85 bg-white/40 p-4 shadow-[0_24px_60px_-20px_rgba(32,50,38,0.16)] backdrop-blur-2xl sm:p-6">
+        <OverviewCorridor
+          metrics={overview}
+          health={health}
+          tesseraOnline={tesseraOnline}
+          onNavigate={selectTab}
+          onHome={() => selectRoute("home")}
+          onQuickLoadPacks={handleQuickLoadPacks}
+          onRefresh={() => void refreshOverview()}
+          loadingOverview={loadingOverview}
+        />
+
+        {/* Centered Floating Frosted Pill Route Dock */}
+        <div className="mt-4 flex justify-center">
+          <nav
+            aria-label="Compliance workspaces"
+            className="glass-pill inline-flex flex-wrap items-center justify-center gap-1 rounded-2xl p-1.5 md:rounded-full"
+          >
             {NAV_ITEMS.map((item) => {
               const Icon = item.icon;
               const active = tab === item.id;
@@ -55,15 +176,15 @@ export function App() {
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => {
-                    setErrorMsg(null);
-                    setTab(item.id);
-                  }}
-                  className={`flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-left text-sm font-medium ${
-                    active ? "bg-(--accent-brand) text-white" : "text-slate-200 hover:bg-white/10"
+                  onClick={() => selectTab(item.id)}
+                  aria-current={active ? "page" : undefined}
+                  className={`signal-transition inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-medium ${
+                    active
+                      ? "bg-(--ink-pine) text-white shadow-sm"
+                      : "text-(--ink-sage-muted) hover:bg-white/75 hover:text-(--ink-pine)"
                   }`}
                 >
-                  <Icon className="h-4 w-4 shrink-0" />
+                  <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   <span>{item.label}</span>
                 </button>
               );
@@ -71,47 +192,62 @@ export function App() {
           </nav>
         </div>
 
-        <div className="mt-6 rounded border border-white/15 bg-black/20 p-3 text-xs">
-          <div className="flex items-center gap-1.5 font-medium">
-            <Activity className="h-3.5 w-3.5 text-emerald-400" />
-            <span>Runtime Status</span>
+        {health === null && (
+          <div
+            role="status"
+            className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-(--amber-warn)/25 bg-(--amber-warn-tint) px-4 py-2.5 text-xs text-(--ink-pine)"
+          >
+            <span>
+              Backend API offline (<span className="font-mono">:8080</span>). Start PostgreSQL 18, Spring Core, Python LLM,
+              and Tessera to evaluate live compliance records.
+            </span>
+            <button
+              type="button"
+              onClick={() => void refreshOverview()}
+              className="rounded-full bg-white/85 px-3.5 py-1.5 font-semibold text-(--ink-pine) hover:bg-white"
+            >
+              Retry Connection
+            </button>
           </div>
-          <p className="mt-1 font-mono text-slate-300">
-            Core: {health?.springCore ?? "offline"} · PG: {health?.postgres ?? "—"}
-          </p>
-          <p className="font-mono text-slate-300">
-            LLM: {health?.pythonLlm?.model ?? "qwen2.5:7b"}
-          </p>
-        </div>
-      </aside>
+        )}
 
-      <main className="p-6">
         {errorMsg && (
           <div
             role="alert"
-            className="mb-4 flex items-center justify-between rounded border border-(--status-fail) bg-(--status-fail-bg) px-4 py-2.5 text-sm text-(--status-fail)"
+            className="mt-4 flex items-center justify-between gap-3 rounded-2xl border border-(--brick-fail)/25 bg-(--brick-fail-tint) px-4 py-2.5 text-xs text-(--brick-fail)"
           >
-            <span>{errorMsg}</span>
+            <span className="font-mono">{errorMsg}</span>
             <button
               type="button"
               onClick={() => setErrorMsg(null)}
-              className="ml-4 font-medium underline"
+              className="rounded-full bg-white/80 px-3 py-0.5 font-semibold text-(--brick-fail) hover:bg-white"
             >
               Dismiss
             </button>
           </div>
         )}
 
-        {tab === "rules" && <RulesView onError={setErrorMsg} />}
-        {tab === "docs" && <DocumentAuditView onError={setErrorMsg} />}
-        {tab === "batches" && <BatchMappingView onError={setErrorMsg} />}
-        {tab === "diff" && <ChangeDiffView onError={setErrorMsg} />}
-        {tab === "qa" && <EmployeeQaView onError={setErrorMsg} />}
-        {tab === "trust" && <TrustLedgerView onError={setErrorMsg} />}
-      </main>
+        <main className="mt-5">
+          <ViewErrorBoundary resetKey={tab}>
+            {tab === "rules" && (
+              <RulesView
+                onError={handleViewError}
+                onDataChanged={refreshOverview}
+                overview={overview}
+                backendOnline={health !== null}
+                onNavigate={selectTab}
+              />
+            )}
+            {tab === "docs" && <DocumentAuditView onError={handleViewError} onDataChanged={refreshOverview} />}
+            {tab === "batches" && <BatchMappingView onError={handleViewError} onDataChanged={refreshOverview} />}
+            {tab === "diff" && <ChangeDiffView onError={handleViewError} onDataChanged={refreshOverview} />}
+            {tab === "qa" && <EmployeeQaView onError={handleViewError} />}
+            {tab === "trust" && <TrustLedgerView onError={handleViewError} onDataChanged={refreshOverview} />}
+          </ViewErrorBoundary>
+        </main>
+      </div>
     </div>
   );
 }
 
 export default App;
-
