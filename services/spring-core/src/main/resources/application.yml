@@ -37,6 +37,10 @@ kfs:
     pseudonym-secret: ${P3_PSEUDONYM_SECRET:dev-p3-hmac-secret-change-in-prod}
   vault:
     kek-base64: ${KFS_VAULT_KEK_BASE64:}
+    kek-version: ${KFS_VAULT_KEK_VERSION:v1}
+    allow-dev-fallback: ${KFS_VAULT_ALLOW_DEV_FALLBACK:true}
+  features:
+    byok-ui: ${KFS_FEATURE_BYOK_UI:true}
   tessera:
     enabled: ${KFS_TESSERA_ENABLED:false}
     base-url: ${KFS_TESSERA_BASE_URL:http://localhost:8090}

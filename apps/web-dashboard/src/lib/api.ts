@@ -189,6 +189,99 @@ export interface TesseraInclusionProof {
   checkpointText: string;
 }
 
+export type LlmRuntimeMode = "LOCAL_OLLAMA" | "BYOK_API";
+export type ProviderDialect = "openai" | "anthropic" | "gemini" | "openai_compatible";
+
+export interface SavedApiKeyDto {
+  keyId: string;
+  label: string;
+  providerDialect: ProviderDialect;
+  baseUrl: string;
+  modelId: string;
+  keyHint: string;
+  kekVersion: string;
+  lastProbeStatus: string;
+  lastProbeError: string | null;
+  lastProbedAt: string | null;
+  updatedAt: string;
+}
+
+export interface LlmSettingsViewDto {
+  activeMode: LlmRuntimeMode;
+  activeKeyId: string | null;
+  consentAccepted: boolean;
+  consentAcceptedAt: string | null;
+  defaultLocalModel: string;
+  keys: SavedApiKeyDto[];
+}
+
+export interface SaveKeyCommand {
+  label: string;
+  providerDialect: ProviderDialect;
+  baseUrl: string | null;
+  modelId: string;
+  apiKey: string;
+}
+
+export interface ConnectionProbeResult {
+  ok: boolean;
+  status: string;
+  message: string;
+  availableModels: string[];
+}
+
+export type DemoInputMode = "PLAIN_ENGLISH" | "STRUCTURED";
+
+export interface DemoPreset {
+  presetId: string;
+  title: string;
+  category: string;
+  plainRuleText: string;
+  plainScenarioText: string;
+  ruleAst: Record<string, unknown>;
+  facts: Record<string, unknown>;
+  expectedSummary: string;
+}
+
+export interface FailingClauseDiagnostic {
+  nodeId: string;
+  op: string;
+  verdict: string;
+  title: string;
+  detail: string;
+  observedSummary: string;
+  expectedSummary: string;
+  missingFields: string[];
+  hint: string;
+}
+
+export interface DemoEvaluationResponse {
+  supported: boolean;
+  unsupportedReason: string | null;
+  verdict: string;
+  reasoningSummary: string;
+  backTranslation: string;
+  ruleAst: Record<string, unknown> | null;
+  evaluatedFacts: Record<string, unknown>;
+  failingClauses: FailingClauseDiagnostic[];
+  missingFields: string[];
+  trace: TraceNodeDto & { observedValues?: Record<string, unknown>; children?: unknown[] } | null;
+  activeLlmMode: string;
+  modelUsed: string;
+}
+
+export class ApiHttpError extends Error {
+  status: number;
+  code?: string;
+
+  constructor(status: number, message: string, code?: string) {
+    super(message);
+    this.name = "ApiHttpError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "";
 
 async function apiJson<T>(path: string, init?: RequestInit): Promise<T> {
@@ -202,23 +295,30 @@ async function apiJson<T>(path: string, init?: RequestInit): Promise<T> {
   if (!res.ok) {
     const body = (await res.text()).trim();
     if (!body && (res.status === 500 || res.status === 502 || res.status === 504)) {
-      throw new Error(
+      throw new ApiHttpError(
+        res.status,
         "Spring Core service (:8080) is not running. Start backend services to run live checks."
       );
     }
     if (body.startsWith("{")) {
+      let parsed: { message?: string; error?: string; code?: string } | null = null;
       try {
-        const parsed = JSON.parse(body) as { message?: string; error?: string };
-        if (parsed.message) {
-          throw new Error(`${res.status} ${parsed.error ?? res.statusText}: ${parsed.message}`);
-        }
-      } catch (e) {
-        if (e instanceof Error && !e.message.startsWith("Unexpected") && !e.message.startsWith("JSON")) {
-          throw e;
-        }
+        parsed = JSON.parse(body) as { message?: string; error?: string; code?: string };
+      } catch {
+        parsed = null;
+      }
+      if (parsed?.message) {
+        throw new ApiHttpError(
+          res.status,
+          `${res.status} ${parsed.error ?? res.statusText}: ${parsed.message}`,
+          parsed.code
+        );
       }
     }
-    throw new Error(body ? `${res.status} ${res.statusText}: ${body}` : `${res.status} ${res.statusText}`);
+    throw new ApiHttpError(
+      res.status,
+      body ? `${res.status} ${res.statusText}: ${body}` : `${res.status} ${res.statusText}`
+    );
   }
   return res.json() as Promise<T>;
 }
@@ -415,4 +515,54 @@ export const complianceApi = {
   getTesseraCheckpoint: () => apiJson<TesseraCheckpoint>("/api/v1/privacy/tessera/checkpoint"),
   verifyTesseraProof: (eventId: string) =>
     apiJson<TesseraInclusionProof>(`/api/v1/privacy/tessera/proof/${encodeURIComponent(eventId)}`),
+
+  // Runtime LLM Toggle & Encrypted Settings Key Vault
+  getLlmSettings: () => apiJson<LlmSettingsViewDto>("/api/v1/settings/llm"),
+  createLlmKey: (payload: SaveKeyCommand) =>
+    apiJson<SavedApiKeyDto>("/api/v1/settings/llm/keys", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  updateLlmKey: (keyId: string, payload: SaveKeyCommand) =>
+    apiJson<SavedApiKeyDto>(`/api/v1/settings/llm/keys/${encodeURIComponent(keyId)}`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+  testLlmKey: (keyId: string, runFallbackChat = false) =>
+    apiJson<ConnectionProbeResult>(
+      `/api/v1/settings/llm/keys/${encodeURIComponent(keyId)}/test?runFallbackChat=${runFallbackChat}`,
+      { method: "POST" }
+    ),
+  setLlmMode: (payload: {
+    mode: LlmRuntimeMode;
+    activeKeyId?: string | null;
+    ackExternalRetention?: boolean;
+  }) =>
+    apiJson<LlmSettingsViewDto>("/api/v1/settings/llm/mode", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+  deleteLlmKey: (keyId: string) =>
+    apiJson<LlmSettingsViewDto>(`/api/v1/settings/llm/keys/${encodeURIComponent(keyId)}`, {
+      method: "DELETE",
+    }),
+  revokeAllLlmKeys: () =>
+    apiJson<LlmSettingsViewDto>("/api/v1/settings/llm/keys", {
+      method: "DELETE",
+    }),
+
+  // Interactive Ephemeral Rule & Condition Demo
+  getDemoPresets: () => apiJson<DemoPreset[]>("/api/v1/demo/presets"),
+  evaluateDemo: (payload: {
+    inputMode: DemoInputMode;
+    plainRuleText?: string | null;
+    plainScenarioText?: string | null;
+    ruleAst?: Record<string, unknown> | null;
+    facts?: Record<string, unknown>;
+    companyType?: string;
+  }) =>
+    apiJson<DemoEvaluationResponse>("/api/v1/demo/evaluate", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
 };
