@@ -74,6 +74,8 @@ services:
       - app_net
       - airgap_net
     mem_limit: 3g
+    ulimits:
+      core: 0
 
   spring-core:
     build:
@@ -91,6 +93,9 @@ services:
       PYTHON_LLM_BASE_URL: http://python-llm:8000
       KFS_TESSERA_ENABLED: "true"
       KFS_TESSERA_BASE_URL: http://tessera-anchor:8090
+      KFS_VAULT_KEK_BASE64: ${KFS_VAULT_KEK_BASE64:-}
+      KFS_VAULT_KEK_VERSION: ${KFS_VAULT_KEK_VERSION:-v1}
+      KFS_VAULT_ALLOW_DEV_FALLBACK: ${KFS_VAULT_ALLOW_DEV_FALLBACK:-true}
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-dev-internal-token-change-me}
       JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--Xms256m -Xmx512m -XX:MaxMetaspaceSize=192m -Xss256k}
     ports:
@@ -99,6 +104,8 @@ services:
       - app_net
       - airgap_net
     mem_limit: 1g
+    ulimits:
+      core: 0
 
   tessera-anchor:
     build:
