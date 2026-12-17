@@ -159,9 +159,44 @@ public interface PythonLlmClient {
     @PostExchange("/v1/internal/solver/verify")
     SolverVerifyResponse verifyRulesConsistency(@RequestBody SolverVerifyRequest request);
 
+    record TestConnectionRequest(
+            String providerDialect,
+            String baseUrl,
+            String modelId,
+            String apiKey,
+            boolean runFallbackChat
+    ) {}
+
+    record TestConnectionResponse(
+            boolean ok,
+            String status,
+            String message,
+            List<String> availableModels
+    ) {}
+
+    record DemoParseRequest(
+            String plainRuleText,
+            String plainScenarioText
+    ) {}
+
+    record DemoParseResponse(
+            boolean supported,
+            String unsupportedReason,
+            String reasoningSummary,
+            Map<String, Object> ruleAst,
+            Map<String, Object> facts,
+            String modelUsed
+    ) {}
+
     @PostExchange("/v1/internal/solver/remediate")
     SolverRemediateResponse remediateFacts(@RequestBody SolverRemediateRequest request);
 
     @PostExchange("/v1/internal/assistant/synthesize")
     AssistantSynthesizeResponse synthesizeAssistantAnswer(@RequestBody AssistantSynthesizeRequest request);
+
+    @PostExchange("/v1/internal/llm/test-connection")
+    TestConnectionResponse testConnection(@RequestBody TestConnectionRequest request);
+
+    @PostExchange("/v1/internal/demo/parse")
+    DemoParseResponse parseDemoRule(@RequestBody DemoParseRequest request);
 }

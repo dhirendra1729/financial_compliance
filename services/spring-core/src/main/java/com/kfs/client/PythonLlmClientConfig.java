@@ -1,7 +1,10 @@
 package com.kfs.client;
 
+import com.kfs.settings.LlmSettingsVaultService;
 import java.net.http.HttpClient;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -16,6 +19,7 @@ public class PythonLlmClientConfig {
     @Bean
     public PythonLlmClient pythonLlmClient(
             RestClient.Builder builder,
+            ObjectProvider<LlmSettingsVaultService> vaultServiceProvider,
             @Value("${kfs.python-llm.base-url}") String baseUrl,
             @Value("${kfs.python-llm.internal-token}") String internalToken,
             @Value("${kfs.python-llm.connect-timeout-seconds:2}") long connectTimeoutSeconds,
@@ -32,6 +36,39 @@ public class PythonLlmClientConfig {
                 .baseUrl(baseUrl)
                 .requestFactory(requestFactory)
                 .defaultHeader("X-Internal-Service-Token", internalToken)
+                .requestInterceptor((request, body, execution) -> {
+                    String path = request.getURI().getPath();
+                    if (path != null
+                            && path.startsWith("/v1/internal/")
+                            && !"/v1/internal/llm/test-connection".equals(path)) {
+                        LlmSettingsVaultService vault = vaultServiceProvider.getIfAvailable();
+                        if (vault != null) {
+                            LlmSettingsVaultService.DispatchBundle bundle = vault.resolveDispatchBundle();
+                            try {
+                                request.getHeaders().set("X-Kfs-Llm-Mode", bundle.mode());
+                                if (LlmSettingsVaultService.MODE_BYOK.equals(bundle.mode())
+                                        && bundle.decryptedKeyUtf8() != null) {
+                                    if (bundle.providerDialect() != null) {
+                                        request.getHeaders().set("X-Kfs-Byok-Dialect", bundle.providerDialect());
+                                    }
+                                    if (bundle.baseUrl() != null && !bundle.baseUrl().isBlank()) {
+                                        request.getHeaders().set("X-Kfs-Byok-Base-Url", bundle.baseUrl());
+                                    }
+                                    if (bundle.modelId() != null && !bundle.modelId().isBlank()) {
+                                        request.getHeaders().set("X-Kfs-Byok-Model", bundle.modelId());
+                                    }
+                                    request.getHeaders().set(
+                                            "X-Kfs-Byok-Api-Key",
+                                            new String(bundle.decryptedKeyUtf8(), StandardCharsets.UTF_8)
+                                    );
+                                }
+                            } finally {
+                                bundle.clearSecret();
+                            }
+                        }
+                    }
+                    return execution.execute(request, body);
+                })
                 .build();
 
         HttpServiceProxyFactory factory = HttpServiceProxyFactory
