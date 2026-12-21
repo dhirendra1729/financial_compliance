@@ -1,5 +1,6 @@
 package com.kfs.client;
 
+import com.kfs.security.TenantContext;
 import com.kfs.settings.LlmSettingsVaultService;
 import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
@@ -42,7 +43,7 @@ public class PythonLlmClientConfig {
                             && path.startsWith("/v1/internal/")
                             && !"/v1/internal/llm/test-connection".equals(path)) {
                         LlmSettingsVaultService vault = vaultServiceProvider.getIfAvailable();
-                        if (vault != null) {
+                        if (vault != null && TenantContext.current() != null) {
                             LlmSettingsVaultService.DispatchBundle bundle = vault.resolveDispatchBundle();
                             try {
                                 request.getHeaders().set("X-Kfs-Llm-Mode", bundle.mode());
@@ -65,6 +66,8 @@ public class PythonLlmClientConfig {
                             } finally {
                                 bundle.clearSecret();
                             }
+                        } else {
+                            request.getHeaders().set("X-Kfs-Llm-Mode", LlmSettingsVaultService.MODE_LOCAL);
                         }
                     }
                     return execution.execute(request, body);

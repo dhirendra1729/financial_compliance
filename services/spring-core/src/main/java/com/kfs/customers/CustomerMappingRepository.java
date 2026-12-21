@@ -5,6 +5,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -14,6 +15,7 @@ import javax.sql.DataSource;
 import org.postgresql.PGConnection;
 import org.postgresql.copy.CopyManager;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceUtils;
 import org.springframework.stereotype.Repository;
 
 @Repository
@@ -147,26 +149,63 @@ public class CustomerMappingRepository {
     }
 
     /**
-     * Loads CSV directly into PostgreSQL 18 UNLOGGED staging using COPY ... ON_ERROR 'ignore', REJECT_LIMIT.
+     * Loads CSV via PostgreSQL 18 COPY ... ON_ERROR 'ignore', REJECT_LIMIT into a transaction-scoped
+     * TEMP table, then bulk-inserts into customers.pg18_copy_staging so FORCE RLS WITH CHECK is enforced.
      */
     public long copyIntoPg18StagingWithOnErrorIgnore(String stagingCsvWithoutHeader, int rejectLimit) {
+        if (stagingCsvWithoutHeader == null || stagingCsvWithoutHeader.isEmpty()) {
+            return 0L;
+        }
+        String tempTable = "tmp_pg18_staging_" + UUID.randomUUID().toString().replace("-", "");
+        String cols = """
+                batch_id, row_ref, customer_id, customer_state,
+                sanctioned_raw, apr_raw, disbursal_raw, extra_json
+                """;
         String copySql = """
-                COPY customers.pg18_copy_staging (
-                    batch_id, row_ref, customer_id, customer_state,
-                    sanctioned_raw, apr_raw, disbursal_raw, extra_json
-                ) FROM STDIN WITH (
+                COPY %s (%s) FROM STDIN WITH (
                     FORMAT csv,
                     ON_ERROR 'ignore',
                     REJECT_LIMIT %d,
                     LOG_VERBOSITY 'silent'
                 )
-                """.formatted(Math.max(1, rejectLimit));
-        try (Connection conn = dataSource.getConnection()) {
+                """.formatted(tempTable, cols, Math.max(1, rejectLimit));
+        String insertSql = "INSERT INTO customers.pg18_copy_staging (" + cols + ") SELECT " + cols + " FROM " + tempTable;
+
+        Connection conn = DataSourceUtils.getConnection(dataSource);
+        boolean managedLocalTx = false;
+        try {
+            if (!DataSourceUtils.isConnectionTransactional(conn, dataSource) && conn.getAutoCommit()) {
+                conn.setAutoCommit(false);
+                managedLocalTx = true;
+            }
+            try (Statement stmt = conn.createStatement()) {
+                stmt.execute("CREATE TEMP TABLE " + tempTable
+                        + " (LIKE customers.pg18_copy_staging INCLUDING DEFAULTS) ON COMMIT DROP");
+            }
             PGConnection pgConn = conn.unwrap(PGConnection.class);
             CopyManager copyManager = pgConn.getCopyAPI();
-            return copyManager.copyIn(copySql, new StringReader(stagingCsvWithoutHeader));
+            long copied = copyManager.copyIn(copySql, new StringReader(stagingCsvWithoutHeader));
+            try (Statement stmt = conn.createStatement()) {
+                stmt.executeUpdate(insertSql);
+            }
+            if (managedLocalTx) {
+                conn.commit();
+            }
+            return copied;
         } catch (Exception ex) {
+            if (managedLocalTx) {
+                try {
+                    conn.rollback();
+                } catch (SQLException ignored) {}
+            }
             throw new IllegalStateException("PostgreSQL 18 COPY ON_ERROR staging failed: " + ex.getMessage(), ex);
+        } finally {
+            if (managedLocalTx) {
+                try {
+                    conn.setAutoCommit(true);
+                } catch (SQLException ignored) {}
+            }
+            DataSourceUtils.releaseConnection(conn, dataSource);
         }
     }
 

@@ -14,6 +14,7 @@ import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -44,6 +45,7 @@ public class DocumentAuditController {
     }
 
     @PostMapping
+    @PreAuthorize("hasAnyRole('ANALYST','COMPLIANCE_OFFICER','APPROVER','ADMIN')")
     public ResponseEntity<DocumentAuditResult> auditDocuments(@RequestBody AuditDocumentsRequest req) {
         DocumentAuditResult res = documentAuditService.auditDocuments(
                 req.companyId(),
@@ -57,6 +59,7 @@ public class DocumentAuditController {
     }
 
     @PostMapping(value = "/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("hasAnyRole('ANALYST','COMPLIANCE_OFFICER','APPROVER','ADMIN')")
     public ResponseEntity<DocumentAuditResult> auditUploadedPdfs(
             @RequestParam String companyId,
             @RequestParam String companyType,
@@ -100,11 +103,13 @@ public class DocumentAuditController {
     }
 
     @GetMapping
+    @PreAuthorize("hasAnyRole('VIEWER','ANALYST','COMPLIANCE_OFFICER','APPROVER','ADMIN','AUDITOR','DPO')")
     public List<DocumentAuditRecord> listRecentAudits() {
         return documentAuditService.listRecentAudits();
     }
 
     @GetMapping("/{auditRunId}")
+    @PreAuthorize("hasAnyRole('VIEWER','ANALYST','COMPLIANCE_OFFICER','APPROVER','ADMIN','AUDITOR','DPO')")
     public ResponseEntity<DocumentAuditRecord> getAudit(@PathVariable UUID auditRunId) {
         return documentAuditService.getAudit(auditRunId)
                 .map(ResponseEntity::ok)

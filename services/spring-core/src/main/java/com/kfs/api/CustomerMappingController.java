@@ -14,6 +14,7 @@ import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -49,11 +50,13 @@ public class CustomerMappingController {
     }
 
     @PostMapping
+    @PreAuthorize("hasAnyRole('ANALYST','COMPLIANCE_OFFICER','APPROVER','ADMIN')")
     public ResponseEntity<CustomerMappingRecord> registerMapping(@RequestBody RegisterMappingCommand cmd) {
         return ResponseEntity.status(HttpStatus.CREATED).body(mappingService.registerMapping(cmd));
     }
 
     @PostMapping("/{companyId}/ingest-csv")
+    @PreAuthorize("hasAnyRole('ANALYST','COMPLIANCE_OFFICER','APPROVER','ADMIN')")
     public ResponseEntity<IngestionResult> ingestCsv(
             @PathVariable String companyId,
             @RequestBody IngestCsvRequest request
@@ -69,6 +72,7 @@ public class CustomerMappingController {
     }
 
     @PostMapping(value = "/{companyId}/ingest-csv-file", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("hasAnyRole('ANALYST','COMPLIANCE_OFFICER','APPROVER','ADMIN')")
     public ResponseEntity<IngestionResult> ingestCsvFile(
             @PathVariable String companyId,
             @RequestParam String companyType,
@@ -82,6 +86,7 @@ public class CustomerMappingController {
     }
 
     @PostMapping("/{companyId}/ingest-json")
+    @PreAuthorize("hasAnyRole('ANALYST','COMPLIANCE_OFFICER','APPROVER','ADMIN')")
     public ResponseEntity<IngestionResult> ingestJson(
             @PathVariable String companyId,
             @RequestBody IngestJsonRequest request
@@ -97,6 +102,7 @@ public class CustomerMappingController {
     }
 
     @GetMapping("/batches/{batchId}/quarantine")
+    @PreAuthorize("hasAnyRole('VIEWER','ANALYST','COMPLIANCE_OFFICER','APPROVER','ADMIN','AUDITOR','DPO')")
     public List<Map<String, Object>> quarantinedRows(@PathVariable UUID batchId) {
         return repository.findQuarantinedRows(batchId);
     }

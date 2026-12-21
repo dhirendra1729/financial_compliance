@@ -11,16 +11,29 @@ import com.kfs.demo.DemoSandboxController;
 import com.kfs.demo.DemoSandboxService;
 import com.kfs.demo.DemoSandboxService.DemoEvaluationResponse;
 import com.kfs.demo.DemoSandboxService.DemoPreset;
+import com.kfs.security.DevJwtService;
+import com.kfs.security.KfsAuthProperties;
+import com.kfs.security.KfsJwtAuthenticationConverter;
+import com.kfs.security.SecurityConfig;
+import com.kfs.security.TenantRequestFilter;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 @WebMvcTest(DemoSandboxController.class)
+@Import({
+        SecurityConfig.class,
+        KfsAuthProperties.class,
+        DevJwtService.class,
+        KfsJwtAuthenticationConverter.class,
+        TenantRequestFilter.class
+})
 class DemoSandboxControllerTest {
 
     @Autowired

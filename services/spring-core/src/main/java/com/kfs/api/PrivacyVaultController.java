@@ -18,6 +18,7 @@ import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -37,7 +38,7 @@ public class PrivacyVaultController {
             Map<String, String> provenanceFields
     ) {}
 
-    public record EraseRequest(LocalDate asOfDate) {}
+    public record EraseRequest(String token, LocalDate asOfDate) {}
 
     private final CustomerIdentityVaultService vaultService;
     private final AuditLedgerService ledgerService;
@@ -57,6 +58,7 @@ public class PrivacyVaultController {
     }
 
     @PostMapping("/privacy/vault")
+    @PreAuthorize("hasAnyRole('COMPLIANCE_OFFICER','DPO','ADMIN')")
     public ResponseEntity<VaultedIdentityReceipt> vault(@RequestBody VaultIdentityRequest req) {
         return ResponseEntity.status(HttpStatus.CREATED).body(
                 vaultService.vaultIdentity(
@@ -70,52 +72,71 @@ public class PrivacyVaultController {
     }
 
     @GetMapping("/privacy/vault/{token}")
+    @PreAuthorize("hasAnyRole('DPO','ADMIN')")
     public DecryptedIdentity resolve(@PathVariable String token) {
         return vaultService.resolveIdentity(token);
     }
 
     @PostMapping("/privacy/vault/{token}/erase")
+    @PreAuthorize("hasAnyRole('DPO','ADMIN')")
     public ResponseEntity<Map<String, String>> erase(
             @PathVariable String token,
             @RequestBody(required = false) EraseRequest req
     ) {
-        vaultService.erasePostRetention(token, req != null ? req.asOfDate() : LocalDate.now());
+        // Always enforce retention strictly against server UTC clock (ignores caller asOfDate)
+        vaultService.eraseVaultToken(token);
         return ResponseEntity.ok(Map.of("status", "CRYPTO_SHREDDED", "token", token));
     }
 
+    @PostMapping("/privacy/vault/erase")
+    @PreAuthorize("hasAnyRole('DPO','ADMIN')")
+    public ResponseEntity<Map<String, String>> eraseByBody(@RequestBody EraseRequest req) {
+        if (req == null || req.token() == null || req.token().isBlank()) {
+            throw new IllegalArgumentException("token is required");
+        }
+        vaultService.eraseVaultToken(req.token().trim());
+        return ResponseEntity.ok(Map.of("status", "CRYPTO_SHREDDED", "token", req.token().trim()));
+    }
+
     @GetMapping("/audit/chains")
+    @PreAuthorize("hasAnyRole('VIEWER','ANALYST','COMPLIANCE_OFFICER','APPROVER','ADMIN','AUDITOR','DPO')")
     public List<ChainSummaryRow> listChains() {
         return ledgerRepository.listChainSummaries();
     }
 
     @GetMapping("/audit/chains/{chainId}/events")
+    @PreAuthorize("hasAnyRole('VIEWER','ANALYST','COMPLIANCE_OFFICER','APPROVER','ADMIN','AUDITOR','DPO')")
     public List<AuditEventRow> chainEvents(@PathVariable String chainId) {
         return ledgerRepository.findChainEvents(chainId);
     }
 
     @GetMapping("/audit/chains/{chainId}/verify")
+    @PreAuthorize("hasAnyRole('VIEWER','ANALYST','COMPLIANCE_OFFICER','APPROVER','ADMIN','AUDITOR','DPO')")
     public ChainVerificationResult verifyChain(@PathVariable String chainId) {
         return ledgerService.verifyChain(chainId);
     }
 
     @PostMapping("/privacy/tessera/anchor/{chainId}")
+    @PreAuthorize("hasAnyRole('COMPLIANCE_OFFICER','DPO','ADMIN')")
     public ResponseEntity<List<TesseraAnchorRow>> anchorChainToTessera(@PathVariable String chainId) {
         return ResponseEntity.status(HttpStatus.CREATED).body(tesseraClient.anchorChain(chainId));
     }
 
     @GetMapping("/privacy/tessera/checkpoint")
+    @PreAuthorize("hasAnyRole('VIEWER','ANALYST','COMPLIANCE_OFFICER','APPROVER','ADMIN','AUDITOR','DPO')")
     public ResponseEntity<TesseraCheckpointResponse> tesseraCheckpoint() {
         return ResponseEntity.ok(tesseraClient.fetchLatestCheckpoint());
     }
 
     @GetMapping("/privacy/tessera/proof/{eventId}")
+    @PreAuthorize("hasAnyRole('VIEWER','ANALYST','COMPLIANCE_OFFICER','APPROVER','ADMIN','AUDITOR','DPO')")
     public ResponseEntity<TesseraInclusionProofResponse> tesseraProof(@PathVariable UUID eventId) {
         return ResponseEntity.ok(tesseraClient.verifyInclusionProofForEvent(eventId));
     }
 
     @GetMapping("/privacy/tessera/health")
+    @PreAuthorize("hasAnyRole('VIEWER','ANALYST','COMPLIANCE_OFFICER','APPROVER','ADMIN','AUDITOR','DPO')")
     public Map<String, Object> tesseraHealth() {
         return tesseraClient.health();
     }
 }
-

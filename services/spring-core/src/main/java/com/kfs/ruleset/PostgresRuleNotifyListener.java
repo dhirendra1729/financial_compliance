@@ -11,6 +11,7 @@ import org.postgresql.PGNotification;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.jdbc.datasource.DelegatingDataSource;
 import org.springframework.stereotype.Component;
 
 /**
@@ -33,7 +34,10 @@ public class PostgresRuleNotifyListener {
             RuleCacheService cacheService,
             @Value("${kfs.engine.notify-listener-enabled:true}") boolean enabled
     ) {
-        this.dataSource = dataSource;
+        // LISTEN/NOTIFY does not access tenant tables; use underlying raw pool to avoid holding an RLS-bound session.
+        this.dataSource = (dataSource instanceof DelegatingDataSource dds && dds.getTargetDataSource() != null)
+                ? dds.getTargetDataSource()
+                : dataSource;
         this.cacheService = cacheService;
         this.enabled = enabled;
     }

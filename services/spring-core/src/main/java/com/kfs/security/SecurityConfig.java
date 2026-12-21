@@ -1,0 +1,162 @@
+package com.kfs.security;
+
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
+import org.springframework.security.config.Customizer;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2TokenValidator;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtDecoders;
+import org.springframework.security.oauth2.jwt.JwtValidators;
+import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
+import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.CorsConfigurationSource;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+
+/**
+ * Stateless Bearer-JWT Spring Security configuration supporting:
+ * - kfs.auth.mode=dev (local HS256 JWTs for dev persona switching)
+ * - kfs.auth.mode=oidc (production OIDC issuer / JWKS Resource Server)
+ *
+ * Fail-closed default: every endpoint outside the explicit public allowlist requires
+ * a verified JWT and method-level @PreAuthorize RBAC checks.
+ */
+@Configuration
+@EnableWebSecurity
+@EnableMethodSecurity
+public class SecurityConfig {
+
+    @Bean
+    public SecurityFilterChain securityFilterChain(
+            HttpSecurity http,
+            JwtDecoder jwtDecoder,
+            KfsJwtAuthenticationConverter jwtAuthenticationConverter,
+            TenantRequestFilter tenantRequestFilter
+    ) throws Exception {
+        http
+                .csrf(AbstractHttpConfigurer::disable)
+                .cors(Customizer.withDefaults())
+                .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .authorizeHttpRequests(auth -> auth
+                        .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/system/health").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/auth/mode").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/auth/dev-token").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/v1/demo/presets").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/demo/evaluate").permitAll()
+                        .requestMatchers("/api/v1/**").authenticated()
+                        .anyRequest().denyAll()
+                )
+                .oauth2ResourceServer(oauth2 -> oauth2
+                        .jwt(jwt -> jwt
+                                .decoder(jwtDecoder)
+                                .jwtAuthenticationConverter(jwtAuthenticationConverter)
+                        )
+                        .authenticationEntryPoint((request, response, authException) ->
+                                writeJsonError(
+                                        response,
+                                        HttpServletResponse.SC_UNAUTHORIZED,
+                                        "UNAUTHORIZED",
+                                        "Unauthorized",
+                                        "Valid Bearer JWT token is required"
+                                )
+                        )
+                )
+                .exceptionHandling(ex -> ex
+                        .authenticationEntryPoint((request, response, authException) ->
+                                writeJsonError(
+                                        response,
+                                        HttpServletResponse.SC_UNAUTHORIZED,
+                                        "UNAUTHORIZED",
+                                        "Unauthorized",
+                                        "Valid Bearer JWT token is required"
+                                )
+                        )
+                        .accessDeniedHandler((request, response, accessDeniedException) ->
+                                writeJsonError(
+                                        response,
+                                        HttpServletResponse.SC_FORBIDDEN,
+                                        "FORBIDDEN",
+                                        "Forbidden",
+                                        "Insufficient role or permissions for this operation"
+                                )
+                        )
+                )
+                .addFilterAfter(tenantRequestFilter, BearerTokenAuthenticationFilter.class);
+
+        return http.build();
+    }
+
+    @Bean
+    public JwtDecoder jwtDecoder(KfsAuthProperties props, DevJwtService devJwtService) {
+        if (props.isDevMode()) {
+            return devJwtService.getJwtDecoder();
+        }
+        String jwkSetUri = props.getOidcJwkSetUri();
+        String issuerUri = props.getOidcIssuerUri();
+        if (jwkSetUri != null && !jwkSetUri.isBlank()) {
+            NimbusJwtDecoder decoder = NimbusJwtDecoder.withJwkSetUri(jwkSetUri.trim()).build();
+            if (issuerUri != null && !issuerUri.isBlank()) {
+                OAuth2TokenValidator<Jwt> validator = new DelegatingOAuth2TokenValidator<>(
+                        JwtValidators.createDefaultWithIssuer(issuerUri.trim())
+                );
+                decoder.setJwtValidator(validator);
+            }
+            return decoder;
+        }
+        return JwtDecoders.fromIssuerLocation(issuerUri.trim());
+    }
+
+    @Bean
+    public CorsConfigurationSource corsConfigurationSource(KfsAuthProperties props) {
+        CorsConfiguration config = new CorsConfiguration();
+        config.setAllowedOrigins(props.getAllowedOrigins());
+        config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
+        config.setAllowedHeaders(List.of(
+                "Authorization",
+                "Content-Type",
+                "Accept",
+                "Origin",
+                "X-Requested-With",
+                "Idempotency-Key"
+        ));
+        config.setExposedHeaders(List.of("Content-Disposition"));
+        config.setMaxAge(3600L);
+
+        UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+        source.registerCorsConfiguration("/api/**", config);
+        return source;
+    }
+
+    private static void writeJsonError(
+            HttpServletResponse response,
+            int status,
+            String code,
+            String error,
+            String message
+    ) throws IOException {
+        response.setStatus(status);
+        response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        String body = "{\"status\":" + status
+                + ",\"code\":\"" + code + "\""
+                + ",\"error\":\"" + error + "\""
+                + ",\"message\":\"" + message + "\"}";
+        response.getWriter().write(body);
+    }
+}

@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -53,6 +54,7 @@ public class ChangeDiffController {
     }
 
     @PostMapping
+    @PreAuthorize("hasAnyRole('ANALYST','COMPLIANCE_OFFICER','APPROVER','ADMIN')")
     public ResponseEntity<ChangeDiffSummary> runDiff(@Valid @RequestBody RunDiffRequest req) {
         ChangeDiffSummary summary = changeDiffService.runCrossSurfaceDiff(
                 req.ruleId(),
@@ -65,16 +67,19 @@ public class ChangeDiffController {
     }
 
     @GetMapping
+    @PreAuthorize("hasAnyRole('VIEWER','ANALYST','COMPLIANCE_OFFICER','APPROVER','ADMIN','AUDITOR','DPO')")
     public List<com.kfs.diff.ChangeDiffRepository.ChangeDiffRunRow> listDiffs() {
         return changeDiffService.listRecentDiffs();
     }
 
     @GetMapping("/{diffId}")
+    @PreAuthorize("hasAnyRole('VIEWER','ANALYST','COMPLIANCE_OFFICER','APPROVER','ADMIN','AUDITOR','DPO')")
     public ResponseEntity<DiffDetailResponse> getDiff(@PathVariable UUID diffId) {
         return ResponseEntity.ok(changeDiffService.getDiff(diffId));
     }
 
     @PostMapping("/analyze-rule")
+    @PreAuthorize("hasAnyRole('ANALYST','COMPLIANCE_OFFICER','APPROVER','ADMIN')")
     public ResponseEntity<SolverVerifyResponse> analyzeRule(@Valid @RequestBody AnalyzeRuleRequest req) {
         return ResponseEntity.ok(
                 changeDiffService.analyzeRuleVersions(req.ruleId(), req.fromVersion(), req.toVersion())
@@ -82,6 +87,7 @@ public class ChangeDiffController {
     }
 
     @PostMapping("/remediate")
+    @PreAuthorize("hasAnyRole('ANALYST','COMPLIANCE_OFFICER','APPROVER','ADMIN')")
     public ResponseEntity<SolverRemediateResponse> remediate(@Valid @RequestBody RemediateRequest req) {
         return ResponseEntity.ok(
                 changeDiffService.remediateNonCompliance(

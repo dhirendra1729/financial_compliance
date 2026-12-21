@@ -1,6 +1,7 @@
 package com.kfs.settings;
 
 import com.kfs.client.PythonLlmClient;
+import com.kfs.security.KfsSecurityContext;
 import java.net.InetAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -175,15 +176,17 @@ public class LlmSettingsVaultService {
     }
 
     public LlmSettingsViewDto getSettingsView() {
+        String tenantId = resolveTenantId();
         var stateRows = jdbcTemplate.query(
-                "SELECT active_mode, active_key_id, byok_consent_accepted_at FROM settings.llm_runtime_state WHERE id = 1",
+                "SELECT active_mode, active_key_id, byok_consent_accepted_at FROM settings.llm_runtime_state WHERE tenant_id = ?",
                 (rs, rowNum) -> {
                     String mode = rs.getString("active_mode");
                     String rawActiveId = rs.getString("active_key_id");
                     UUID activeId = rawActiveId != null ? UUID.fromString(rawActiveId) : null;
                     Timestamp consentTs = rs.getTimestamp("byok_consent_accepted_at");
                     return new Object[]{mode, activeId, consentTs != null ? consentTs.toInstant() : null};
-                }
+                },
+                tenantId
         );
 
         String mode = MODE_LOCAL;
@@ -242,9 +245,16 @@ public class LlmSettingsVaultService {
             );
 
             // Auto-select first added key as activeKeyId if none is selected yet (stays in current mode)
+            String tenantId = resolveTenantId();
             jdbcTemplate.update(
-                    "UPDATE settings.llm_runtime_state SET active_key_id = COALESCE(active_key_id, ?), updated_at = NOW() WHERE id = 1",
-                    keyId
+                    """
+                    INSERT INTO settings.llm_runtime_state (tenant_id, active_mode, active_key_id, updated_at)
+                    VALUES (?, 'LOCAL_OLLAMA', ?, NOW())
+                    ON CONFLICT (tenant_id) DO UPDATE
+                    SET active_key_id = COALESCE(settings.llm_runtime_state.active_key_id, EXCLUDED.active_key_id),
+                        updated_at = NOW()
+                    """,
+                    tenantId, keyId
             );
             return getKeyDtoOrThrow(keyId);
         } finally {
@@ -334,13 +344,20 @@ public class LlmSettingsVaultService {
 
     @Transactional
     public LlmSettingsViewDto setRuntimeMode(SetModeCommand cmd) {
+        String tenantId = resolveTenantId();
         String targetMode = cmd.mode() == null ? "" : cmd.mode().trim().toUpperCase(Locale.ROOT);
         if (!MODE_LOCAL.equals(targetMode) && !MODE_BYOK.equals(targetMode)) {
             throw new IllegalArgumentException("mode must be LOCAL_OLLAMA or BYOK_API");
         }
         if (MODE_LOCAL.equals(targetMode)) {
             jdbcTemplate.update(
-                    "UPDATE settings.llm_runtime_state SET active_mode = 'LOCAL_OLLAMA', updated_at = NOW() WHERE id = 1"
+                    """
+                    INSERT INTO settings.llm_runtime_state (tenant_id, active_mode, updated_at)
+                    VALUES (?, 'LOCAL_OLLAMA', NOW())
+                    ON CONFLICT (tenant_id) DO UPDATE
+                    SET active_mode = 'LOCAL_OLLAMA', updated_at = NOW()
+                    """,
+                    tenantId
             );
             return getSettingsView();
         }
@@ -365,20 +382,22 @@ public class LlmSettingsVaultService {
 
         jdbcTemplate.update(
                 """
-                UPDATE settings.llm_runtime_state
+                INSERT INTO settings.llm_runtime_state (tenant_id, active_mode, active_key_id, byok_consent_accepted_at, updated_at)
+                VALUES (?, 'BYOK_API', ?, NOW(), NOW())
+                ON CONFLICT (tenant_id) DO UPDATE
                 SET active_mode = 'BYOK_API',
-                    active_key_id = ?,
-                    byok_consent_accepted_at = COALESCE(byok_consent_accepted_at, NOW()),
+                    active_key_id = EXCLUDED.active_key_id,
+                    byok_consent_accepted_at = COALESCE(settings.llm_runtime_state.byok_consent_accepted_at, NOW()),
                     updated_at = NOW()
-                WHERE id = 1
                 """,
-                targetKeyId
+                tenantId, targetKeyId
         );
         return getSettingsView();
     }
 
     @Transactional
     public LlmSettingsViewDto deleteKey(UUID keyId) {
+        String tenantId = resolveTenantId();
         jdbcTemplate.update("DELETE FROM settings.llm_api_keys WHERE key_id = ?", keyId);
         List<UUID> remaining = jdbcTemplate.query(
                 "SELECT key_id FROM settings.llm_api_keys ORDER BY created_at ASC",
@@ -387,12 +406,23 @@ public class LlmSettingsVaultService {
         LlmSettingsViewDto current = getSettingsView();
         if (remaining.isEmpty()) {
             jdbcTemplate.update(
-                    "UPDATE settings.llm_runtime_state SET active_mode = 'LOCAL_OLLAMA', active_key_id = NULL, updated_at = NOW() WHERE id = 1"
+                    """
+                    INSERT INTO settings.llm_runtime_state (tenant_id, active_mode, active_key_id, updated_at)
+                    VALUES (?, 'LOCAL_OLLAMA', NULL, NOW())
+                    ON CONFLICT (tenant_id) DO UPDATE
+                    SET active_mode = 'LOCAL_OLLAMA', active_key_id = NULL, updated_at = NOW()
+                    """,
+                    tenantId
             );
         } else if (keyId.equals(current.activeKeyId())) {
             jdbcTemplate.update(
-                    "UPDATE settings.llm_runtime_state SET active_key_id = ?, updated_at = NOW() WHERE id = 1",
-                    remaining.getFirst()
+                    """
+                    INSERT INTO settings.llm_runtime_state (tenant_id, active_mode, active_key_id, updated_at)
+                    VALUES (?, 'LOCAL_OLLAMA', ?, NOW())
+                    ON CONFLICT (tenant_id) DO UPDATE
+                    SET active_key_id = EXCLUDED.active_key_id, updated_at = NOW()
+                    """,
+                    tenantId, remaining.getFirst()
             );
         }
         return getSettingsView();
@@ -400,9 +430,16 @@ public class LlmSettingsVaultService {
 
     @Transactional
     public LlmSettingsViewDto revokeAllKeys() {
+        String tenantId = resolveTenantId();
         jdbcTemplate.update("DELETE FROM settings.llm_api_keys");
         jdbcTemplate.update(
-                "UPDATE settings.llm_runtime_state SET active_mode = 'LOCAL_OLLAMA', active_key_id = NULL, updated_at = NOW() WHERE id = 1"
+                """
+                INSERT INTO settings.llm_runtime_state (tenant_id, active_mode, active_key_id, updated_at)
+                VALUES (?, 'LOCAL_OLLAMA', NULL, NOW())
+                ON CONFLICT (tenant_id) DO UPDATE
+                SET active_mode = 'LOCAL_OLLAMA', active_key_id = NULL, updated_at = NOW()
+                """,
+                tenantId
         );
         return getSettingsView();
     }
@@ -412,13 +449,14 @@ public class LlmSettingsVaultService {
      * Caller MUST invoke bundle.clearSecret() in a finally block after building HTTP headers.
      */
     public DispatchBundle resolveDispatchBundle() {
+        String tenantId = resolveTenantId();
         var rows = jdbcTemplate.query(
                 """
                 SELECT s.active_mode, k.key_id, k.provider_dialect, k.base_url, k.model_id,
                        k.kek_version, k.encrypted_key, k.iv_bytes
                 FROM settings.llm_runtime_state s
                 LEFT JOIN settings.llm_api_keys k ON s.active_key_id = k.key_id
-                WHERE s.id = 1
+                WHERE s.tenant_id = ?
                 """,
                 (rs, rowNum) -> {
                     String mode = rs.getString("active_mode");
@@ -435,9 +473,14 @@ public class LlmSettingsVaultService {
                     byte[] iv = rs.getBytes("iv_bytes");
                     byte[] pt = aesGcmDecrypt(requireKek(), iv, buildAad(kid, dialect, kVer), ct);
                     return new DispatchBundle(MODE_BYOK, dialect, baseUrl, modelId, pt);
-                }
+                },
+                tenantId
         );
         return rows.isEmpty() ? new DispatchBundle(MODE_LOCAL, null, null, null, null) : rows.getFirst();
+    }
+
+    private static String resolveTenantId() {
+        return KfsSecurityContext.currentTenantIdOrDefault("TENANT_ALPHA");
     }
 
     private SavedApiKeyDto getKeyDtoOrThrow(UUID keyId) {

@@ -26,7 +26,9 @@ public record RuleVersionRecord(
         String compileMetricsJson,
         String approvedBy,
         Instant approvedAt,
-        String reviewNotes
+        String reviewNotes,
+        String tenantId,
+        String createdBy,
+        String activatedBy
 ) {
 }
-

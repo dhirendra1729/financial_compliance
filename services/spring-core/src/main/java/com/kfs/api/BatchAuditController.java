@@ -8,6 +8,7 @@ import java.util.UUID;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -27,16 +28,19 @@ public class BatchAuditController {
     }
 
     @GetMapping
+    @PreAuthorize("hasAnyRole('VIEWER','ANALYST','COMPLIANCE_OFFICER','APPROVER','ADMIN','AUDITOR','DPO')")
     public java.util.List<BatchRunRecord> listBatches() {
         return repository.findRecentBatchRuns(50);
     }
 
     @PostMapping("/{batchId}/run")
+    @PreAuthorize("hasAnyRole('ANALYST','COMPLIANCE_OFFICER','APPROVER','ADMIN')")
     public BatchRunSummary runBatch(@PathVariable UUID batchId) {
         return runner.runBatch(batchId);
     }
 
     @GetMapping("/{batchId}")
+    @PreAuthorize("hasAnyRole('VIEWER','ANALYST','COMPLIANCE_OFFICER','APPROVER','ADMIN','AUDITOR','DPO')")
     public ResponseEntity<BatchRunRecord> getBatch(@PathVariable UUID batchId) {
         return repository.findBatchRun(batchId)
                 .map(ResponseEntity::ok)
@@ -44,6 +48,7 @@ public class BatchAuditController {
     }
 
     @GetMapping(value = "/{batchId}/export.csv", produces = "text/csv")
+    @PreAuthorize("hasAnyRole('VIEWER','ANALYST','COMPLIANCE_OFFICER','APPROVER','ADMIN','AUDITOR','DPO')")
     public ResponseEntity<String> exportCsv(@PathVariable UUID batchId) {
         String csv = runner.exportSafeCsv(batchId);
         return ResponseEntity.ok()

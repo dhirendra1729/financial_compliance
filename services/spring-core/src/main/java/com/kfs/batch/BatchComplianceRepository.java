@@ -4,6 +4,7 @@ import java.io.StringReader;
 import java.sql.Connection;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -12,6 +13,7 @@ import javax.sql.DataSource;
 import org.postgresql.PGConnection;
 import org.postgresql.copy.CopyManager;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceUtils;
 import org.springframework.stereotype.Repository;
 
 @Repository
@@ -118,25 +120,58 @@ public class BatchComplianceRepository {
     }
 
     /**
-     * Streams verdicts directly into PostgreSQL via CopyManager COPY FROM STDIN (bypasses SQL parse overhead).
+     * Streams verdicts into a transaction-scoped TEMP table via CopyManager COPY FROM STDIN,
+     * then bulk-inserts into customers.record_verdicts so PostgreSQL 18 FORCE ROW LEVEL SECURITY
+     * WITH CHECK policies are enforced at COPY speed.
      */
     public long copyVerdictsFromCsv(String csvRowsWithoutHeader) {
         if (csvRowsWithoutHeader == null || csvRowsWithoutHeader.isEmpty()) {
             return 0L;
         }
-        String sql = """
-                COPY customers.record_verdicts (
-                    verdict_id, batch_id, record_id, customer_pseudonym_token,
-                    rule_id, rule_version_num, jurisdiction, verdict,
-                    quoted_rule, missing_fields_jsonb
-                ) FROM STDIN WITH (FORMAT csv)
+        String tempTable = "tmp_record_verdicts_" + UUID.randomUUID().toString().replace("-", "");
+        String cols = """
+                verdict_id, batch_id, record_id, customer_pseudonym_token,
+                rule_id, rule_version_num, jurisdiction, verdict,
+                quoted_rule, missing_fields_jsonb
                 """;
-        try (Connection conn = dataSource.getConnection()) {
+        String copySql = "COPY " + tempTable + " (" + cols + ") FROM STDIN WITH (FORMAT csv)";
+        String insertSql = "INSERT INTO customers.record_verdicts (" + cols + ") SELECT " + cols + " FROM " + tempTable;
+
+        Connection conn = DataSourceUtils.getConnection(dataSource);
+        boolean managedLocalTx = false;
+        try {
+            if (!DataSourceUtils.isConnectionTransactional(conn, dataSource) && conn.getAutoCommit()) {
+                conn.setAutoCommit(false);
+                managedLocalTx = true;
+            }
+            try (Statement stmt = conn.createStatement()) {
+                stmt.execute("CREATE TEMP TABLE " + tempTable
+                        + " (LIKE customers.record_verdicts INCLUDING DEFAULTS) ON COMMIT DROP");
+            }
             PGConnection pgConn = conn.unwrap(PGConnection.class);
             CopyManager copyManager = pgConn.getCopyAPI();
-            return copyManager.copyIn(sql, new StringReader(csvRowsWithoutHeader));
+            long copied = copyManager.copyIn(copySql, new StringReader(csvRowsWithoutHeader));
+            try (Statement stmt = conn.createStatement()) {
+                stmt.executeUpdate(insertSql);
+            }
+            if (managedLocalTx) {
+                conn.commit();
+            }
+            return copied;
         } catch (Exception ex) {
+            if (managedLocalTx) {
+                try {
+                    conn.rollback();
+                } catch (SQLException ignored) {}
+            }
             throw new IllegalStateException("CopyManager verdict copyIn failed: " + ex.getMessage(), ex);
+        } finally {
+            if (managedLocalTx) {
+                try {
+                    conn.setAutoCommit(true);
+                } catch (SQLException ignored) {}
+            }
+            DataSourceUtils.releaseConnection(conn, dataSource);
         }
     }
 

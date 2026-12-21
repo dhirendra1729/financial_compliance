@@ -4,6 +4,8 @@ import com.kfs.assistant.KnowledgeBaseRepository.KnowledgeChunkRow;
 import com.kfs.assistant.KnowledgeBaseService;
 import com.kfs.assistant.KnowledgeBaseService.AssistantQueryResponse;
 import com.kfs.client.PythonLlmClient;
+import com.kfs.security.KfsPrincipal;
+import com.kfs.security.KfsSecurityContext;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import java.time.LocalDate;
@@ -12,6 +14,7 @@ import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -34,7 +37,7 @@ public class AssistantController {
     ) {}
 
     public record IngestPolicyChunkRequest(
-            @NotBlank String tenantId,
+            String tenantId,
             List<String> roleAcl,
             LocalDate validFrom,
             LocalDate validTo,
@@ -49,11 +52,13 @@ public class AssistantController {
     }
 
     @PostMapping("/query")
+    @PreAuthorize("hasAnyRole('VIEWER','ANALYST','COMPLIANCE_OFFICER','APPROVER','ADMIN','AUDITOR','DPO')")
     public ResponseEntity<AssistantQueryResponse> query(@Valid @RequestBody AssistantQueryRequest req) {
+        KfsPrincipal principal = KfsSecurityContext.requirePrincipal();
         return ResponseEntity.ok(knowledgeBaseService.query(
                 req.question(),
-                req.tenantId(),
-                req.role(),
+                principal.tenantId(),
+                principal.primaryRole(),
                 req.asOfDate(),
                 req.includeHistory(),
                 req.topK(),
@@ -62,9 +67,11 @@ public class AssistantController {
     }
 
     @PostMapping("/chunks/policy")
+    @PreAuthorize("hasAnyRole('ANALYST','COMPLIANCE_OFFICER','APPROVER','ADMIN')")
     public ResponseEntity<Map<String, Object>> ingestPolicy(@Valid @RequestBody IngestPolicyChunkRequest req) {
+        KfsPrincipal principal = KfsSecurityContext.requirePrincipal();
         UUID id = knowledgeBaseService.ingestCompanyPolicy(
-                req.tenantId(),
+                principal.tenantId(),
                 req.roleAcl(),
                 req.validFrom(),
                 req.validTo(),
@@ -73,18 +80,19 @@ public class AssistantController {
         );
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of(
                 "chunkId", id,
-                "tenantId", req.tenantId().trim(),
+                "tenantId", principal.tenantId(),
                 "sourceKind", "COMPANY_POLICY"
         ));
     }
 
     @GetMapping("/chunks")
+    @PreAuthorize("hasAnyRole('VIEWER','ANALYST','COMPLIANCE_OFFICER','APPROVER','ADMIN','AUDITOR','DPO')")
     public List<KnowledgeChunkRow> listChunks(
-            @RequestParam(defaultValue = "GLOBAL") String tenantId,
+            @RequestParam(required = false) String tenantId,
             @RequestParam(required = false) LocalDate asOfDate,
             @RequestParam(defaultValue = "false") boolean includeHistory
     ) {
-        return knowledgeBaseService.listVisibleChunks(tenantId, asOfDate, includeHistory);
+        KfsPrincipal principal = KfsSecurityContext.requirePrincipal();
+        return knowledgeBaseService.listVisibleChunks(principal.tenantId(), asOfDate, includeHistory);
     }
 }
-

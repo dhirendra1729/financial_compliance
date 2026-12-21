@@ -8,6 +8,7 @@ import com.kfs.settings.LlmSettingsVaultService.SetModeCommand;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -29,21 +30,25 @@ public class LlmSettingsController {
     }
 
     @GetMapping
+    @PreAuthorize("isAuthenticated()")
     public LlmSettingsViewDto getSettings() {
         return vaultService.getSettingsView();
     }
 
     @PostMapping("/keys")
+    @PreAuthorize("hasAnyRole('COMPLIANCE_OFFICER','ADMIN')")
     public ResponseEntity<SavedApiKeyDto> createKey(@RequestBody SaveKeyCommand cmd) {
         return ResponseEntity.status(HttpStatus.CREATED).body(vaultService.createKey(cmd));
     }
 
     @PutMapping("/keys/{keyId}")
+    @PreAuthorize("hasAnyRole('COMPLIANCE_OFFICER','ADMIN')")
     public SavedApiKeyDto updateKey(@PathVariable UUID keyId, @RequestBody SaveKeyCommand cmd) {
         return vaultService.updateKey(keyId, cmd);
     }
 
     @PostMapping("/keys/{keyId}/test")
+    @PreAuthorize("hasAnyRole('COMPLIANCE_OFFICER','ADMIN')")
     public ConnectionProbeResult testKey(
             @PathVariable UUID keyId,
             @RequestParam(defaultValue = "false") boolean runFallbackChat
@@ -52,16 +57,19 @@ public class LlmSettingsController {
     }
 
     @PutMapping("/mode")
+    @PreAuthorize("hasAnyRole('COMPLIANCE_OFFICER','ADMIN')")
     public LlmSettingsViewDto setMode(@RequestBody SetModeCommand cmd) {
         return vaultService.setRuntimeMode(cmd);
     }
 
     @DeleteMapping("/keys/{keyId}")
+    @PreAuthorize("hasAnyRole('COMPLIANCE_OFFICER','ADMIN')")
     public LlmSettingsViewDto deleteKey(@PathVariable UUID keyId) {
         return vaultService.deleteKey(keyId);
     }
 
     @DeleteMapping("/keys")
+    @PreAuthorize("hasAnyRole('COMPLIANCE_OFFICER','ADMIN')")
     public LlmSettingsViewDto revokeAll() {
         return vaultService.revokeAllKeys();
     }

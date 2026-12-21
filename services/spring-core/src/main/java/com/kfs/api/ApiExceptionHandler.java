@@ -1,9 +1,14 @@
 package com.kfs.api;
 
+import com.kfs.ruleset.MakerCheckerViolationException;
 import com.kfs.settings.LlmSettingsVaultService;
 import java.util.Map;
+import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.AuthenticationException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.client.HttpStatusCodeException;
@@ -12,8 +17,8 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * Maps domain and downstream client exceptions cleanly to structured HTTP responses
- * rather than leaking opaque 500 stack traces.
+ * Maps domain, security, and downstream client exceptions cleanly to structured HTTP responses
+ * without leaking stack traces or PII.
  */
 @RestControllerAdvice
 public class ApiExceptionHandler {
@@ -22,6 +27,42 @@ public class ApiExceptionHandler {
 
     public ApiExceptionHandler(ObjectMapper objectMapper) {
         this.objectMapper = objectMapper;
+    }
+
+    @ExceptionHandler(AuthenticationException.class)
+    public ResponseEntity<Map<String, Object>> handleUnauthorized(AuthenticationException ex) {
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                .body(Map.of(
+                        "status", 401,
+                        "code", "UNAUTHORIZED",
+                        "error", "Unauthorized",
+                        "message", "Valid Bearer JWT token is required"
+                ));
+    }
+
+    @ExceptionHandler(AccessDeniedException.class)
+    public ResponseEntity<Map<String, Object>> handleAccessDenied(AccessDeniedException ex) {
+        String msg = (ex.getMessage() == null || ex.getMessage().isBlank())
+                ? "Insufficient permissions for this operation"
+                : ex.getMessage();
+        return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                .body(Map.of(
+                        "status", 403,
+                        "code", "FORBIDDEN",
+                        "error", "Forbidden",
+                        "message", msg
+                ));
+    }
+
+    @ExceptionHandler(MakerCheckerViolationException.class)
+    public ResponseEntity<Map<String, Object>> handleMakerCheckerViolation(MakerCheckerViolationException ex) {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(Map.of(
+                        "status", 409,
+                        "code", "MAKER_CHECKER_VIOLATION",
+                        "error", "Maker-Checker Segregation of Duties Violation",
+                        "message", ex.getMessage()
+                ));
     }
 
     @ExceptionHandler(LlmSettingsVaultService.MissingActiveKeyException.class)
@@ -63,16 +104,40 @@ public class ApiExceptionHandler {
                 ));
     }
 
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public ResponseEntity<Map<String, Object>> handleValidation(MethodArgumentNotValidException ex) {
+        String detail = ex.getBindingResult().getFieldErrors().stream()
+                .map(fe -> fe.getField() + ": " + fe.getDefaultMessage())
+                .collect(Collectors.joining("; "));
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body(Map.of(
+                        "status", 400,
+                        "code", "VALIDATION_ERROR",
+                        "error", "Bad Request",
+                        "message", detail.isBlank() ? "Invalid request payload" : detail
+                ));
+    }
+
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<Map<String, Object>> handleBadArgument(IllegalArgumentException ex) {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)
-                .body(Map.of("status", 400, "error", "Bad Request", "message", ex.getMessage()));
+                .body(Map.of(
+                        "status", 400,
+                        "code", "BAD_REQUEST",
+                        "error", "Bad Request",
+                        "message", ex.getMessage() != null ? ex.getMessage() : "Invalid request argument"
+                ));
     }
 
     @ExceptionHandler(IllegalStateException.class)
     public ResponseEntity<Map<String, Object>> handleIllegalState(IllegalStateException ex) {
         return ResponseEntity.status(HttpStatus.CONFLICT)
-                .body(Map.of("status", 409, "error", "Conflict", "message", ex.getMessage()));
+                .body(Map.of(
+                        "status", 409,
+                        "code", "CONFLICT",
+                        "error", "Conflict",
+                        "message", ex.getMessage() != null ? ex.getMessage() : "Operation conflicts with current state"
+                ));
     }
 
     @ExceptionHandler(HttpStatusCodeException.class)
@@ -111,8 +176,7 @@ public class ApiExceptionHandler {
                         "status", 502,
                         "code", "DOWNSTREAM_UNREACHABLE",
                         "error", "Downstream Service Unreachable",
-                        "message", "Unable to reach Python LLM gateway or upstream provider: " + ex.getMessage()
+                        "message", "Unable to reach Python LLM gateway or upstream provider"
                 ));
     }
 }
-

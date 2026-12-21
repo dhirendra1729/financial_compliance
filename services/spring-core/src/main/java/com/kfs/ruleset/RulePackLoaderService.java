@@ -106,7 +106,7 @@ public class RulePackLoaderService {
                     ruleJson,
                     "[]",
                     "{\"schemaValidRate\":1.0,\"astRoundTripRate\":1.0,\"source\":\"rule_pack\"}"
-            ));
+            ), "SYSTEM_PACK_LOADER");
 
             if (activateWithApproval) {
                 lifecycleService.approveVersion(draft.ruleVersionId(), approvedBy, reviewNotes);
@@ -118,28 +118,76 @@ public class RulePackLoaderService {
         return results;
     }
 
-    private static InputStream openPackStream(Path yamlPath) throws IOException {
-        Path normalizedInput = yamlPath.normalize();
-        String relString = normalizedInput.toString().replace('\\', '/');
-        if (!normalizedInput.isAbsolute()) {
-            if (relString.startsWith("..") || relString.contains("/../")) {
-                throw new IllegalArgumentException("Invalid rule pack path: " + yamlPath);
+    /**
+     * Resolves rule pack YAML strictly within allowlisted rule-packs roots.
+     * Forbids absolute paths, '..' traversal segments, null bytes, and symlink escapes (GAP-07).
+     */
+    static InputStream openPackStream(Path yamlPath) throws IOException {
+        if (yamlPath == null) {
+            throw new IllegalArgumentException("yamlPath is required");
+        }
+        String raw = yamlPath.toString();
+        if (raw.isBlank() || raw.indexOf('\0') >= 0) {
+            throw new IllegalArgumentException("Invalid rule pack path");
+        }
+        if (yamlPath.isAbsolute() || raw.startsWith("/") || raw.startsWith("\\")) {
+            throw new IllegalArgumentException("Absolute rule pack paths are forbidden: " + yamlPath);
+        }
+        String unified = raw.replace('\\', '/');
+        for (String segment : unified.split("/")) {
+            if ("..".equals(segment)) {
+                throw new IllegalArgumentException("Path traversal '..' is forbidden in rule pack path: " + yamlPath);
             }
-            for (Path base : List.of(Path.of(""), Path.of("../.."), Path.of("/app"))) {
-                Path candidate = base.resolve(normalizedInput).normalize();
-                if (Files.isRegularFile(candidate)) {
-                    return Files.newInputStream(candidate);
+        }
+        Path normalizedInput = yamlPath.normalize();
+        if (normalizedInput.isAbsolute() || normalizedInput.startsWith("..")) {
+            throw new IllegalArgumentException("Invalid rule pack path: " + yamlPath);
+        }
+
+        String relUnderRulePacks = unified;
+        while (relUnderRulePacks.startsWith("./")) {
+            relUnderRulePacks = relUnderRulePacks.substring(2);
+        }
+        if (relUnderRulePacks.startsWith("rule-packs/")) {
+            relUnderRulePacks = relUnderRulePacks.substring("rule-packs/".length());
+        }
+        if (relUnderRulePacks.isBlank() || relUnderRulePacks.startsWith("/")) {
+            throw new IllegalArgumentException("Invalid rule pack path: " + yamlPath);
+        }
+
+        List<Path> allowedRoots = List.of(
+                Path.of("rule-packs"),
+                Path.of("../../rule-packs"),
+                Path.of("/app/rule-packs")
+        );
+        for (Path root : allowedRoots) {
+            if (!Files.isDirectory(root)) {
+                continue;
+            }
+            Path realRoot = root.toRealPath();
+            Path candidate = realRoot.resolve(relUnderRulePacks).normalize();
+            if (!candidate.startsWith(realRoot)) {
+                throw new IllegalArgumentException("Rule pack path escapes allowlisted root: " + yamlPath);
+            }
+            if (Files.exists(candidate)) {
+                Path realCandidate = candidate.toRealPath();
+                if (!realCandidate.startsWith(realRoot)) {
+                    throw new IllegalArgumentException(
+                            "Symlink escape outside allowlisted rule-packs directory is forbidden: " + yamlPath
+                    );
+                }
+                if (Files.isRegularFile(realCandidate)) {
+                    return Files.newInputStream(realCandidate);
                 }
             }
-            String resourcePath = relString.startsWith("/") ? relString : "/" + relString;
-            InputStream cpStream = RulePackLoaderService.class.getResourceAsStream(resourcePath);
-            if (cpStream != null) {
-                return cpStream;
-            }
-        } else if (Files.isRegularFile(normalizedInput)) {
-            return Files.newInputStream(normalizedInput);
         }
-        throw new IllegalArgumentException("Rule pack not found: " + yamlPath);
+
+        String cpResource = "/rule-packs/" + relUnderRulePacks;
+        InputStream cpStream = RulePackLoaderService.class.getResourceAsStream(cpResource);
+        if (cpStream != null) {
+            return cpStream;
+        }
+        throw new IllegalArgumentException("Rule pack not found under allowlisted rule-packs root: " + yamlPath);
     }
 
     private static String sha256Hex(String input) {

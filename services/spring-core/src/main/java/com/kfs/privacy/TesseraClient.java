@@ -97,13 +97,12 @@ public class TesseraClient {
         if (receipt == null) {
             throw new IllegalStateException("Tessera sidecar returned empty anchor receipt");
         }
-        return jdbc.queryForObject("""
+        List<TesseraAnchorRow> inserted = jdbc.query("""
                 INSERT INTO audit.tessera_anchors (
                     audit_event_id, chain_id, entry_hash, leaf_index, tree_size, root_hash, checkpoint_text
                 )
                 VALUES (?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT (audit_event_id) DO UPDATE
-                SET root_hash = EXCLUDED.root_hash
+                ON CONFLICT (audit_event_id) DO NOTHING
                 RETURNING anchor_id, audit_event_id, chain_id, entry_hash, leaf_index, tree_size, root_hash, checkpoint_text, created_at
                 """,
                 (rs, rn) -> new TesseraAnchorRow(
@@ -125,6 +124,11 @@ public class TesseraClient {
                 receipt.rootHashHex(),
                 receipt.checkpointText()
         );
+        if (!inserted.isEmpty()) {
+            return inserted.getFirst();
+        }
+        return findAnchorForEvent(ev.eventId())
+                .orElseThrow(() -> new IllegalStateException("Tessera anchor conflict for event: " + ev.eventId()));
     }
 
     public List<TesseraAnchorRow> anchorChain(String chainId) {

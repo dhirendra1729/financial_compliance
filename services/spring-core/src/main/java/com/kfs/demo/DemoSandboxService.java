@@ -6,6 +6,7 @@ import com.kfs.engine.ast.RuleEvaluator;
 import com.kfs.engine.ast.RuleNode;
 import com.kfs.engine.ast.TraceNode;
 import com.kfs.engine.ast.Verdict;
+import com.kfs.security.KfsSecurityContext;
 import com.kfs.settings.LlmSettingsVaultService;
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
@@ -14,16 +15,15 @@ import java.util.Locale;
 import java.util.Map;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
 
 /**
  * Ephemeral read-only Interactive Rule & Condition Demo sandbox.
  * Strictly avoids persisting rules or audit events, forbids CEL_LEAF expressions,
+ * never reads tenant DB data for unauthenticated callers,
  * and evaluates parsed or structured ASTs with the exact production RuleEvaluator.
  */
 @Service
-@Transactional(readOnly = true)
 public class DemoSandboxService {
 
     private static final int MAX_AST_DEPTH = 16;
@@ -283,6 +283,10 @@ public class DemoSandboxService {
     }
 
     private String resolveActiveModeName() {
+        // Unauthenticated public demo calls MUST NOT touch tenant DB settings.
+        if (!KfsSecurityContext.isAuthenticatedHttpUser()) {
+            return LlmSettingsVaultService.MODE_LOCAL;
+        }
         LlmSettingsVaultService vault = vaultServiceProvider.getIfAvailable();
         if (vault == null) {
             return LlmSettingsVaultService.MODE_LOCAL;

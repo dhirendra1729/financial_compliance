@@ -7,6 +7,7 @@ import com.kfs.engine.ast.EvaluationContext;
 import com.kfs.engine.ast.RuleEvaluator;
 import com.kfs.engine.ast.RuleNode;
 import com.kfs.engine.ast.TraceNode;
+import com.kfs.security.KfsSecurityContext;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -152,6 +153,7 @@ public class RuleLifecycleService {
                     ? clause.astSha256()
                     : sha256Hex(ruleJson);
 
+            String createdBy = KfsSecurityContext.currentSubjectOrFallback("SYSTEM_LEGACY");
             UUID versionId = ruleRepository.insertVersion(
                     effectiveRuleId,
                     versionNum,
@@ -166,7 +168,8 @@ public class RuleLifecycleService {
                     ruleJson,
                     sha,
                     fixturesJson,
-                    metricsJson
+                    metricsJson,
+                    createdBy
             );
 
             if (clause.citationEdges() != null) {
@@ -187,6 +190,11 @@ public class RuleLifecycleService {
 
     @Transactional
     public RuleVersionRecord submitReviewPendingDraft(ManualDraftCommand cmd) {
+        return submitReviewPendingDraft(cmd, null);
+    }
+
+    @Transactional
+    public RuleVersionRecord submitReviewPendingDraft(ManualDraftCommand cmd, String createdByOverride) {
         ruleCacheService.parseAst(cmd.applicabilityAstJson());
         ruleCacheService.parseAst(cmd.ruleAstJson());
 
@@ -199,6 +207,9 @@ public class RuleLifecycleService {
         );
         int nextVer = ruleRepository.nextVersionNum(cmd.ruleId());
         String sha = sha256Hex(cmd.ruleAstJson());
+        String createdBy = (createdByOverride != null && !createdByOverride.isBlank())
+                ? createdByOverride.trim()
+                : KfsSecurityContext.currentSubjectOrFallback("SYSTEM_LEGACY");
         UUID id = ruleRepository.insertVersion(
                 cmd.ruleId(),
                 nextVer,
@@ -213,7 +224,8 @@ public class RuleLifecycleService {
                 cmd.ruleAstJson(),
                 sha,
                 cmd.deoGenFixturesJson(),
-                cmd.compileMetricsJson()
+                cmd.compileMetricsJson(),
+                createdBy
         );
         RuleVersionRecord saved = ruleRepository.findVersionById(id).orElseThrow();
         knowledgeBaseService.syncRuleVersion(saved);
@@ -222,7 +234,8 @@ public class RuleLifecycleService {
 
     @Transactional
     public RuleVersionRecord approveVersion(UUID versionId, String approvedBy, String reviewNotes) {
-        if (approvedBy == null || approvedBy.isBlank()) {
+        String effectiveApprover = resolveActor(approvedBy);
+        if (effectiveApprover == null || effectiveApprover.isBlank()) {
             throw new IllegalArgumentException("approvedBy must be non-blank for human sign-off");
         }
         RuleVersionRecord rec = ruleRepository.findVersionById(versionId)
@@ -230,19 +243,22 @@ public class RuleLifecycleService {
         if (!"DRAFT".equals(rec.status()) && !"REVIEW_PENDING".equals(rec.status())) {
             throw new IllegalStateException("Only DRAFT or REVIEW_PENDING can be approved; found " + rec.status());
         }
+        enforceMakerChecker(rec.createdBy(), effectiveApprover);
+
         ruleCacheService.parseAst(rec.applicabilityAstJson());
         ruleCacheService.parseAst(rec.ruleAstJson());
 
-        ruleRepository.approveVersion(versionId, approvedBy.trim(), reviewNotes);
+        ruleRepository.approveVersion(versionId, effectiveApprover, reviewNotes);
         RuleVersionRecord approved = ruleRepository.findVersionById(versionId).orElseThrow();
         knowledgeBaseService.syncRuleVersion(approved);
         return approved;
     }
 
     @Transactional
-    public RuleVersionRecord activateVersion(UUID versionId, String approvedBy, String reviewNotes) {
-        if (approvedBy == null || approvedBy.isBlank()) {
-            throw new IllegalArgumentException("approvedBy must be non-blank to activate a rule");
+    public RuleVersionRecord activateVersion(UUID versionId, String activatedBy, String reviewNotes) {
+        String effectiveActivator = resolveActor(activatedBy);
+        if (effectiveActivator == null || effectiveActivator.isBlank()) {
+            throw new IllegalArgumentException("activatedBy must be non-blank to activate a rule");
         }
         RuleVersionRecord rec = ruleRepository.findVersionById(versionId)
                 .orElseThrow(() -> new IllegalArgumentException("Rule version not found: " + versionId));
@@ -258,7 +274,7 @@ public class RuleLifecycleService {
             ruleRepository.supersedeVersion(rec.supersedesVersionId(), rec.validFrom());
         }
 
-        ruleRepository.activateVersion(versionId, approvedBy.trim(), reviewNotes);
+        ruleRepository.activateVersion(versionId, effectiveActivator, reviewNotes);
         ruleRepository.notifyRuleActivated(rec.ruleId());
         ruleCacheService.invalidateAll();
         auditLedgerService.appendEvent(
@@ -272,7 +288,11 @@ public class RuleLifecycleService {
                 List.of(),
                 Map.of(),
                 null,
-                Map.of("versionId", versionId.toString(), "approvedBy", approvedBy.trim())
+                Map.of(
+                        "versionId", versionId.toString(),
+                        "approvedBy", rec.approvedBy() != null ? rec.approvedBy() : "",
+                        "activatedBy", effectiveActivator
+                )
         );
         RuleVersionRecord activated = ruleRepository.findVersionById(versionId).orElseThrow();
         knowledgeBaseService.syncRuleVersion(activated);
@@ -284,9 +304,10 @@ public class RuleLifecycleService {
     }
 
     @Transactional
-    public RuleVersionRecord repealVersion(UUID versionId, LocalDate repealDate, String approvedBy, String reviewNotes) {
-        if (approvedBy == null || approvedBy.isBlank()) {
-            throw new IllegalArgumentException("approvedBy must be non-blank to repeal a rule");
+    public RuleVersionRecord repealVersion(UUID versionId, LocalDate repealDate, String actor, String reviewNotes) {
+        String effectiveActor = resolveActor(actor);
+        if (effectiveActor == null || effectiveActor.isBlank()) {
+            throw new IllegalArgumentException("actor must be non-blank to repeal a rule");
         }
         RuleVersionRecord rec = ruleRepository.findVersionById(versionId)
                 .orElseThrow(() -> new IllegalArgumentException("Rule version not found: " + versionId));
@@ -294,7 +315,7 @@ public class RuleLifecycleService {
         ruleRepository.repealVersion(
                 versionId,
                 effectiveRepealDate,
-                approvedBy.trim(),
+                effectiveActor,
                 reviewNotes
         );
         ruleRepository.notifyRuleActivated(rec.ruleId());
@@ -313,12 +334,33 @@ public class RuleLifecycleService {
                 Map.of(
                         "versionId", versionId.toString(),
                         "repealDate", effectiveRepealDate.toString(),
-                        "approvedBy", approvedBy.trim()
+                        "repealedBy", effectiveActor
                 )
         );
         RuleVersionRecord repealed = ruleRepository.findVersionById(versionId).orElseThrow();
         knowledgeBaseService.syncRuleVersion(repealed);
         return repealed;
+    }
+
+    private static String resolveActor(String callerSupplied) {
+        if (KfsSecurityContext.isAuthenticatedHttpUser()) {
+            return KfsSecurityContext.requirePrincipal().subject().trim();
+        }
+        return callerSupplied != null ? callerSupplied.trim() : null;
+    }
+
+    private static void enforceMakerChecker(String createdBy, String approvingActor) {
+        if (createdBy == null
+                || createdBy.isBlank()
+                || "SYSTEM_LEGACY".equals(createdBy)
+                || "SYSTEM_PACK_LOADER".equals(createdBy)) {
+            return;
+        }
+        if (createdBy.trim().equalsIgnoreCase(approvingActor.trim())) {
+            throw new MakerCheckerViolationException(
+                    "MAKER_CHECKER_VIOLATION: Rule author cannot approve their own draft"
+            );
+        }
     }
 
     public List<RuleVersionRecord> getReviewQueue() {

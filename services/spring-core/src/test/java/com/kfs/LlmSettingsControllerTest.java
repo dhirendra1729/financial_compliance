@@ -8,6 +8,11 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.kfs.security.DevJwtService;
+import com.kfs.security.KfsAuthProperties;
+import com.kfs.security.KfsJwtAuthenticationConverter;
+import com.kfs.security.SecurityConfig;
+import com.kfs.security.TenantRequestFilter;
 import com.kfs.settings.LlmSettingsController;
 import com.kfs.settings.LlmSettingsVaultService;
 import com.kfs.settings.LlmSettingsVaultService.LlmSettingsViewDto;
@@ -21,21 +26,32 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 @WebMvcTest(LlmSettingsController.class)
+@Import({
+        SecurityConfig.class,
+        KfsAuthProperties.class,
+        DevJwtService.class,
+        KfsJwtAuthenticationConverter.class,
+        TenantRequestFilter.class
+})
 class LlmSettingsControllerTest {
 
     @Autowired
     private MockMvc mockMvc;
 
+    @Autowired
+    private DevJwtService devJwtService;
+
     @MockitoBean
     private LlmSettingsVaultService vaultService;
 
     @Test
-    void getSettingsReturnsMaskedHintsOnly() throws Exception {
+    void getSettingsReturnsMaskedHintsOnlyForAuthenticatedUsers() throws Exception {
         UUID id = UUID.randomUUID();
         when(vaultService.getSettingsView()).thenReturn(new LlmSettingsViewDto(
                 "LOCAL_OLLAMA",
@@ -49,25 +65,45 @@ class LlmSettingsControllerTest {
                 ))
         ));
 
+        // Unauthenticated fails closed with 401
         mockMvc.perform(get("/api/v1/settings/llm"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+
+        String analystToken = devJwtService.issueForPersona("analyst-alpha").token();
+        mockMvc.perform(get("/api/v1/settings/llm")
+                        .header("Authorization", "Bearer " + analystToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.activeMode").value("LOCAL_OLLAMA"))
                 .andExpect(jsonPath("$.keys[0].keyHint").value("sk-pro...9999"));
     }
 
     @Test
-    void modeSwitchTypedExceptionsMapTo409And428And503() throws Exception {
+    void modeSwitchTypedExceptionsMapTo409And428And503AndEnforceRbac() throws Exception {
+        String analystToken = devJwtService.issueForPersona("analyst-alpha").token();
+        String officerToken = devJwtService.issueForPersona("officer-alpha").token();
+
+        // Analyst cannot mutate BYOK settings -> 403
+        mockMvc.perform(put("/api/v1/settings/llm/mode")
+                        .header("Authorization", "Bearer " + analystToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"mode\":\"BYOK_API\",\"ackExternalRetention\":true}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+
         when(vaultService.setRuntimeMode(any()))
                 .thenThrow(new MissingActiveKeyException("No saved key"))
                 .thenThrow(new RetentionAckRequiredException("Consent required"));
 
         mockMvc.perform(put("/api/v1/settings/llm/mode")
+                        .header("Authorization", "Bearer " + officerToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"mode\":\"BYOK_API\",\"ackExternalRetention\":true}"))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("MISSING_ACTIVE_API_KEY"));
 
         mockMvc.perform(put("/api/v1/settings/llm/mode")
+                        .header("Authorization", "Bearer " + officerToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"mode\":\"BYOK_API\",\"ackExternalRetention\":false}"))
                 .andExpect(status().isPreconditionRequired())
@@ -77,10 +113,10 @@ class LlmSettingsControllerTest {
                 .thenThrow(new VaultNotConfiguredException("KEK missing"));
 
         mockMvc.perform(post("/api/v1/settings/llm/keys")
+                        .header("Authorization", "Bearer " + officerToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"providerDialect\":\"openai\",\"apiKey\":\"sk-abc123456789\"}"))
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.code").value("KEK_NOT_CONFIGURED"));
     }
 }
-

@@ -81,6 +81,7 @@ public class KnowledgeBaseService {
 
         return repository.upsertRegulationChunk(
                 rec.ruleVersionId(),
+                rec.tenantId(),
                 rec.ruleId(),
                 rec.versionNum(),
                 rec.status(),

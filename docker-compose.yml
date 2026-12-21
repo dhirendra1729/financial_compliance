@@ -96,6 +96,10 @@ services:
       KFS_VAULT_KEK_BASE64: ${KFS_VAULT_KEK_BASE64:-}
       KFS_VAULT_KEK_VERSION: ${KFS_VAULT_KEK_VERSION:-v1}
       KFS_VAULT_ALLOW_DEV_FALLBACK: ${KFS_VAULT_ALLOW_DEV_FALLBACK:-true}
+      KFS_AUTH_MODE: ${KFS_AUTH_MODE:-dev}
+      KFS_DEV_JWT_SECRET: ${KFS_DEV_JWT_SECRET:-kfs-local-dev-hs256-jwt-secret-must-be-at-least-32-bytes-long}
+      KFS_OIDC_ISSUER_URI: ${KFS_OIDC_ISSUER_URI:-}
+      KFS_OIDC_JWK_SET_URI: ${KFS_OIDC_JWK_SET_URI:-}
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-dev-internal-token-change-me}
       JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--Xms256m -Xmx512m -XX:MaxMetaspaceSize=192m -Xss256k}
     ports:

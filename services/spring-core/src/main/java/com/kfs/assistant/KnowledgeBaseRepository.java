@@ -1,5 +1,6 @@
 package com.kfs.assistant;
 
+import com.kfs.security.KfsSecurityContext;
 import java.sql.Array;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -12,6 +13,10 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
+/**
+ * Bitemporal hybrid pgvector + FTS knowledge chunk repository.
+ * Executes strictly under kfs_app_user FORCE ROW LEVEL SECURITY (zero app.bypass_rls usage).
+ */
 @Repository
 public class KnowledgeBaseRepository {
 
@@ -39,6 +44,7 @@ public class KnowledgeBaseRepository {
     @Transactional
     public UUID upsertRegulationChunk(
             UUID ruleVersionId,
+            String tenantId,
             String ruleId,
             int versionNum,
             String ruleStatus,
@@ -49,7 +55,9 @@ public class KnowledgeBaseRepository {
             String metadataJson,
             String vectorLiteral
     ) {
-        jdbc.queryForObject("SELECT set_config('app.bypass_rls', 'true', true)", String.class);
+        String effectiveTenant = (tenantId != null && !tenantId.isBlank())
+                ? tenantId.trim()
+                : KfsSecurityContext.currentTenantIdOrDefault("GLOBAL");
         String daterangeExpr = buildDaterangeLiteral(validFrom, validTo);
 
         Optional<UUID> existing = jdbc.query("""
@@ -84,17 +92,16 @@ public class KnowledgeBaseRepository {
                     source_kind, tenant_id, role_acl, rule_id, rule_status,
                     valid_period, section_title, content, embedding, metadata
                 )
-                VALUES ('REGULATION', 'GLOBAL', ARRAY['ALL'], ?, ?, ?::daterange, ?, ?, ?::vector, ?::jsonb)
+                VALUES ('REGULATION', ?, ARRAY['ALL'], ?, ?, ?::daterange, ?, ?, ?::vector, ?::jsonb)
                 RETURNING chunk_id
                 """,
                 UUID.class,
-                ruleId, ruleStatus, daterangeExpr, sectionTitle, content, vectorLiteral, metadataJson
+                effectiveTenant, ruleId, ruleStatus, daterangeExpr, sectionTitle, content, vectorLiteral, metadataJson
         );
     }
 
     /**
-     * Inserts a tenant-scoped company policy chunk under FORCE ROW LEVEL SECURITY
-     * (without bypass_rls) using transaction-local app.tenant_id.
+     * Inserts a tenant-scoped company policy chunk under kfs_app_user FORCE ROW LEVEL SECURITY.
      */
     @Transactional
     public UUID insertCompanyPolicyChunk(
@@ -107,10 +114,6 @@ public class KnowledgeBaseRepository {
             String metadataJson,
             String vectorLiteral
     ) {
-        jdbc.execute("SET LOCAL ROLE kfs_rag_user");
-        jdbc.queryForObject("SELECT set_config('app.bypass_rls', 'false', true)", String.class);
-        jdbc.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class, tenantId);
-
         String daterangeExpr = buildDaterangeLiteral(validFrom, validTo);
         List<String> effectiveRoles = (roleAcl == null || roleAcl.isEmpty()) ? List.of("ALL") : roleAcl;
 
@@ -141,7 +144,7 @@ public class KnowledgeBaseRepository {
 
     /**
      * Hybrid pgvector 0.8+ HNSW (iterative_scan = relaxed_order) + GIN tsvector Reciprocal Rank Fusion (RRF)
-     * executed under PostgreSQL FORCE ROW LEVEL SECURITY.
+     * executed under PostgreSQL kfs_app_user FORCE ROW LEVEL SECURITY (tenant_id + role_acl enforced in SQL RLS).
      */
     @Transactional(readOnly = true)
     public List<KnowledgeChunkRow> searchHybridRrf(
@@ -153,14 +156,10 @@ public class KnowledgeBaseRepository {
             boolean includeHistory,
             int limit
     ) {
-        String effectiveTenant = (tenantId == null || tenantId.isBlank()) ? "GLOBAL" : tenantId.trim();
-        String effectiveRole = (role == null || role.isBlank()) ? "ALL" : role.trim();
+        String effectiveRole = (role == null || role.isBlank()) ? "VIEWER" : role.trim();
         LocalDate effectiveDate = asOfDate != null ? asOfDate : LocalDate.now();
         int topK = Math.max(1, Math.min(limit, 25));
 
-        jdbc.execute("SET LOCAL ROLE kfs_rag_user");
-        jdbc.queryForObject("SELECT set_config('app.bypass_rls', 'false', true)", String.class);
-        jdbc.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class, effectiveTenant);
         jdbc.queryForObject("SELECT set_config('hnsw.iterative_scan', 'relaxed_order', true)", String.class);
 
         String[] allowedStatuses = includeHistory
@@ -176,7 +175,7 @@ public class KnowledgeBaseRepository {
                         FROM rag.knowledge_chunks
                         WHERE valid_period @> ?::date
                           AND rule_status = ANY(?)
-                          AND (? = 'ADMIN' OR 'ALL' = ANY(role_acl) OR ? = ANY(role_acl))
+                          AND (? IN ('ADMIN', 'COMPLIANCE_OFFICER') OR 'ALL' = ANY(role_acl) OR ? = ANY(role_acl))
                           AND embedding IS NOT NULL
                         ORDER BY embedding <=> ?::vector
                         LIMIT 40
@@ -189,7 +188,7 @@ public class KnowledgeBaseRepository {
                         FROM rag.knowledge_chunks
                         WHERE valid_period @> ?::date
                           AND rule_status = ANY(?)
-                          AND (? = 'ADMIN' OR 'ALL' = ANY(role_acl) OR ? = ANY(role_acl))
+                          AND (? IN ('ADMIN', 'COMPLIANCE_OFFICER') OR 'ALL' = ANY(role_acl) OR ? = ANY(role_acl))
                           AND fts @@ websearch_to_tsquery('english', ?)
                         LIMIT 40
                     )
@@ -234,11 +233,7 @@ public class KnowledgeBaseRepository {
 
     @Transactional(readOnly = true)
     public List<KnowledgeChunkRow> listVisibleChunks(String tenantId, LocalDate asOfDate, boolean includeHistory) {
-        String effectiveTenant = (tenantId == null || tenantId.isBlank()) ? "GLOBAL" : tenantId.trim();
         LocalDate effectiveDate = asOfDate != null ? asOfDate : LocalDate.now();
-        jdbc.execute("SET LOCAL ROLE kfs_rag_user");
-        jdbc.queryForObject("SELECT set_config('app.bypass_rls', 'false', true)", String.class);
-        jdbc.queryForObject("SELECT set_config('app.tenant_id', ?, true)", String.class, effectiveTenant);
 
         String[] allowedStatuses = includeHistory
                 ? new String[]{"ACTIVE", "SUPERSEDED", "REPEALED"}
@@ -293,4 +288,3 @@ public class KnowledgeBaseRepository {
         return "[" + lo + "," + hi + ")";
     }
 }
-

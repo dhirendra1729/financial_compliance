@@ -46,3 +46,9 @@ kfs:
     base-url: ${KFS_TESSERA_BASE_URL:http://localhost:8090}
   assistant:
     use-ollama-synthesis: ${KFS_ASSISTANT_USE_OLLAMA:true}
+  auth:
+    mode: ${KFS_AUTH_MODE:dev}
+    dev-jwt-secret: ${KFS_DEV_JWT_SECRET:kfs-local-dev-hs256-jwt-secret-must-be-at-least-32-bytes-long}
+    oidc-issuer-uri: ${KFS_OIDC_ISSUER_URI:}
+    oidc-jwk-set-uri: ${KFS_OIDC_JWK_SET_URI:}
+    allowed-origins: ${KFS_CORS_ALLOWED_ORIGINS:http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173,http://127.0.0.1:4173}

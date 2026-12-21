@@ -51,17 +51,19 @@ public class RuleRepository {
             String ruleAstJson,
             String astSha256,
             String deoGenFixturesJson,
-            String compileMetricsJson
+            String compileMetricsJson,
+            String createdBy
     ) {
         String daterangeExpr = buildDaterangeLiteral(validFrom, validTo);
+        String effectiveCreator = (createdBy == null || createdBy.isBlank()) ? "SYSTEM_LEGACY" : createdBy.trim();
         return jdbc.queryForObject("""
                 INSERT INTO compliance.rule_versions (
                     rule_id, version_num, status, valid_period, supersedes_version_id,
                     amendment_type, citation_ref, source_text,
                     applicability_ast, rule_ast, ast_sha256,
-                    deo_gen_fixtures_jsonb, compile_metrics_jsonb
+                    deo_gen_fixtures_jsonb, compile_metrics_jsonb, created_by
                 )
-                VALUES (?, ?, ?, ?::daterange, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?, ?::jsonb, ?::jsonb)
+                VALUES (?, ?, ?, ?::daterange, ?, ?, ?, ?, ?::jsonb, ?::jsonb, ?, ?::jsonb, ?::jsonb, ?)
                 RETURNING rule_version_id
                 """,
                 UUID.class,
@@ -70,7 +72,8 @@ public class RuleRepository {
                 citationRef, sourceText,
                 applicabilityAstJson, ruleAstJson, astSha256,
                 deoGenFixturesJson != null ? deoGenFixturesJson : "[]",
-                compileMetricsJson != null ? compileMetricsJson : "{}");
+                compileMetricsJson != null ? compileMetricsJson : "{}",
+                effectiveCreator);
     }
 
     public void insertCitationEdge(UUID fromRuleVersionId, String edgeType, String targetRef) {
@@ -165,27 +168,24 @@ public class RuleRepository {
                 """, approvedBy, reviewNotes, versionId);
     }
 
-    public void activateVersion(UUID versionId, String approvedBy, String reviewNotes) {
+    public void activateVersion(UUID versionId, String activatedBy, String reviewNotes) {
         jdbc.update("""
                 UPDATE compliance.rule_versions
                 SET status = 'ACTIVE',
-                    approved_by = ?,
-                    approved_at = now(),
-                    review_notes = ?
+                    activated_by = ?,
+                    review_notes = COALESCE(?, review_notes)
                 WHERE rule_version_id = ?
-                """, approvedBy, reviewNotes, versionId);
+                """, activatedBy, reviewNotes, versionId);
     }
 
-    public void repealVersion(UUID versionId, LocalDate repealDate, String approvedBy, String reviewNotes) {
+    public void repealVersion(UUID versionId, LocalDate repealDate, String actor, String reviewNotes) {
         jdbc.update("""
                 UPDATE compliance.rule_versions
                 SET status = 'REPEALED',
                     valid_period = daterange(lower(valid_period), ?::date, '[)'),
-                    approved_by = ?,
-                    approved_at = now(),
-                    review_notes = ?
+                    review_notes = COALESCE(?, review_notes)
                 WHERE rule_version_id = ?
-                """, java.sql.Date.valueOf(repealDate), approvedBy, reviewNotes, versionId);
+                """, java.sql.Date.valueOf(repealDate), reviewNotes, versionId);
     }
 
     public void notifyRuleActivated(String ruleId) {
@@ -224,7 +224,10 @@ public class RuleRepository {
                 rs.getString("compile_metrics_jsonb"),
                 rs.getString("approved_by"),
                 appAt != null ? appAt.toInstant() : null,
-                rs.getString("review_notes")
+                rs.getString("review_notes"),
+                rs.getString("tenant_id"),
+                rs.getString("created_by"),
+                rs.getString("activated_by")
         );
     }
 }

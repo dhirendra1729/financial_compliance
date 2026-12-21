@@ -7,15 +7,28 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.kfs.api.SystemHealthController;
 import com.kfs.client.PythonLlmClient;
+import com.kfs.security.DevJwtService;
+import com.kfs.security.KfsAuthProperties;
+import com.kfs.security.KfsJwtAuthenticationConverter;
+import com.kfs.security.SecurityConfig;
+import com.kfs.security.TenantRequestFilter;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 @WebMvcTest(SystemHealthController.class)
+@Import({
+        SecurityConfig.class,
+        KfsAuthProperties.class,
+        DevJwtService.class,
+        KfsJwtAuthenticationConverter.class,
+        TenantRequestFilter.class
+})
 class SystemHealthControllerTest {
 
     @Autowired
