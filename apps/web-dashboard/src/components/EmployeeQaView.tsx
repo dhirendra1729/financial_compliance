@@ -13,6 +13,7 @@ import {
   type AssistantChatTurn,
   type AssistantCitation,
 } from "../lib/api";
+import { useAuth } from "../lib/auth";
 import {
   DARK_PILL_BTN_CLS,
   FieldGroup,
@@ -97,8 +98,11 @@ function renderHumanReply(
 }
 
 export function EmployeeQaView({ onError }: Props) {
-  const [tenantId, setTenantId] = useState("TENANT_ALPHA");
-  const [role, setRole] = useState("ANALYST");
+  const { session } = useAuth();
+  const [fallbackTenantId, setFallbackTenantId] = useState("TENANT_ALPHA");
+  const [fallbackRole, setFallbackRole] = useState("ANALYST");
+  const tenantId = session?.tenantId ?? fallbackTenantId;
+  const role = session?.primaryRole ?? fallbackRole;
   const [asOfDate, setAsOfDate] = useState(new Date().toISOString().slice(0, 10));
   const [includeHistory, setIncludeHistory] = useState(false);
 
@@ -110,7 +114,7 @@ export function EmployeeQaView({ onError }: Props) {
 
   const [policyTitle, setPolicyTitle] = useState("Internal Grievance Turnaround SOP");
   const [policyBody, setPolicyBody] = useState(
-    "TENANT_ALPHA internal escalation requires resolving customer KFS disputes within 48 business hours."
+    `${tenantId} internal escalation requires resolving customer KFS disputes within 48 business hours.`
   );
   const [policySavedMsg, setPolicySavedMsg] = useState<string | null>(null);
 
@@ -224,40 +228,64 @@ export function EmployeeQaView({ onError }: Props) {
             }
             bodyClassName="space-y-3 p-5"
           >
-            <FieldGroup label="Company" htmlFor="qa-tenant">
+            {session ? (
+              <div
+                aria-label="Verified workspace scope"
+                className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span className="block text-[11px] font-semibold text-slate-500">
+                      Workspace Tenant
+                    </span>
+                    <span className="font-mono text-xs font-bold text-slate-900">{tenantId}</span>
+                  </div>
+                  <div className="text-right">
+                    <span className="block text-[11px] font-semibold text-slate-500">
+                      Verified Role
+                    </span>
+                    <span className="inline-flex rounded-full bg-[#EFF6FF] px-2.5 py-0.5 font-mono text-[11px] font-bold text-[#1D4ED8] ring-1 ring-blue-200">
+                      {role}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <>
+                <FieldGroup label="Company" htmlFor="qa-tenant">
+                  <input
+                    id="qa-tenant"
+                    value={fallbackTenantId}
+                    onChange={(e) => setFallbackTenantId(e.target.value)}
+                    className={`${INPUT_CLS} text-xs`}
+                  />
+                </FieldGroup>
+
+                <FieldGroup label="Your Role" htmlFor="qa-role">
+                  <select
+                    id="qa-role"
+                    value={fallbackRole}
+                    onChange={(e) => setFallbackRole(e.target.value)}
+                    className={`${INPUT_CLS} text-xs`}
+                  >
+                    <option value="ALL">Everyone</option>
+                    <option value="ANALYST">Analyst</option>
+                    <option value="OFFICER">Officer</option>
+                    <option value="ADMIN">Admin</option>
+                  </select>
+                </FieldGroup>
+              </>
+            )}
+
+            <FieldGroup label="As-Of Date" htmlFor="qa-date">
               <input
-                id="qa-tenant"
-                value={tenantId}
-                onChange={(e) => setTenantId(e.target.value)}
-                className={`${INPUT_CLS} text-xs`}
+                id="qa-date"
+                type="date"
+                value={asOfDate}
+                onChange={(e) => setAsOfDate(e.target.value)}
+                className={`${INPUT_CLS} font-mono text-xs`}
               />
             </FieldGroup>
-
-            <div className="grid gap-3 sm:grid-cols-2">
-              <FieldGroup label="Your Role" htmlFor="qa-role">
-                <select
-                  id="qa-role"
-                  value={role}
-                  onChange={(e) => setRole(e.target.value)}
-                  className={`${INPUT_CLS} text-xs`}
-                >
-                  <option value="ALL">Everyone</option>
-                  <option value="ANALYST">Analyst</option>
-                  <option value="OFFICER">Officer</option>
-                  <option value="ADMIN">Admin</option>
-                </select>
-              </FieldGroup>
-
-              <FieldGroup label="As-Of Date" htmlFor="qa-date">
-                <input
-                  id="qa-date"
-                  type="date"
-                  value={asOfDate}
-                  onChange={(e) => setAsOfDate(e.target.value)}
-                  className={`${INPUT_CLS} font-mono text-xs`}
-                />
-              </FieldGroup>
-            </div>
 
             <label className="flex min-h-[38px] cursor-pointer items-center gap-2 pt-1 text-xs font-semibold text-slate-800">
               <input

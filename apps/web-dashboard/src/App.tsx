@@ -7,10 +7,13 @@ import {
   FileText,
   FlaskConical,
   GitCompare,
+  KeyRound,
+  LogOut,
   MessageSquare,
   Scale,
   Settings,
   Shield,
+  UserCheck,
 } from "lucide-react";
 import {
   ApiHttpError,
@@ -20,6 +23,7 @@ import {
   type SystemHealth,
   type TesseraCheckpoint,
 } from "./lib/api";
+import { AuthProvider, useAuth } from "./lib/auth";
 import { type OverviewMetrics, OverviewCorridor } from "./components/OverviewCorridor";
 import { BatchMappingView } from "./components/BatchMappingView";
 import { ChangeDiffView } from "./components/ChangeDiffView";
@@ -33,6 +37,9 @@ import { RuleDemoView } from "./components/RuleDemoView";
 import { RulesView } from "./components/RulesView";
 import { TrustLedgerView } from "./components/TrustLedgerView";
 import {
+  DARK_PILL_BTN_CLS,
+  INPUT_CLS,
+  SOFT_PILL_BTN_CLS,
   ViewErrorBoundary,
   type RouteView,
   type TabId,
@@ -72,7 +79,27 @@ const INITIAL_OVERVIEW: OverviewMetrics = {
   tesseraRootPrefix: null,
 };
 
-export function App() {
+function formatRoleLabel(role: string): string {
+  return role
+    .replace(/^ROLE_/, "")
+    .split("_")
+    .map((part) => (part ? part[0] + part.slice(1).toLowerCase() : ""))
+    .join(" ");
+}
+
+function AppShell() {
+  const {
+    authMode,
+    oidcConfigured,
+    oidcIssuerUri,
+    personas,
+    session,
+    loading: authLoading,
+    authError,
+    switchPersona,
+    setOidcBearerToken,
+    signOut,
+  } = useAuth();
   const [route, setRoute] = useState<RouteView>(readHashRoute);
   const [health, setHealth] = useState<SystemHealth | null>(null);
   const [checkpoint, setCheckpoint] = useState<TesseraCheckpoint | null>(null);
@@ -81,6 +108,9 @@ export function App() {
   const [loadingOverview, setLoadingOverview] = useState(false);
   const [llmSettings, setLlmSettings] = useState<LlmSettingsViewDto | null>(null);
   const [llmSwitching, setLlmSwitching] = useState(false);
+  const [personaSwitching, setPersonaSwitching] = useState(false);
+  const [oidcTokenInput, setOidcTokenInput] = useState("");
+  const [oidcSubmitting, setOidcSubmitting] = useState(false);
   const [keyModalReason, setKeyModalReason] = useState<"missing_key" | "consent_required" | null>(
     null
   );
@@ -111,6 +141,17 @@ export function App() {
   }, []);
 
   const refreshOverview = useCallback(async () => {
+    if (authMode === "oidc" && !session) {
+      try {
+        const h = await complianceApi.getHealth();
+        setHealth(h);
+      } catch {
+        setHealth(null);
+      }
+      setCheckpoint(null);
+      setOverview(INITIAL_OVERVIEW);
+      return;
+    }
     try {
       const [h, rules, queue, docs, batches, diffs, chains, cp, llm] = await Promise.all([
         complianceApi.getHealth(),
@@ -143,33 +184,55 @@ export function App() {
       setCheckpoint(null);
       setOverview(INITIAL_OVERVIEW);
     }
-  }, []);
+  }, [authMode, session]);
 
   useEffect(() => {
-    void refreshOverview();
-  }, [refreshOverview]);
+    if (!authLoading) {
+      void refreshOverview();
+    }
+  }, [authLoading, session?.token, refreshOverview]);
 
   async function handleQuickLoadPacks() {
     setLoadingOverview(true);
     setErrorMsg(null);
+    const actor = session?.subject ?? "compliance-officer-1";
     try {
       await Promise.all([
-        complianceApi.loadPack(
-          "rule-packs/central/rbi_kfs_2025.yaml",
-          true,
-          "compliance-officer-1"
-        ),
-        complianceApi.loadPack(
-          "rule-packs/states/mh_mla_2014.yaml",
-          true,
-          "compliance-officer-1"
-        ),
+        complianceApi.loadPack("rule-packs/central/rbi_kfs_2025.yaml", true, actor),
+        complianceApi.loadPack("rule-packs/states/mh_mla_2014.yaml", true, actor),
       ]);
       await refreshOverview();
     } catch (err) {
       setErrorMsg((err as Error).message);
     } finally {
       setLoadingOverview(false);
+    }
+  }
+
+  async function handlePersonaChange(nextPersonaId: string) {
+    if (!nextPersonaId) return;
+    setPersonaSwitching(true);
+    setErrorMsg(null);
+    try {
+      await switchPersona(nextPersonaId);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : String(err));
+    } finally {
+      setPersonaSwitching(false);
+    }
+  }
+
+  async function handleOidcSignIn(e: React.FormEvent) {
+    e.preventDefault();
+    setOidcSubmitting(true);
+    setErrorMsg(null);
+    try {
+      await setOidcBearerToken(oidcTokenInput);
+      setOidcTokenInput("");
+    } catch {
+      // Error surfaced via authError
+    } finally {
+      setOidcSubmitting(false);
     }
   }
 
@@ -407,6 +470,108 @@ export function App() {
   const tab: WorkbenchTabId = route;
   const verificationItems = WORKBENCH_NAV_ITEMS.filter((i) => i.group === "verification");
   const governanceItems = WORKBENCH_NAV_ITEMS.filter((i) => i.group === "governance");
+  const activeScopeKey = `${tab}-${session?.subject ?? "anon"}-${session?.tenantId ?? "none"}`;
+
+  if (authMode === "oidc" && !session && !authLoading) {
+    return (
+      <div className="flex min-h-dvh flex-col items-center justify-center bg-[#F8FAFC] px-4 py-10 text-slate-900">
+        <div className="ft-card w-full max-w-md rounded-2xl p-6 sm:p-7">
+          <div className="flex items-center gap-3">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#1D4ED8] text-white shadow-xs">
+              <Shield className="h-5 w-5" aria-hidden="true" />
+            </span>
+            <div>
+              <h1 className="text-lg font-extrabold tracking-tight text-slate-900">
+                Enterprise SSO Sign-In
+              </h1>
+              <p className="text-xs font-medium text-slate-500">
+                Code-as-Auditor Compliance Workbench
+              </p>
+            </div>
+          </div>
+
+          <p className="mt-4 text-xs leading-relaxed text-slate-600">
+            This environment requires an authenticated OIDC identity token with verified tenant and
+            role claims before opening workspace records.
+          </p>
+
+          {oidcIssuerUri && (
+            <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-700">
+              <span className="font-semibold text-slate-500">OIDC Issuer:</span>{" "}
+              <span className="font-mono font-semibold text-slate-900">{oidcIssuerUri}</span>
+            </div>
+          )}
+
+          {!oidcConfigured && (
+            <div
+              role="status"
+              className="mt-3 rounded-xl border border-amber-200 bg-[#FFFBEB] px-3 py-2 text-xs font-medium text-amber-950"
+            >
+              OIDC issuer is not configured yet. Contact your platform administrator to complete
+              identity provider setup.
+            </div>
+          )}
+
+          {authError && (
+            <div
+              role="alert"
+              className="mt-3 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-xs font-semibold text-[#991B1B]"
+            >
+              {authError}
+            </div>
+          )}
+
+          <form onSubmit={(e) => void handleOidcSignIn(e)} className="mt-4 space-y-3">
+            <div>
+              <label
+                htmlFor="oidc-bearer-input"
+                className="mb-1 block text-xs font-bold text-slate-700"
+              >
+                Enterprise Bearer Token (JWT)
+              </label>
+              <input
+                id="oidc-bearer-input"
+                type="password"
+                autoComplete="off"
+                value={oidcTokenInput}
+                onChange={(e) => setOidcTokenInput(e.target.value)}
+                placeholder="Paste OIDC access token"
+                className={`${INPUT_CLS} font-mono text-xs`}
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={oidcSubmitting || !oidcTokenInput.trim()}
+              className={`${DARK_PILL_BTN_CLS} w-full`}
+            >
+              <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{oidcSubmitting ? "Verifying Token…" : "Sign In with SSO Token"}</span>
+            </button>
+          </form>
+
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-4">
+            <button
+              type="button"
+              onClick={() => selectRoute("home")}
+              className={SOFT_PILL_BTN_CLS}
+            >
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Home</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => selectRoute("demo")}
+              className={SOFT_PILL_BTN_CLS}
+            >
+              <FlaskConical className="h-3.5 w-3.5 text-[#1D4ED8]" aria-hidden="true" />
+              <span>Try Rule Sandbox</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-dvh bg-[#F8FAFC] text-slate-900 lg:flex">
@@ -502,12 +667,69 @@ export function App() {
           </nav>
         </div>
 
-        {/* Bottom Sidebar Sandbox Link */}
-        <div className="mt-4 hidden border-t border-slate-200 pt-4 lg:block">
+        {/* Bottom Sidebar Account / Dev Persona Switcher & Sandbox Link */}
+        <div className="mt-4 space-y-3 border-t border-slate-200 pt-4">
+          {session && (
+            <div
+              aria-label="Signed-in account"
+              className="rounded-xl border border-slate-200 bg-white p-3 text-xs shadow-2xs"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="flex items-center gap-1.5 truncate font-bold text-slate-900">
+                    <UserCheck className="h-3.5 w-3.5 shrink-0 text-[#1D4ED8]" aria-hidden="true" />
+                    <span className="truncate">{session.displayName}</span>
+                  </p>
+                  <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600">
+                    <span className="font-mono font-semibold text-slate-800">
+                      {session.tenantId}
+                    </span>
+                    <span className="rounded-full bg-[#EFF6FF] px-2 py-0.5 font-mono text-[10px] font-bold text-[#1D4ED8] ring-1 ring-blue-200">
+                      {formatRoleLabel(session.primaryRole)}
+                    </span>
+                  </p>
+                </div>
+                {authMode === "oidc" && (
+                  <button
+                    type="button"
+                    onClick={signOut}
+                    aria-label="Sign out"
+                    title="Sign out"
+                    className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                  >
+                    <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+
+              {authMode === "dev" && personas.length > 0 && (
+                <div className="mt-2.5 border-t border-slate-100 pt-2.5">
+                  <label htmlFor="dev-persona-select" className="sr-only">
+                    Switch demo account
+                  </label>
+                  <select
+                    id="dev-persona-select"
+                    aria-label="Switch demo account"
+                    disabled={personaSwitching}
+                    value={session.personaId ?? session.subject}
+                    onChange={(e) => void handlePersonaChange(e.target.value)}
+                    className="w-full cursor-pointer rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-semibold text-slate-800 transition focus:border-[#1D4ED8] focus:bg-white focus:outline-none disabled:opacity-50"
+                  >
+                    {personas.map((persona) => (
+                      <option key={persona.personaId} value={persona.personaId}>
+                        {persona.displayName} · {persona.tenantId}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            </div>
+          )}
+
           <button
             type="button"
             onClick={() => selectRoute("demo")}
-            className="flex min-h-[40px] w-full cursor-pointer items-center justify-between rounded-xl border border-blue-200 bg-[#EFF6FF] px-3 py-2 text-xs font-bold text-[#1D4ED8] transition hover:bg-blue-100"
+            className="hidden min-h-[40px] w-full cursor-pointer items-center justify-between rounded-xl border border-blue-200 bg-[#EFF6FF] px-3 py-2 text-xs font-bold text-[#1D4ED8] transition hover:bg-blue-100 lg:flex"
           >
             <span className="flex items-center gap-2">
               <FlaskConical className="h-4 w-4" aria-hidden="true" />
@@ -534,48 +756,50 @@ export function App() {
           {statusBanners}
 
           <main className={health === null || errorMsg || activeMode === "BYOK_API" ? "mt-5" : ""}>
-            <ViewErrorBoundary resetKey={tab}>
-              {tab === "rules" && (
-                <RulesView
-                  onError={handleViewError}
-                  onDataChanged={refreshOverview}
-                  overview={overview}
-                  backendOnline={health !== null}
-                  onNavigate={selectTab}
-                />
-              )}
-              {tab === "docs" && (
-                <DocumentAuditView onError={handleViewError} onDataChanged={refreshOverview} />
-              )}
-              {tab === "batches" && (
-                <BatchMappingView onError={handleViewError} onDataChanged={refreshOverview} />
-              )}
-              {tab === "diff" && (
-                <ChangeDiffView onError={handleViewError} onDataChanged={refreshOverview} />
-              )}
-              {tab === "qa" && <EmployeeQaView onError={handleViewError} />}
-              {tab === "trust" && (
-                <TrustLedgerView onError={handleViewError} onDataChanged={refreshOverview} />
-              )}
-              {tab === "health" && (
-                <HealthView
-                  health={health}
-                  metrics={overview}
-                  checkpoint={checkpoint}
-                  llmSettings={llmSettings}
-                  refreshing={loadingOverview}
-                  onRefresh={() => void refreshOverview()}
-                  onNavigate={selectTab}
-                />
-              )}
-              {tab === "settings" && (
-                <LlmSettingsView
-                  settings={llmSettings}
-                  onSettingsChanged={setLlmSettings}
-                  onError={handleViewError}
-                  onRequireKeyModal={setKeyModalReason}
-                />
-              )}
+            <ViewErrorBoundary resetKey={activeScopeKey}>
+              <div key={activeScopeKey}>
+                {tab === "rules" && (
+                  <RulesView
+                    onError={handleViewError}
+                    onDataChanged={refreshOverview}
+                    overview={overview}
+                    backendOnline={health !== null}
+                    onNavigate={selectTab}
+                  />
+                )}
+                {tab === "docs" && (
+                  <DocumentAuditView onError={handleViewError} onDataChanged={refreshOverview} />
+                )}
+                {tab === "batches" && (
+                  <BatchMappingView onError={handleViewError} onDataChanged={refreshOverview} />
+                )}
+                {tab === "diff" && (
+                  <ChangeDiffView onError={handleViewError} onDataChanged={refreshOverview} />
+                )}
+                {tab === "qa" && <EmployeeQaView onError={handleViewError} />}
+                {tab === "trust" && (
+                  <TrustLedgerView onError={handleViewError} onDataChanged={refreshOverview} />
+                )}
+                {tab === "health" && (
+                  <HealthView
+                    health={health}
+                    metrics={overview}
+                    checkpoint={checkpoint}
+                    llmSettings={llmSettings}
+                    refreshing={loadingOverview}
+                    onRefresh={() => void refreshOverview()}
+                    onNavigate={selectTab}
+                  />
+                )}
+                {tab === "settings" && (
+                  <LlmSettingsView
+                    settings={llmSettings}
+                    onSettingsChanged={setLlmSettings}
+                    onError={handleViewError}
+                    onRequireKeyModal={setKeyModalReason}
+                  />
+                )}
+              </div>
             </ViewErrorBoundary>
           </main>
         </div>
@@ -583,6 +807,14 @@ export function App() {
 
       {sharedModal}
     </div>
+  );
+}
+
+export function App() {
+  return (
+    <AuthProvider>
+      <AppShell />
+    </AuthProvider>
   );
 }
 

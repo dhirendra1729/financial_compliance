@@ -1,3 +1,39 @@
+export type AuthMode = "dev" | "oidc" | "offline";
+
+export interface DevPersona {
+  personaId: string;
+  subject: string;
+  tenantId: string;
+  role: string;
+  roles: string[];
+  displayName: string;
+  description: string;
+}
+
+export interface AuthModeResponse {
+  mode: string;
+  oidcConfigured: boolean;
+  oidcIssuerUri: string;
+  personas: DevPersona[];
+}
+
+export interface DevTokenResponse {
+  token: string;
+  subject: string;
+  tenantId: string;
+  roles: string[];
+  displayName: string;
+  expiresAt: string;
+}
+
+export interface AuthenticatedUser {
+  subject: string;
+  tenantId: string;
+  primaryRole: string;
+  roles: string[];
+  displayName: string;
+}
+
 export interface SystemHealth {
   service?: string;
   status?: string;
@@ -22,6 +58,9 @@ export interface RuleVersion {
   astSha256: string;
   compileMetricsJson: string;
   approvedBy: string | null;
+  tenantId?: string | null;
+  createdBy?: string | null;
+  activatedBy?: string | null;
 }
 
 export interface DocumentAuditRecord {
@@ -289,13 +328,88 @@ export class ApiHttpError extends Error {
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "";
 
+let activeAuthToken: string | null = null;
+
+export function setAuthToken(token: string | null): void {
+  activeAuthToken = token && token.trim() ? token.trim() : null;
+}
+
+export function getAuthToken(): string | null {
+  return activeAuthToken;
+}
+
+function buildRequestHeaders(initHeaders?: HeadersInit, includeJsonContentType = true): Record<string, string> {
+  const headers: Record<string, string> = {};
+  if (includeJsonContentType) {
+    headers["Content-Type"] = "application/json";
+  }
+  if (activeAuthToken) {
+    headers.Authorization = `Bearer ${activeAuthToken}`;
+  }
+  if (initHeaders) {
+    if (initHeaders instanceof Headers) {
+      initHeaders.forEach((value, key) => {
+        headers[key] = value;
+      });
+    } else if (Array.isArray(initHeaders)) {
+      for (const [key, value] of initHeaders) {
+        headers[key] = value;
+      }
+    } else {
+      Object.assign(headers, initHeaders);
+    }
+  }
+  return headers;
+}
+
+function formatApiErrorMessage(
+  status: number,
+  statusText: string,
+  parsed: { message?: string; error?: string; code?: string } | null,
+  rawBody: string
+): { message: string; code?: string } {
+  if (parsed?.code === "MAKER_CHECKER_VIOLATION") {
+    const base = parsed.message?.trim() || "You cannot approve or activate a rule version you authored.";
+    return {
+      code: "MAKER_CHECKER_VIOLATION",
+      message: `${base} Switch to an Approver account to approve or activate this rule.`,
+    };
+  }
+  if (status === 401) {
+    return {
+      code: parsed?.code ?? "UNAUTHORIZED",
+      message:
+        parsed?.message?.trim()
+          ? `Sign-in required (401): ${parsed.message.trim()}`
+          : "Sign-in required (401). Select a demo account or sign in with an Enterprise SSO token.",
+    };
+  }
+  if (status === 403) {
+    const detail =
+      parsed?.message?.trim() ||
+      "Your current role does not have permission for this action. Switch to an authorized account.";
+    return {
+      code: parsed?.code ?? "FORBIDDEN",
+      message: `Access denied (403): ${detail}`,
+    };
+  }
+  if (parsed?.message) {
+    return {
+      code: parsed.code,
+      message: `${status} ${parsed.error ?? statusText}: ${parsed.message}`,
+    };
+  }
+  return {
+    code: parsed?.code,
+    message: rawBody ? `${status} ${statusText}: ${rawBody}` : `${status} ${statusText}`,
+  };
+}
+
 async function apiJson<T>(path: string, init?: RequestInit): Promise<T> {
+  const headers = buildRequestHeaders(init?.headers, true);
   const res = await fetch(`${API_BASE}${path}`, {
-    headers: {
-      "Content-Type": "application/json",
-      ...(init?.headers ?? {}),
-    },
     ...init,
+    headers,
   });
   if (!res.ok) {
     const body = (await res.text()).trim();
@@ -305,30 +419,34 @@ async function apiJson<T>(path: string, init?: RequestInit): Promise<T> {
         "Spring Core service (:8080) is not running. Start backend services to run live checks."
       );
     }
+    let parsed: { message?: string; error?: string; code?: string } | null = null;
     if (body.startsWith("{")) {
-      let parsed: { message?: string; error?: string; code?: string } | null = null;
       try {
         parsed = JSON.parse(body) as { message?: string; error?: string; code?: string };
       } catch {
         parsed = null;
       }
-      if (parsed?.message) {
-        throw new ApiHttpError(
-          res.status,
-          `${res.status} ${parsed.error ?? res.statusText}: ${parsed.message}`,
-          parsed.code
-        );
-      }
     }
-    throw new ApiHttpError(
-      res.status,
-      body ? `${res.status} ${res.statusText}: ${body}` : `${res.status} ${res.statusText}`
-    );
+    const formatted = formatApiErrorMessage(res.status, res.statusText, parsed, body);
+    throw new ApiHttpError(res.status, formatted.message, formatted.code);
   }
   return res.json() as Promise<T>;
 }
 
 export const complianceApi = {
+  // Authentication & Session Introspection
+  getAuthMode: () => apiJson<AuthModeResponse>("/api/v1/auth/mode"),
+  issueDevToken: (personaId: string) =>
+    apiJson<DevTokenResponse>("/api/v1/auth/dev-token", {
+      method: "POST",
+      body: JSON.stringify({ personaId }),
+    }),
+  getCurrentUser: (tokenOverride?: string) =>
+    apiJson<AuthenticatedUser>(
+      "/api/v1/auth/me",
+      tokenOverride ? { headers: { Authorization: `Bearer ${tokenOverride}` } } : undefined
+    ),
+
   getHealth: () => apiJson<SystemHealth>("/api/v1/system/health"),
 
   // Ruleset Lifecycle
@@ -418,7 +536,40 @@ export const complianceApi = {
     ),
   runBatch: (batchId: string) =>
     apiJson<Record<string, unknown>>(`/api/v1/audits/batches/${batchId}/run`, { method: "POST" }),
-  exportBatchCsvUrl: (batchId: string) => `${API_BASE}/api/v1/audits/batches/${batchId}/export.csv`,
+  exportBatchCsvUrl: (batchId: string) =>
+    `${API_BASE}/api/v1/audits/batches/${encodeURIComponent(batchId)}/export.csv`,
+  downloadBatchCsv: async (batchId: string): Promise<void> => {
+    const headers = buildRequestHeaders(undefined, false);
+    const res = await fetch(
+      `${API_BASE}/api/v1/audits/batches/${encodeURIComponent(batchId)}/export.csv`,
+      { headers }
+    );
+    if (!res.ok) {
+      const body = (await res.text()).trim();
+      let parsed: { message?: string; error?: string; code?: string } | null = null;
+      if (body.startsWith("{")) {
+        try {
+          parsed = JSON.parse(body) as { message?: string; error?: string; code?: string };
+        } catch {
+          parsed = null;
+        }
+      }
+      const formatted = formatApiErrorMessage(res.status, res.statusText, parsed, body);
+      throw new ApiHttpError(res.status, formatted.message, formatted.code);
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    try {
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `batch-${batchId}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  },
 
   // Change-Diff & Z3 Solver
   listDiffs: () => apiJson<ChangeDiffRun[]>("/api/v1/diff"),

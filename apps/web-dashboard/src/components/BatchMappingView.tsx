@@ -111,6 +111,14 @@ export function BatchMappingView({ onError, onDataChanged }: Props) {
     }
   }
 
+  async function handleDownloadCsv(batchId: string) {
+    try {
+      await complianceApi.downloadBatchCsv(batchId);
+    } catch (err) {
+      onError((err as Error).message);
+    }
+  }
+
   const focusedBatch =
     (selectedBatchId ? batches.find((b) => b.batchId === selectedBatchId) : null) ??
     batches[0] ??
@@ -249,13 +257,14 @@ export function BatchMappingView({ onError, onDataChanged }: Props) {
                               View Skipped
                             </button>
                           )}
-                          <a
-                            href={complianceApi.exportBatchCsvUrl(b.batchId)}
-                            className="inline-flex items-center gap-1 font-bold text-[#1D4ED8] underline hover:text-[#1E40AF]"
+                          <button
+                            type="button"
+                            onClick={() => void handleDownloadCsv(b.batchId)}
+                            className="inline-flex cursor-pointer items-center gap-1 font-bold text-[#1D4ED8] underline hover:text-[#1E40AF]"
                           >
                             <Download className="h-3.5 w-3.5" aria-hidden="true" />
                             Download CSV
-                          </a>
+                          </button>
                         </td>
                       </tr>
                     ))}
@@ -277,13 +286,14 @@ export function BatchMappingView({ onError, onDataChanged }: Props) {
           }
           actions={
             focusedBatch ? (
-              <a
-                href={complianceApi.exportBatchCsvUrl(focusedBatch.batchId)}
+              <button
+                type="button"
+                onClick={() => void handleDownloadCsv(focusedBatch.batchId)}
                 className={MOSS_PILL_BTN_CLS}
               >
                 <Download className="h-3.5 w-3.5" aria-hidden="true" />
                 Download CSV
-              </a>
+              </button>
             ) : undefined
           }
           bodyClassName="space-y-4 p-5"

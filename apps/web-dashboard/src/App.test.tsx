@@ -1,16 +1,81 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
+import { setAuthToken } from "./lib/api";
+
+const MOCK_DEV_PERSONAS = [
+  {
+    personaId: "officer-alpha",
+    subject: "officer-alpha",
+    tenantId: "TENANT_ALPHA",
+    role: "COMPLIANCE_OFFICER",
+    roles: ["COMPLIANCE_OFFICER"],
+    displayName: "Compliance Officer (Alpha)",
+    description: "Drafts rules, runs audits/batches, manages BYOK settings, approves peer rules",
+  },
+  {
+    personaId: "approver-alpha",
+    subject: "approver-alpha",
+    tenantId: "TENANT_ALPHA",
+    role: "APPROVER",
+    roles: ["APPROVER"],
+    displayName: "Rule Approver (Alpha)",
+    description: "4-eyes independent reviewer for approving & activating drafted rules",
+  },
+  {
+    personaId: "officer-beta",
+    subject: "officer-beta",
+    tenantId: "TENANT_BETA",
+    role: "COMPLIANCE_OFFICER",
+    roles: ["COMPLIANCE_OFFICER"],
+    displayName: "Compliance Officer (Beta)",
+    description: "Isolated TENANT_BETA workspace for cross-tenant RLS verification",
+  },
+];
+
+function handleMockDevAuth(url: string, init?: RequestInit): Response | null {
+  if (url.endsWith("/api/v1/auth/mode")) {
+    return new Response(
+      JSON.stringify({
+        mode: "dev",
+        oidcConfigured: false,
+        oidcIssuerUri: "",
+        personas: MOCK_DEV_PERSONAS,
+      }),
+      { status: 200 }
+    );
+  }
+  if (url.endsWith("/api/v1/auth/dev-token") && init?.method === "POST") {
+    const parsed = JSON.parse(String(init.body ?? "{}")) as { personaId?: string };
+    const persona =
+      MOCK_DEV_PERSONAS.find((p) => p.personaId === parsed.personaId) ?? MOCK_DEV_PERSONAS[0];
+    return new Response(
+      JSON.stringify({
+        token: `dev-jwt-${persona.personaId}`,
+        subject: persona.subject,
+        tenantId: persona.tenantId,
+        roles: persona.roles,
+        displayName: persona.displayName,
+        expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+      }),
+      { status: 200 }
+    );
+  }
+  return null;
+}
 
 describe("Code-as-Auditor Midnight Transit Enamel Workbench", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     window.sessionStorage.clear();
+    setAuthToken(null);
   });
 
   it("renders the Compliance Interchange Overview and exercises Employee Q&A citations", async () => {
     const mockFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
+      const authRes = handleMockDevAuth(url, init);
+      if (authRes) return authRes;
       if (url.endsWith("/api/v1/system/health")) {
         return new Response(
           JSON.stringify({ springCore: "UP", postgres: "UP", pythonLlm: { model: "qwen2.5:7b" } }),
@@ -145,8 +210,8 @@ describe("Code-as-Auditor Midnight Transit Enamel Workbench", () => {
     fireEvent.click(screen.getByText("System Health"));
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: /Service Health/i })).toBeInTheDocument();
+      expect(screen.getAllByText(/4f9a82e1de/).length).toBeGreaterThan(0);
     });
-    expect(screen.getAllByText(/4f9a82e1de/).length).toBeGreaterThan(0);
 
     fireEvent.click(screen.getByText("Document Checks"));
     fireEvent.click(screen.getByText("Check Document"));
@@ -184,6 +249,8 @@ describe("Code-as-Auditor Midnight Transit Enamel Workbench", () => {
 
     const mockFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
+      const authRes = handleMockDevAuth(url, init);
+      if (authRes) return authRes;
       if (url.endsWith("/api/v1/system/health")) {
         return new Response(
           JSON.stringify({ springCore: "UP", postgres: "UP", pythonLlm: { model: "qwen2.5:7b" } }),
@@ -310,6 +377,8 @@ describe("Code-as-Auditor Midnight Transit Enamel Workbench", () => {
 
     const mockFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
+      const authRes = handleMockDevAuth(url, init);
+      if (authRes) return authRes;
       if (url.endsWith("/api/v1/system/health")) {
         return new Response(
           JSON.stringify({ springCore: "UP", postgres: "UP", pythonLlm: { model: "qwen2.5:7b" } }),
@@ -370,5 +439,183 @@ describe("Code-as-Auditor Midnight Transit Enamel Workbench", () => {
       expect(screen.getByText(/Probe VERIFIED:/)).toBeInTheDocument();
     });
     expect(screen.getByText(/gpt-4o-mini, gpt-4.1/)).toBeInTheDocument();
+  });
+
+  it("auto-authenticates in dev mode, attaches Bearer tokens, switches personas, and replaces spoofable reviewer input", async () => {
+    window.location.hash = "#rules";
+    const capturedAuthHeaders: Array<{ url: string; auth: string | null }> = [];
+
+    const mockFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      capturedAuthHeaders.push({ url, auth: headers.Authorization ?? null });
+
+      const authRes = handleMockDevAuth(url, init);
+      if (authRes) return authRes;
+      if (url.endsWith("/api/v1/system/health")) {
+        return new Response(
+          JSON.stringify({ springCore: "UP", postgres: "UP", pythonLlm: { model: "qwen2.5:7b" } }),
+          { status: 200 }
+        );
+      }
+      if (url.endsWith("/api/v1/rules/review-queue")) {
+        if (headers.Authorization === "Bearer dev-jwt-officer-beta") {
+          return new Response(JSON.stringify([]), { status: 200 });
+        }
+        return new Response(
+          JSON.stringify([
+            {
+              ruleVersionId: "rv-1",
+              ruleId: "TENANT_ALPHA_APR_CAP",
+              issuer: "RBI",
+              jurisdiction: "MH",
+              domainPack: "LENDING_CAP",
+              title: "Alpha APR Cap Amendment",
+              versionNum: 1,
+              status: "REVIEW_PENDING",
+              validFrom: "2026-01-01",
+              validTo: null,
+              citationRef: "RBI/2026/01",
+              sourceText: "APR shall not exceed 18%",
+              astSha256: "abc123",
+              compileMetricsJson: "{}",
+              approvedBy: null,
+              tenantId: "TENANT_ALPHA",
+              createdBy: "officer-alpha",
+              activatedBy: null,
+            },
+          ]),
+          { status: 200 }
+        );
+      }
+      return new Response(JSON.stringify([]), { status: 200 });
+    });
+
+    vi.stubGlobal("fetch", mockFetch);
+    render(<App />);
+
+    // Auto-authenticated as officer-alpha in dev mode
+    await waitFor(() => {
+      expect(screen.getByLabelText("Switch demo account")).toBeInTheDocument();
+    });
+    expect(screen.queryByLabelText(/Reviewer Name/i)).toBeNull();
+    expect(screen.getByLabelText("Verified reviewer identity")).toHaveTextContent(
+      /Signed in as Compliance Officer \(Alpha\) \(COMPLIANCE_OFFICER\) · TENANT_ALPHA/
+    );
+
+    // Bearer token attached on protected API calls & 4-eyes note shown for self-authored draft
+    await waitFor(() => {
+      expect(screen.getByText("Alpha APR Cap Amendment")).toBeInTheDocument();
+    });
+    expect(
+      screen.getByText(/Switch to an Approver account to approve your own draft/i)
+    ).toBeInTheDocument();
+    expect(
+      capturedAuthHeaders.some(
+        (c) =>
+          c.url.endsWith("/api/v1/rules/review-queue") &&
+          c.auth === "Bearer dev-jwt-officer-alpha"
+      )
+    ).toBe(true);
+
+    // Switch persona to Rule Approver (Alpha) -> mints new token, updates identity, clears self-authored note
+    fireEvent.change(screen.getByLabelText("Switch demo account"), {
+      target: { value: "approver-alpha" },
+    });
+    await waitFor(() => {
+      expect(screen.getByLabelText("Verified reviewer identity")).toHaveTextContent(
+        /Signed in as Rule Approver \(Alpha\) \(APPROVER\) · TENANT_ALPHA/
+      );
+    });
+    await waitFor(() => {
+      expect(
+        capturedAuthHeaders.some(
+          (c) =>
+            c.url.endsWith("/api/v1/rules/review-queue") &&
+            c.auth === "Bearer dev-jwt-approver-alpha"
+        )
+      ).toBe(true);
+    });
+    expect(
+      screen.queryByText(/Switch to an Approver account to approve your own draft/i)
+    ).toBeNull();
+
+    // Switch persona to Compliance Officer (Beta) -> reloads isolated TENANT_BETA view
+    fireEvent.change(screen.getByLabelText("Switch demo account"), {
+      target: { value: "officer-beta" },
+    });
+    await waitFor(() => {
+      expect(screen.getByLabelText("Verified reviewer identity")).toHaveTextContent(
+        /Signed in as Compliance Officer \(Beta\) \(COMPLIANCE_OFFICER\) · TENANT_BETA/
+      );
+    });
+    await waitFor(() => {
+      expect(screen.queryByText("Alpha APR Cap Amendment")).toBeNull();
+    });
+  });
+
+  it("shows Enterprise SSO Sign-In screen in OIDC mode until verified via /api/v1/auth/me", async () => {
+    window.location.hash = "#rules";
+
+    const mockFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      if (url.endsWith("/api/v1/auth/mode")) {
+        return new Response(
+          JSON.stringify({
+            mode: "oidc",
+            oidcConfigured: true,
+            oidcIssuerUri: "https://idp.bank.example/realms/compliance",
+            personas: [],
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.endsWith("/api/v1/auth/me")) {
+        if (headers.Authorization === "Bearer oidc-valid-jwt") {
+          return new Response(
+            JSON.stringify({
+              subject: "sso-user-42",
+              tenantId: "BANK_CORP",
+              primaryRole: "APPROVER",
+              roles: ["APPROVER"],
+              displayName: "Priya Menon",
+            }),
+            { status: 200 }
+          );
+        }
+        return new Response(
+          JSON.stringify({ status: 401, code: "UNAUTHORIZED", message: "Invalid JWT" }),
+          { status: 401 }
+        );
+      }
+      if (url.endsWith("/api/v1/system/health")) {
+        return new Response(
+          JSON.stringify({ springCore: "UP", postgres: "UP", pythonLlm: { model: "qwen2.5:7b" } }),
+          { status: 200 }
+        );
+      }
+      return new Response(JSON.stringify([]), { status: 200 });
+    });
+
+    vi.stubGlobal("fetch", mockFetch);
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: /Enterprise SSO Sign-In/i })).toBeInTheDocument();
+    });
+    expect(screen.getByText("https://idp.bank.example/realms/compliance")).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(/Enterprise Bearer Token/i), {
+      target: { value: "oidc-valid-jwt" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Sign In with SSO Token/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: /Rules & Approval/i })).toBeInTheDocument();
+    });
+    expect(screen.getByLabelText("Verified reviewer identity")).toHaveTextContent(
+      /Signed in as Priya Menon \(APPROVER\) · BANK_CORP/
+    );
   });
 });

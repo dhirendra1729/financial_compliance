@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { CheckCircle2, FileText, PackagePlus, Play, ShieldCheck, Sparkles, Upload } from "lucide-react";
 import { complianceApi, type RuleVersion } from "../lib/api";
+import { useAuth } from "../lib/auth";
 import type { OverviewMetrics } from "./OverviewCorridor";
 import {
   DARK_PILL_BTN_CLS,
@@ -69,9 +70,14 @@ export function RulesView({
   backendOnline,
   onNavigate,
 }: Props) {
+  const { session } = useAuth();
+  const actorSubject = session?.subject ?? "compliance-officer-1";
+  const actorDisplay = session?.displayName ?? actorSubject;
+  const actorRole = session?.primaryRole ?? "COMPLIANCE_OFFICER";
+  const actorTenant = session?.tenantId ?? "TENANT_ALPHA";
+
   const [queue, setQueue] = useState<RuleVersion[]>([]);
   const [active, setActive] = useState<RuleVersion[]>([]);
-  const [reviewer, setReviewer] = useState("compliance-officer-1");
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -148,7 +154,7 @@ export function RulesView({
     setSubmitting(true);
     setNotice(null);
     try {
-      const loaded = await complianceApi.loadPack(path, true, reviewer);
+      const loaded = await complianceApi.loadPack(path, true, actorSubject);
       await refresh();
       onDataChanged?.();
       setNotice(`Added "${label}" (${loaded.length} ${loaded.length === 1 ? "rule" : "rules"} active).`);
@@ -203,12 +209,12 @@ export function RulesView({
     setSubmitting(true);
     setNotice(null);
     try {
-      if (action === "approve") await complianceApi.approveVersion(versionId, reviewer);
-      if (action === "activate") await complianceApi.activateVersion(versionId, reviewer);
+      if (action === "approve") await complianceApi.approveVersion(versionId, actorSubject);
+      if (action === "activate") await complianceApi.activateVersion(versionId, actorSubject);
       if (action === "repeal") {
         await complianceApi.repealVersion(
           versionId,
-          reviewer,
+          actorSubject,
           new Date().toISOString().slice(0, 10)
         );
       }
@@ -499,16 +505,20 @@ export function RulesView({
             }
             bodyClassName="space-y-4 p-5"
           >
-            <div className="flex items-center gap-3 border-b border-slate-100 pb-4">
-              <label className="shrink-0 text-xs font-bold text-slate-700" htmlFor="reviewer-input">
-                Reviewer Name
-              </label>
-              <input
-                id="reviewer-input"
-                value={reviewer}
-                onChange={(e) => setReviewer(e.target.value)}
-                className={`${INPUT_CLS} text-xs`}
-              />
+            <div
+              aria-label="Verified reviewer identity"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-700"
+            >
+              <span className="font-medium">
+                Signed in as <strong className="font-bold text-slate-900">{actorDisplay}</strong>{" "}
+                <span className="font-mono text-[11px] text-slate-600">({actorRole})</span> ·{" "}
+                <span className="font-mono text-[11px] font-semibold text-slate-800">
+                  {actorTenant}
+                </span>
+              </span>
+              <span className="rounded-full bg-[#EFF6FF] px-2.5 py-0.5 font-mono text-[10px] font-bold text-[#1D4ED8] ring-1 ring-blue-200">
+                Verified Identity
+              </span>
             </div>
 
             {loading ? (
@@ -525,6 +535,9 @@ export function RulesView({
               <ul className="scroll-thin max-h-[540px] space-y-3 overflow-y-auto pr-1">
                 {queue.map((r) => {
                   const metricPairs = parseCompileMetrics(r.compileMetricsJson);
+                  const isSelfAuthored = Boolean(
+                    r.createdBy && session?.subject && r.createdBy === session.subject
+                  );
                   return (
                     <li
                       key={r.ruleVersionId}
@@ -543,6 +556,20 @@ export function RulesView({
                           {r.ruleId} v{r.versionNum} ({r.jurisdiction})
                         </span>
                       </p>
+                      {r.createdBy && (
+                        <p className="mt-1 font-mono text-[11px] text-slate-500">
+                          Drafted by: {r.createdBy}
+                        </p>
+                      )}
+
+                      {isSelfAuthored && (
+                        <p
+                          role="note"
+                          className="mt-2.5 rounded-lg border border-amber-200 bg-[#FFFBEB] px-3 py-1.5 text-[11px] font-semibold text-amber-900"
+                        >
+                          Switch to an Approver account to approve your own draft.
+                        </p>
+                      )}
 
                       <div className="mt-3">
                         <TraceDisclosure
