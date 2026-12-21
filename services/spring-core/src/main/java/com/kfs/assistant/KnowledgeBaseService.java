@@ -2,6 +2,7 @@ package com.kfs.assistant;
 
 import com.kfs.assistant.KnowledgeBaseRepository.KnowledgeChunkRow;
 import com.kfs.client.PythonLlmClient;
+import com.kfs.client.PythonLlmClient.AssistantChatTurn;
 import com.kfs.client.PythonLlmClient.AssistantChunkInput;
 import com.kfs.client.PythonLlmClient.AssistantCitationDto;
 import com.kfs.client.PythonLlmClient.AssistantSynthesizeRequest;
@@ -16,6 +17,8 @@ import java.util.Map;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.HttpStatusCodeException;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClientException;
 import tools.jackson.databind.ObjectMapper;
 
@@ -127,6 +130,18 @@ public class KnowledgeBaseService {
             Boolean includeHistoryFlag,
             Integer topK
     ) {
+        return query(question, tenantId, role, asOfDate, includeHistoryFlag, topK, List.of());
+    }
+
+    public AssistantQueryResponse query(
+            String question,
+            String tenantId,
+            String role,
+            LocalDate asOfDate,
+            Boolean includeHistoryFlag,
+            Integer topK,
+            List<AssistantChatTurn> history
+    ) {
         if (question == null || question.isBlank()) {
             throw new IllegalArgumentException("question must not be blank");
         }
@@ -136,11 +151,17 @@ public class KnowledgeBaseService {
         boolean includeHistory = includeHistoryFlag != null
                 ? includeHistoryFlag
                 : effectiveDate.isBefore(LocalDate.now());
-        int limit = topK != null && topK > 0 ? Math.min(topK, 15) : 5;
+        int limit = topK != null && topK > 0 ? Math.min(topK, 15) : 6;
 
-        String qVec = embedder.toPgVectorLiteral(question);
+        List<AssistantChatTurn> safeHistory = history == null ? List.of() : history.stream()
+                .filter(t -> t != null && t.role() != null && t.content() != null && !t.content().isBlank())
+                .toList();
+
+        // Include recent user turns in hybrid RRF search so conversational follow-ups retain statutory context.
+        String retrievalQuery = buildRetrievalQuery(question, safeHistory);
+        String qVec = embedder.toPgVectorLiteral(retrievalQuery);
         List<KnowledgeChunkRow> retrieved = repository.searchHybridRrf(
-                effectiveTenant, effectiveRole, question, qVec, effectiveDate, includeHistory, limit);
+                effectiveTenant, effectiveRole, retrievalQuery, qVec, effectiveDate, includeHistory, limit);
 
         List<AssistantChunkInput> dtoChunks = retrieved.stream()
                 .map(c -> new AssistantChunkInput(
@@ -158,7 +179,7 @@ public class KnowledgeBaseService {
                 .toList();
 
         AssistantSynthesizeResponse synth = synthesizeWithOptionalSidecar(
-                question, effectiveDate, dtoChunks, retrieved);
+                question, effectiveDate, dtoChunks, retrieved, safeHistory);
 
         auditLedgerService.appendEvent(
                 "QA:" + effectiveTenant,
@@ -194,15 +215,40 @@ public class KnowledgeBaseService {
         );
     }
 
+    private static String buildRetrievalQuery(String currentQuestion, List<AssistantChatTurn> history) {
+        if (history.isEmpty()) {
+            return currentQuestion;
+        }
+        List<String> recentUserTurns = history.stream()
+                .filter(t -> "user".equalsIgnoreCase(t.role()))
+                .map(t -> t.content().trim())
+                .filter(s -> !s.isBlank())
+                .toList();
+        if (recentUserTurns.isEmpty()) {
+            return currentQuestion;
+        }
+        int start = Math.max(0, recentUserTurns.size() - 2);
+        StringBuilder sb = new StringBuilder(currentQuestion.trim());
+        for (int i = start; i < recentUserTurns.size(); i++) {
+            sb.append(' ').append(recentUserTurns.get(i));
+        }
+        return sb.toString();
+    }
+
     private AssistantSynthesizeResponse synthesizeWithOptionalSidecar(
             String question,
             LocalDate effectiveDate,
             List<AssistantChunkInput> dtoChunks,
-            List<KnowledgeChunkRow> retrieved
+            List<KnowledgeChunkRow> retrieved,
+            List<AssistantChatTurn> history
     ) {
         try {
             return pythonLlmClient.synthesizeAssistantAnswer(new AssistantSynthesizeRequest(
-                    question, effectiveDate.toString(), useOllamaSynthesis, dtoChunks));
+                    question, effectiveDate.toString(), useOllamaSynthesis, dtoChunks, history));
+        } catch (HttpStatusCodeException downstreamHttpError) {
+            throw downstreamHttpError;
+        } catch (ResourceAccessException offlineOrUnavailable) {
+            return localDeterministicGroundedSynthesis(effectiveDate, retrieved);
         } catch (RestClientException offlineOrUnavailable) {
             return localDeterministicGroundedSynthesis(effectiveDate, retrieved);
         }

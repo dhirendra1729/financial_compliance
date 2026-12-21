@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 from app.compiler.ast_eval import check_citation_grounded, evaluate_deogen_fixture
 from app.compiler.clause_segmenter import SegmentedClause
 from app.config import Settings
+from app.gateway.dispatcher import DispatchContext, LlmGatewayError, invoke_structured_chat
 
 VerdictType = Literal[
     "PASS",
@@ -304,8 +305,26 @@ def compile_clause_with_repair(
     max_repair_attempts: int = 10,
     unload_after: bool = True,
     enforce_deogen_parity: bool = True,
+    dispatch_context: DispatchContext | None = None,
 ) -> CompiledClauseArtifact:
     """3-stage IRAC -> RuleNode AST -> DeoGen compiler with bounded N<=10 repair loop."""
+    use_byok = dispatch_context is not None and dispatch_context.mode == "BYOK_API"
+
+    def _run_json_prompt(msgs: list[dict[str, str]], keep_alive: str | int) -> str:
+        if use_byok and dispatch_context is not None:
+            sys_msg = "\n\n".join(m["content"] for m in msgs if m["role"] == "system")
+            usr_msg = "\n\n".join(m["content"] for m in msgs if m["role"] != "system")
+            raw, _ = invoke_structured_chat(
+                context=dispatch_context,
+                settings=settings,
+                system_prompt=sys_msg,
+                user_prompt=usr_msg,
+                keep_alive=keep_alive,
+                timeout_s=settings.request_timeout_seconds,
+            )
+            return raw
+        return _ollama_chat_json(settings, keep_alive=keep_alive, messages=msgs)
+
     try:
         if instructor_client is not None:
             irac = instructor_client.chat.completions.create(
@@ -326,10 +345,8 @@ def compile_clause_with_repair(
                 ],
             )
         else:
-            irac_raw = _ollama_chat_json(
-                settings,
-                keep_alive="2m",
-                messages=[
+            irac_raw = _run_json_prompt(
+                [
                     {"role": "system", "content": _IRAC_SYSTEM_PROMPT},
                     {
                         "role": "user",
@@ -339,6 +356,7 @@ def compile_clause_with_repair(
                         ),
                     },
                 ],
+                "2m",
             )
             irac = IracDecomposition.model_validate_json(irac_raw)
 
@@ -371,7 +389,7 @@ def compile_clause_with_repair(
                         messages=messages,
                     )
                 else:
-                    raw_json = _ollama_chat_json(settings, keep_alive="2m", messages=messages)
+                    raw_json = _run_json_prompt(messages, "2m")
                     candidate = CompiledClauseBundle.model_validate_json(raw_json)
 
                 app_ok, app_dict = round_trip_ast(candidate.applicability_ast.model_dump(mode="json"))
@@ -413,6 +431,8 @@ def compile_clause_with_repair(
                         raise ValueError("; ".join(mismatches))
 
                 return artifact
+            except LlmGatewayError:
+                raise
             except (ValidationError, ValueError, Exception) as exc:
                 last_error = _compact_error(str(exc))
                 # Keep history bounded so context stays crisp on 7B models
@@ -462,7 +482,12 @@ def compile_clause_with_repair(
             repair_error=last_error,
         )
     finally:
-        if instructor_client is None and unload_after and str(settings.ollama_keep_alive) == "0":
+        if (
+            not use_byok
+            and instructor_client is None
+            and unload_after
+            and str(settings.ollama_keep_alive) == "0"
+        ):
             unload_ollama_model(settings)
 
 

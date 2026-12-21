@@ -13,12 +13,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 COPY pyproject.toml ./
-COPY app ./app
 
-# Install CPU-only PyTorch first so Docling does not pull multi-GB CUDA wheels and avoids VRAM contention with Ollama
+# Install CPU-only PyTorch and Python dependencies before copying app source so code edits reuse cached layers
 RUN pip install --upgrade pip \
     && pip install --index-url https://download.pytorch.org/whl/cpu torch torchvision \
-    && pip install --no-cache-dir .
+    && mkdir -p app \
+    && pip install --no-cache-dir . \
+    && rm -rf app
+
+COPY app ./app
 
 EXPOSE 8000
 

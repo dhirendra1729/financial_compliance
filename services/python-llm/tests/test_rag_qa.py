@@ -103,3 +103,41 @@ def test_internal_assistant_synthesize_endpoint_auth_and_grounding():
     assert ch.chunk_id in body["citedChunkIds"]
     assert body["citations"][0]["ruleId"] == "MH_MLA_2014_S2_14_S31"
 
+
+def test_multi_turn_chat_resolves_short_citations_and_preserves_conversation_memory(monkeypatch):
+    import app.rag.qa_synthesizer as qa_mod
+
+    ch = _sample_chunk()
+    captured: dict[str, object] = {}
+
+    def fake_invoke(**kwargs):
+        captured["history"] = kwargs.get("history")
+        captured["keep_alive"] = kwargs.get("keep_alive")
+        captured["num_ctx"] = kwargs.get("num_ctx")
+        return (
+            "Licensed lenders in Maharashtra can charge at most 18% simple interest per year and cannot compound it [S1].",
+            "qwen2.5:7b",
+        )
+
+    monkeypatch.setattr(qa_mod, "invoke_structured_chat", fake_invoke)
+
+    res = synthesize_grounded_answer(
+        question="Can you put that in plain English?",
+        as_of_date="2026-12-06",
+        chunks=[ch],
+        settings=get_settings(),
+        use_llm=True,
+        history=[
+            {"role": "user", "content": "What is the Maharashtra rate cap?"},
+            {"role": "assistant", "content": "Section 31 caps simple interest at 18%."},
+        ],
+    )
+    assert res.grounded is True
+    assert res.model_used == "qwen2.5:7b"
+    assert res.cited_chunk_ids == [ch.chunk_id]
+    assert f"[CIT:{ch.chunk_id}]" in res.answer
+    assert captured["keep_alive"] == "3m"
+    assert captured["num_ctx"] == 4096
+    assert len(captured["history"]) == 2  # type: ignore[arg-type]
+
+

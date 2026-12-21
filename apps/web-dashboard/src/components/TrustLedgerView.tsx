@@ -9,12 +9,16 @@ import {
 } from "../lib/api";
 import {
   DARK_PILL_BTN_CLS,
-  GlassHeader,
+  FieldGroup,
+  INPUT_CLS,
   MOSS_PILL_BTN_CLS,
   SOFT_PILL_BTN_CLS,
   SectionEmpty,
+  SurfaceCard,
   TableSkeleton,
+  TraceDisclosure,
   VerdictPill,
+  WorkspaceSplit,
 } from "./ui";
 
 interface Props {
@@ -26,7 +30,14 @@ export function TrustLedgerView({ onError, onDataChanged }: Props) {
   const [chains, setChains] = useState<ChainSummary[]>([]);
   const [selectedVerify, setSelectedVerify] = useState<ChainVerificationResult | null>(null);
   const [chainEvents, setChainEvents] = useState<
-    Array<{ seq: number; eventId: string; eventType: string; verdict: string; entryHash: string; occurredAt: string }>
+    Array<{
+      seq: number;
+      eventId: string;
+      eventType: string;
+      verdict: string;
+      entryHash: string;
+      occurredAt: string;
+    }>
   >([]);
   const [checkpoint, setCheckpoint] = useState<TesseraCheckpoint | null>(null);
   const [proof, setProof] = useState<TesseraInclusionProof | null>(null);
@@ -91,7 +102,9 @@ export function TrustLedgerView({ onError, onDataChanged }: Props) {
         provenanceFields: { pan },
       });
       setVaultToken(res.customerPseudonymToken);
-      setVaultStatus(`Vaulted token ${res.customerPseudonymToken} (hold until ${res.legalRetentionUntil})`);
+      setVaultStatus(
+        `Saved privacy token ${res.customerPseudonymToken} (keep until ${res.legalRetentionUntil})`
+      );
     } catch (err) {
       onError((err as Error).message);
     }
@@ -100,185 +113,227 @@ export function TrustLedgerView({ onError, onDataChanged }: Props) {
   async function handleErase() {
     if (!vaultToken) return;
     try {
-      const res = await complianceApi.eraseVaultToken(vaultToken, new Date().toISOString().slice(0, 10));
-      setVaultStatus(`Crypto-shredded ${vaultToken}: ${res.status}`);
+      const res = await complianceApi.eraseVaultToken(
+        vaultToken,
+        new Date().toISOString().slice(0, 10)
+      );
+      setVaultStatus(`Erased personal data for ${vaultToken}: ${res.status}`);
     } catch (err) {
       onError((err as Error).message);
     }
   }
 
   return (
-    <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-      {/* Left Alabaster JCS WORM Audit Chains & Event Log */}
-      <div className="space-y-5 lg:col-span-7">
-        <section className="glass-sheet rounded-[24px] p-6">
-          <GlassHeader
-            title={`RFC 8785 JCS WORM Audit Chains (${chains.length})`}
-            titleIcon={<ShieldCheck className="h-4 w-4 text-(--sage-pass)" aria-hidden="true" />}
-            subtitle="Append-only PostgreSQL event logs storing pseudonymized tokens with zero raw PII."
-          />
-          {loading ? (
-            <TableSkeleton rows={3} />
-          ) : chains.length === 0 ? (
-            <SectionEmpty message="No hash-chained audit events recorded yet." />
-          ) : (
-            <ul className="mt-3 divide-y divide-(--glass-edge) text-xs">
-              {chains.map((c) => (
-                <li key={c.chainId} className="py-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-mono font-semibold text-(--ink-pine)">{c.chainId}</span>
-                    <span className="font-mono text-(--ink-sage-muted)">{c.eventCount} events</span>
-                  </div>
-                  <p className="mt-1 font-mono text-(--ink-sage-muted)">
-                    Head SHA-256: {c.latestEntryHash.slice(0, 28)}…
-                  </p>
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    <button type="button" onClick={() => inspectChain(c.chainId)} className={SOFT_PILL_BTN_CLS}>
-                      Verify Hash Chain
-                    </button>
-                    <button type="button" onClick={() => anchorToTessera(c.chainId)} className={DARK_PILL_BTN_CLS}>
-                      <Anchor className="h-3.5 w-3.5" aria-hidden="true" />
-                      Anchor in Tessera
-                    </button>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
+    <WorkspaceSplit
+      ratio="7/5"
+      primary={
+        <>
+          <SurfaceCard
+            title={`Audit Logs (${chains.length})`}
+            highlightWord="Audit Logs"
+            titleIcon={<ShieldCheck className="h-4 w-4 text-[#059669]" aria-hidden="true" />}
+            subtitle="Tamper-proof history of compliance checks and approvals."
+          >
+            {loading ? (
+              <TableSkeleton rows={3} />
+            ) : chains.length === 0 ? (
+              <SectionEmpty message="No audit logs recorded yet." />
+            ) : (
+              <div className="ft-table-wrap scroll-thin rounded-xl">
+                <table className="ft-table">
+                  <thead>
+                    <tr>
+                      <th>Log Name</th>
+                      <th>Entries</th>
+                      <th className="text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {chains.map((c) => (
+                      <tr key={c.chainId}>
+                        <td>
+                          <span className="block font-mono font-bold text-slate-900">
+                            {c.chainId}
+                          </span>
+                          <span className="font-mono text-[11px] text-slate-500">
+                            {c.latestEntryHash.slice(0, 16)}…
+                          </span>
+                        </td>
+                        <td className="font-mono font-bold text-slate-800">{c.eventCount}</td>
+                        <td className="text-right">
+                          <div className="flex flex-wrap justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => inspectChain(c.chainId)}
+                              className={SOFT_PILL_BTN_CLS}
+                            >
+                              Check Integrity
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => anchorToTessera(c.chainId)}
+                              className={DARK_PILL_BTN_CLS}
+                            >
+                              <Anchor className="h-3.5 w-3.5" aria-hidden="true" />
+                              Save Receipt
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </SurfaceCard>
 
-        {selectedVerify && (
-          <section className="glass-sheet rounded-[24px] p-6">
-            <GlassHeader
-              title={`Chain Verification · ${selectedVerify.chainId}`}
-              subtitle={`${selectedVerify.detail} (${selectedVerify.totalEvents} events)`}
+          {selectedVerify && (
+            <SurfaceCard
+              className="wb-item-enter"
+              title={`Log Verification · ${selectedVerify.chainId}`}
+              highlightWord="Verification"
+              subtitle={`${selectedVerify.detail} (${selectedVerify.totalEvents} entries)`}
               actions={<VerdictPill status={selectedVerify.valid ? "VALID" : "BROKEN"} />}
-            />
-            <ul className="scroll-thin mt-3 max-h-60 divide-y divide-(--glass-edge) overflow-y-auto rounded-2xl border border-(--glass-edge) bg-white/60 font-mono text-xs">
-              {chainEvents.map((ev) => (
-                <li key={ev.eventId} className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5">
-                  <span>
-                    #{ev.seq} {ev.eventType} ({ev.verdict ?? "—"})
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => complianceApi.verifyTesseraProof(ev.eventId).then(setProof).catch((e) => onError(e.message))}
-                    className="font-medium text-(--sage-pass) underline hover:text-(--ink-pine)"
-                  >
-                    Check Tessera Proof
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
-      </div>
-
-      {/* Right Deep Moss Drawer: P³ Identity Vault & Tessera C2SP Proof */}
-      <aside className="glass-moss space-y-6 rounded-[26px] p-6 lg:col-span-5">
-        <div>
-          <GlassHeader
-            dark
-            title="P³ Vault & DPDP §12 Erasure"
-            titleIcon={<KeyRound className="h-4 w-4 text-white/90" aria-hidden="true" />}
-            subtitle="Isolates AES-256-GCM DEK/KEK encrypted PII from audit chains so retention holds never break log integrity."
-          />
-          <form onSubmit={handleVault} className="mt-4 space-y-3">
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div>
-                <label className="mb-1 block text-xs font-medium text-(--ink-moss-muted)" htmlFor="v-co">
-                  Company ID
-                </label>
-                <input
-                  id="v-co"
-                  value={companyId}
-                  onChange={(e) => setCompanyId(e.target.value)}
-                  className="signal-transition w-full rounded-xl border border-white/25 bg-(--moss-well) px-3 py-2 font-mono text-xs text-white focus:border-white focus:outline-none"
-                />
+            >
+              <div className="ft-table-wrap scroll-thin max-h-64 rounded-xl">
+                <table className="ft-table">
+                  <thead>
+                    <tr>
+                      <th>Entry</th>
+                      <th>Result</th>
+                      <th className="text-right">Receipt</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {chainEvents.map((ev) => (
+                      <tr key={ev.eventId}>
+                        <td className="font-mono font-bold text-slate-900">
+                          #{ev.seq} {ev.eventType}
+                        </td>
+                        <td>
+                          <VerdictPill status={ev.verdict ?? "—"} />
+                        </td>
+                        <td className="text-right">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              complianceApi
+                                .verifyTesseraProof(ev.eventId)
+                                .then(setProof)
+                                .catch((e) => onError(e.message))
+                            }
+                            className="inline-flex min-h-[34px] cursor-pointer items-center rounded-full border border-blue-200 bg-[#EFF6FF] px-3 py-1 text-xs font-bold text-[#1D4ED8] hover:bg-blue-100"
+                          >
+                            Check Receipt
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium text-(--ink-moss-muted)" htmlFor="v-cust">
-                  Raw Customer ID
-                </label>
-                <input
-                  id="v-cust"
-                  value={customerId}
-                  onChange={(e) => setCustomerId(e.target.value)}
-                  className="signal-transition w-full rounded-xl border border-white/25 bg-(--moss-well) px-3 py-2 font-mono text-xs text-white focus:border-white focus:outline-none"
-                />
-              </div>
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div>
-                <label className="mb-1 block text-xs font-medium text-(--ink-moss-muted)" htmlFor="v-pan">
-                  PAN (Provenance HMAC)
-                </label>
-                <input
-                  id="v-pan"
-                  value={pan}
-                  onChange={(e) => setPan(e.target.value)}
-                  className="signal-transition w-full rounded-xl border border-white/25 bg-(--moss-well) px-3 py-2 font-mono text-xs text-white focus:border-white focus:outline-none"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium text-(--ink-moss-muted)" htmlFor="v-ret">
-                  Retention Expiry Date
-                </label>
-                <input
-                  id="v-ret"
-                  type="date"
-                  value={retentionUntil}
-                  onChange={(e) => setRetentionUntil(e.target.value)}
-                  className="signal-transition w-full rounded-xl border border-white/25 bg-(--moss-well) px-3 py-2 font-mono text-xs text-white [color-scheme:dark] focus:border-white focus:outline-none"
-                />
-              </div>
-            </div>
-            <div className="flex flex-wrap gap-2.5 pt-1">
-              <button type="submit" className={MOSS_PILL_BTN_CLS}>
-                AES-256-GCM Vault PII
-              </button>
-              <button
-                type="button"
-                disabled={!vaultToken}
-                onClick={handleErase}
-                className="signal-transition rounded-full border border-white/40 bg-white/10 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#ff9b7b] hover:text-(--ink-pine) disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                Crypto-Shred Wrapped DEK
-              </button>
-            </div>
-          </form>
-          {vaultStatus && (
-            <p className="mt-4 rounded-2xl border border-white/20 bg-(--moss-well) p-3 font-mono text-xs text-white">
-              {vaultStatus}
-            </p>
+            </SurfaceCard>
           )}
-        </div>
+        </>
+      }
+      secondary={
+        <>
+          <SurfaceCard
+            title="Customer Privacy Vault"
+            highlightWord="Privacy Vault"
+            titleIcon={<KeyRound className="h-4 w-4 text-[#1D4ED8]" aria-hidden="true" />}
+            subtitle="Stores personal details encrypted so they can be erased later without breaking audit logs."
+            bodyClassName="space-y-4 p-5"
+          >
+            <form onSubmit={handleVault} className="space-y-3">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <FieldGroup label="Company Name" htmlFor="v-co">
+                  <input
+                    id="v-co"
+                    value={companyId}
+                    onChange={(e) => setCompanyId(e.target.value)}
+                    className={`${INPUT_CLS} text-xs`}
+                  />
+                </FieldGroup>
+                <FieldGroup label="Customer ID" htmlFor="v-cust">
+                  <input
+                    id="v-cust"
+                    value={customerId}
+                    onChange={(e) => setCustomerId(e.target.value)}
+                    className={`${INPUT_CLS} font-mono text-xs`}
+                  />
+                </FieldGroup>
+              </div>
 
-        {(checkpoint || proof) && (
-          <div className="space-y-4 border-t border-white/15 pt-5">
-            {checkpoint && (
-              <div>
-                <GlassHeader dark title="Latest C2SP Tessera Signed Checkpoint" />
-                <pre className="mt-2 overflow-x-auto rounded-2xl border border-white/15 bg-(--moss-well) p-3 font-mono text-[11px] text-white">
-                  {checkpoint.checkpointText}
-                </pre>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <FieldGroup label="PAN Number" htmlFor="v-pan">
+                  <input
+                    id="v-pan"
+                    value={pan}
+                    onChange={(e) => setPan(e.target.value)}
+                    className={`${INPUT_CLS} font-mono text-xs`}
+                  />
+                </FieldGroup>
+                <FieldGroup label="Keep Until" htmlFor="v-ret">
+                  <input
+                    id="v-ret"
+                    type="date"
+                    value={retentionUntil}
+                    onChange={(e) => setRetentionUntil(e.target.value)}
+                    className={`${INPUT_CLS} font-mono text-xs`}
+                  />
+                </FieldGroup>
               </div>
-            )}
-            {proof && (
-              <div>
-                <GlassHeader
-                  dark
-                  title="RFC 6962 Merkle Inclusion Proof"
-                  actions={<VerdictPill dark status={proof.verified ? "VERIFIED" : "FAILED"} />}
-                />
-                <pre className="mt-2 overflow-x-auto rounded-2xl border border-white/15 bg-(--moss-well) p-3 font-mono text-[11px] text-white">
-                  {JSON.stringify(proof, null, 2)}
-                </pre>
+
+              <div className="flex flex-wrap gap-2.5 pt-1">
+                <button type="submit" className={MOSS_PILL_BTN_CLS}>
+                  Lock Personal Data
+                </button>
+                <button
+                  type="button"
+                  disabled={!vaultToken}
+                  onClick={handleErase}
+                  className="inline-flex min-h-[40px] cursor-pointer items-center rounded-full border border-[#FECACA] bg-[#FEF2F2] px-4 py-1.5 text-xs font-bold text-[#991B1B] hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  Erase Personal Data
+                </button>
               </div>
+            </form>
+            {vaultStatus && (
+              <p className="wb-item-enter rounded-xl border border-blue-200 bg-[#EFF6FF] p-3 text-xs font-semibold text-[#1E3A8A]">
+                {vaultStatus}
+              </p>
             )}
-          </div>
-        )}
-      </aside>
-    </div>
+          </SurfaceCard>
+
+          {(checkpoint || proof) && (
+            <section className="wb-item-enter ft-card space-y-3 rounded-2xl p-5">
+              {checkpoint && (
+                <TraceDisclosure label="Signed Log Receipt" badge="VERIFIED" defaultOpen>
+                  <pre className="overflow-x-auto font-mono text-[11px] font-medium text-slate-800">
+                    {checkpoint.checkpointText}
+                  </pre>
+                </TraceDisclosure>
+              )}
+              {proof && (
+                <TraceDisclosure
+                  label="Proof Receipt"
+                  badge={proof.verified ? "VERIFIED" : "FAILED"}
+                  badgeTone={proof.verified ? "pass" : "fail"}
+                  defaultOpen
+                >
+                  <div className="mb-2">
+                    <VerdictPill status={proof.verified ? "VERIFIED" : "FAILED"} />
+                  </div>
+                  <pre className="overflow-x-auto font-mono text-[11px] font-medium text-slate-800">
+                    {JSON.stringify(proof, null, 2)}
+                  </pre>
+                </TraceDisclosure>
+              )}
+            </section>
+          )}
+        </>
+      }
+    />
   );
 }

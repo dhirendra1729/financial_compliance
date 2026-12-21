@@ -12,7 +12,8 @@
   "dependencies": {
     "lucide-react": "^0.511.0",
     "react": "^19.1.0",
-    "react-dom": "^19.1.0"
+    "react-dom": "^19.1.0",
+    "three": "^0.187.0"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.1.7",
@@ -20,6 +21,7 @@
     "@testing-library/react": "^16.3.0",
     "@types/react": "^19.1.2",
     "@types/react-dom": "^19.1.2",
+    "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^4.4.1",
     "jsdom": "^26.1.0",
     "tailwindcss": "^4.1.7",
@@ -28,4 +30,3 @@
     "vitest": "^3.1.3"
   }
 }
-

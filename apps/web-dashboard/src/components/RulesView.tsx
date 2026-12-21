@@ -1,16 +1,19 @@
-import { useEffect, useState } from "react";
-import { CheckCircle2, FileCode2, Play, ShieldAlert } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { CheckCircle2, FileText, PackagePlus, Play, ShieldCheck, Sparkles, Upload } from "lucide-react";
 import { complianceApi, type RuleVersion } from "../lib/api";
 import type { OverviewMetrics } from "./OverviewCorridor";
 import {
   DARK_PILL_BTN_CLS,
-  GlassHeader,
+  FieldGroup,
   INPUT_CLS,
   MOSS_PILL_BTN_CLS,
   SOFT_PILL_BTN_CLS,
   SectionEmpty,
+  SurfaceCard,
   TableSkeleton,
+  TraceDisclosure,
   VerdictPill,
+  WorkspaceSplit,
   type TabId,
 } from "./ui";
 
@@ -24,47 +27,65 @@ interface Props {
 
 const DEFAULT_PACKS = [
   { label: "RBI KFS 2025", path: "rule-packs/central/rbi_kfs_2025.yaml" },
-  { label: "MH_MLA_2014", path: "rule-packs/states/mh_mla_2014.yaml" },
-  { label: "MH_SHOPS_2017", path: "rule-packs/states/mh_shops_2017.yaml" },
+  { label: "MH Lending Act", path: "rule-packs/states/mh_mla_2014.yaml" },
+  { label: "MH Shops Act", path: "rule-packs/states/mh_shops_2017.yaml" },
 ];
+
+function buildRuleCodeSlug(title: string): string {
+  const stem = title
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 28);
+  const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+  return `${stem || "CUSTOM_RULE"}_${stamp}`;
+}
 
 function parseCompileMetrics(rawJson: string): Array<[string, string]> | null {
   if (!rawJson) return null;
   try {
     const parsed = JSON.parse(rawJson) as Record<string, number>;
     const entries: Array<[string, string]> = [];
-    if (typeof parsed.totalClauses === "number") entries.push(["Clauses", String(parsed.totalClauses)]);
-    if (typeof parsed.schemaValidRate === "number") {
-      entries.push(["Schema", `${Math.round(parsed.schemaValidRate * 100)}%`]);
-    }
-    if (typeof parsed.boundaryFixturePassRate === "number") {
-      entries.push(["Boundary", `${Math.round(parsed.boundaryFixturePassRate * 100)}%`]);
-    }
-    if (typeof parsed.astRoundTripRate === "number") {
-      entries.push(["Round-Trip", `${Math.round(parsed.astRoundTripRate * 100)}%`]);
-    }
-    if (typeof parsed.citationGroundednessRate === "number") {
-      entries.push(["Grounded", `${Math.round(parsed.citationGroundednessRate * 100)}%`]);
-    }
+    if (typeof parsed.totalClauses === "number")
+      entries.push(["Conditions", String(parsed.totalClauses)]);
+    if (typeof parsed.schemaValidRate === "number")
+      entries.push(["Format", `${Math.round(parsed.schemaValidRate * 100)}%`]);
+    if (typeof parsed.boundaryFixturePassRate === "number")
+      entries.push(["Edge Cases", `${Math.round(parsed.boundaryFixturePassRate * 100)}%`]);
+    if (typeof parsed.astRoundTripRate === "number")
+      entries.push(["Consistency", `${Math.round(parsed.astRoundTripRate * 100)}%`]);
+    if (typeof parsed.citationGroundednessRate === "number")
+      entries.push(["Source Match", `${Math.round(parsed.citationGroundednessRate * 100)}%`]);
     return entries.length > 0 ? entries : null;
   } catch {
     return null;
   }
 }
 
-export function RulesView({ onError, onDataChanged, overview, backendOnline, onNavigate }: Props) {
+export function RulesView({
+  onError,
+  onDataChanged,
+  overview,
+  backendOnline,
+  onNavigate,
+}: Props) {
   const [queue, setQueue] = useState<RuleVersion[]>([]);
   const [active, setActive] = useState<RuleVersion[]>([]);
   const [reviewer, setReviewer] = useState("compliance-officer-1");
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
 
-  const [ruleId, setRuleId] = useState("CUSTOM_RATE_CAP_2026");
-  const [title, setTitle] = useState("State Retail Lending Cap Amendment");
-  const [citationRef, setCitationRef] = useState("Circular 2026/Sec 4");
-  const [rawContent, setRawContent] = useState(
-    "For retail lenders operating in MH, the maximum stated APR shall not exceed 18.0% simple interest per annum."
-  );
+  const [title, setTitle] = useState("");
+  const [issuer, setIssuer] = useState("RBI");
+  const [jurisdiction, setJurisdiction] = useState("MH");
+  const [validFrom, setValidFrom] = useState(new Date().toISOString().slice(0, 10));
+  const [rawContent, setRawContent] = useState("");
+  const [ruleId, setRuleId] = useState("");
+  const [citationRef, setCitationRef] = useState("");
+  const [domainPack, setDomainPack] = useState("LENDING_CAP");
+
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   async function refresh() {
     setLoading(true);
@@ -86,12 +107,51 @@ export function RulesView({ onError, onDataChanged, overview, backendOnline, onN
     void refresh();
   }, []);
 
-  async function handleLoadPack(path: string) {
-    setSubmitting(true);
+  function handleFillExample() {
+    setNotice(null);
+    setTitle("State Retail Lending Cap Amendment");
+    setIssuer("STATE_GOVT");
+    setJurisdiction("MH");
+    setValidFrom("2026-01-01");
+    setDomainPack("LENDING_CAP");
+    setCitationRef("Circular 2026/Sec 4");
+    setRuleId("");
+    setRawContent(
+      "For retail lenders operating in MH, the maximum stated APR shall not exceed 18.0% simple interest per annum."
+    );
+  }
+
+  async function handleFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
     try {
-      await complianceApi.loadPack(path, true, reviewer);
+      const text = await file.text();
+      if (!text.trim()) {
+        onError("The uploaded regulation file is empty.");
+        return;
+      }
+      setRawContent(text.trim());
+      if (!title.trim()) {
+        setTitle(file.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " "));
+      }
+      if (!citationRef.trim()) {
+        setCitationRef(file.name);
+      }
+      setNotice(`Loaded text from "${file.name}". Review the details below and click Add Rule or Regulation.`);
+    } catch (err) {
+      onError(err instanceof Error ? err.message : "Could not read uploaded file.");
+    }
+  }
+
+  async function handleLoadPack(label: string, path: string) {
+    setSubmitting(true);
+    setNotice(null);
+    try {
+      const loaded = await complianceApi.loadPack(path, true, reviewer);
       await refresh();
       onDataChanged?.();
+      setNotice(`Added "${label}" (${loaded.length} ${loaded.length === 1 ? "rule" : "rules"} active).`);
     } catch (e) {
       onError((e as Error).message);
     } finally {
@@ -101,20 +161,34 @@ export function RulesView({ onError, onDataChanged, overview, backendOnline, onN
 
   async function handleIngest(e: React.FormEvent) {
     e.preventDefault();
+    if (!title.trim() || !rawContent.trim()) {
+      onError("Please enter both a rule name and the rule or regulation text.");
+      return;
+    }
     setSubmitting(true);
+    setNotice(null);
     try {
-      await complianceApi.ingestRegulation({
-        ruleId,
-        issuer: "RBI",
-        jurisdiction: "MH",
-        domainPack: "LENDING_CAP",
-        title,
-        citationRef,
-        rawContent,
-        validFrom: "2026-01-01",
+      const effectiveRuleId = ruleId.trim() || buildRuleCodeSlug(title);
+      const effectiveCitation = citationRef.trim() || `${issuer} (${validFrom})`;
+      const created = await complianceApi.ingestRegulation({
+        ruleId: effectiveRuleId,
+        issuer,
+        jurisdiction,
+        domainPack,
+        title: title.trim(),
+        citationRef: effectiveCitation,
+        rawContent: rawContent.trim(),
+        validFrom: validFrom || new Date().toISOString().slice(0, 10),
       });
+      setTitle("");
+      setRawContent("");
+      setRuleId("");
+      setCitationRef("");
       await refresh();
       onDataChanged?.();
+      setNotice(
+        `Added "${title.trim()}" (${created.length} ${created.length === 1 ? "rule" : "rules"} compiled) to Waiting Approval on the right.`
+      );
     } catch (err) {
       onError((err as Error).message);
     } finally {
@@ -122,16 +196,31 @@ export function RulesView({ onError, onDataChanged, overview, backendOnline, onN
     }
   }
 
-  async function handleTransition(versionId: string, action: "approve" | "activate" | "repeal") {
+  async function handleTransition(
+    versionId: string,
+    action: "approve" | "activate" | "repeal"
+  ) {
     setSubmitting(true);
+    setNotice(null);
     try {
       if (action === "approve") await complianceApi.approveVersion(versionId, reviewer);
       if (action === "activate") await complianceApi.activateVersion(versionId, reviewer);
       if (action === "repeal") {
-        await complianceApi.repealVersion(versionId, reviewer, new Date().toISOString().slice(0, 10));
+        await complianceApi.repealVersion(
+          versionId,
+          reviewer,
+          new Date().toISOString().slice(0, 10)
+        );
       }
       await refresh();
       onDataChanged?.();
+      setNotice(
+        action === "activate"
+          ? "Rule approved and moved to Active Rules."
+          : action === "approve"
+            ? "Rule marked approved."
+            : "Rule removed from Active Rules."
+      );
     } catch (err) {
       onError((err as Error).message);
     } finally {
@@ -139,346 +228,374 @@ export function RulesView({ onError, onDataChanged, overview, backendOnline, onN
     }
   }
 
-  const totalKnownRules = active.length + queue.length;
-  const activeRatio = !backendOnline ? null : totalKnownRules > 0 ? Math.round((active.length / totalKnownRules) * 100) : 0;
-  const ringCircumference = 2 * Math.PI * 62;
-  const ringOffset = activeRatio === null ? ringCircumference : ringCircumference * (1 - activeRatio / 100);
-
   return (
-    <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-      {/* Left Alabaster Column: Consolidated IRAC Compiler & Pack Loaders */}
-      <section className="glass-sheet flex flex-col justify-between rounded-[24px] p-5 lg:col-span-4">
-        <div>
-          <GlassHeader
-            title="IRAC Circular Compiler"
-            subtitle="Compile raw circular clauses into REVIEW_PENDING AST drafts or load verified packs."
-          />
-
-          <div className="mt-3.5 flex flex-wrap items-center gap-1.5 border-b border-(--glass-edge) pb-3.5">
-            {DEFAULT_PACKS.map((p) => (
-              <button
-                key={p.path}
-                type="button"
-                disabled={submitting}
-                onClick={() => handleLoadPack(p.path)}
-                className={SOFT_PILL_BTN_CLS}
-              >
-                + {p.label}
-              </button>
-            ))}
-          </div>
-
-          <form onSubmit={handleIngest} className="mt-4 space-y-3">
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div>
-                <label className="mb-1 block text-xs font-medium text-(--ink-sage-muted)" htmlFor="rule-id-in">
-                  Rule Identifier
-                </label>
-                <input
-                  id="rule-id-in"
-                  value={ruleId}
-                  onChange={(e) => setRuleId(e.target.value)}
-                  className={`${INPUT_CLS} font-mono text-xs`}
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium text-(--ink-sage-muted)" htmlFor="rule-cit-in">
-                  Statutory Citation
-                </label>
-                <input
-                  id="rule-cit-in"
-                  value={citationRef}
-                  onChange={(e) => setCitationRef(e.target.value)}
-                  className={`${INPUT_CLS} text-xs`}
-                />
-              </div>
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-(--ink-sage-muted)" htmlFor="rule-title-in">
-                Provision Title
-              </label>
-              <input
-                id="rule-title-in"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                className={INPUT_CLS}
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-(--ink-sage-muted)" htmlFor="rule-text-in">
-                Circular Source Text
-              </label>
-              <textarea
-                id="rule-text-in"
-                rows={4}
-                value={rawContent}
-                onChange={(e) => setRawContent(e.target.value)}
-                className={INPUT_CLS}
-              />
-            </div>
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-              <span className="text-xs text-(--ink-sage-muted)">
-                Local <span className="font-mono">qwen2.5:7b</span>
-              </span>
-              <button type="submit" disabled={submitting} className={DARK_PILL_BTN_CLS}>
-                <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                {submitting ? "Compiling…" : "Compile & Queue Draft"}
-              </button>
-            </div>
-          </form>
+    <div className="wb-view-enter space-y-5">
+      {notice && (
+        <div
+          role="status"
+          className="wb-item-enter flex items-center justify-between gap-3 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] px-4 py-2.5 text-xs font-bold text-[#065F46]"
+        >
+          <span>{notice}</span>
+          <button
+            type="button"
+            onClick={() => setNotice(null)}
+            className="cursor-pointer rounded-full border border-[#A7F3D0] bg-white px-2.5 py-0.5 text-[11px] font-bold text-[#065F46] hover:bg-emerald-50"
+          >
+            Dismiss
+          </button>
         </div>
-      </section>
+      )}
 
-      {/* Center Column: Orbital AST Readiness Dial + Active Bitemporal Rules Ledger */}
-      <div className="space-y-5 lg:col-span-4">
-        <section className="glass-sheet flex flex-col items-center rounded-[24px] p-5 text-center">
-          <div className="flex w-full items-center justify-between text-left">
-            <div>
-              <h3 className="text-sm font-semibold text-(--ink-pine)">AST Interchange Ring</h3>
-              <p className="text-xs text-(--ink-sage-muted)">Live Caffeine rule coverage</p>
-            </div>
-            <span className="rounded-full bg-white/80 px-2.5 py-1 font-mono text-[11px] font-medium text-(--ink-sage-muted)">
-              {backendOnline ? `${totalKnownRules} versions` : "Offline"}
-            </span>
-          </div>
-
-          <div className="relative my-3.5 flex h-40 w-40 items-center justify-center rounded-full border border-white/90 bg-linear-to-b from-white/75 to-[#dae4db]/70 shadow-[inset_0_2px_10px_rgba(255,255,255,0.9),0_12px_28px_-10px_rgba(45,68,53,0.18)]">
-            <svg viewBox="0 0 150 150" className="absolute inset-0 h-full w-full -rotate-90" aria-hidden="true">
-              <circle cx="75" cy="75" r="62" fill="none" stroke="rgba(61, 82, 69, 0.14)" strokeWidth="6" />
-              <circle
-                cx="75"
-                cy="75"
-                r="62"
-                fill="none"
-                stroke="#3d5245"
-                strokeWidth="6"
-                strokeLinecap="round"
-                strokeDasharray={ringCircumference}
-                strokeDashoffset={ringOffset}
-              />
-            </svg>
-            <div className="z-10">
-              <span className="block text-[11px] font-medium text-(--ink-sage-muted)">Active AST Gate</span>
-              <strong className="mt-0.5 block font-mono text-3xl font-light text-(--ink-pine)">
-                {activeRatio === null ? "—" : `${activeRatio}%`}
-              </strong>
-              <span
-                className={`mt-1 inline-flex items-center gap-1 text-xs ${
-                  backendOnline ? "text-(--sage-pass)" : "text-(--terracotta-text)"
-                }`}
-              >
-                <span
-                  className={`h-1.5 w-1.5 rounded-full ${backendOnline ? "bg-(--sage-pass)" : "bg-(--terracotta)"}`}
-                  aria-hidden="true"
-                />
-                {backendOnline ? (
-                  <>
-                    <span className="font-mono">{active.length}</span> active
-                  </>
-                ) : (
-                  "API offline"
-                )}
-              </span>
-            </div>
-          </div>
-
-          <div className="grid w-full grid-cols-2 gap-2.5 text-left">
-            <button
-              type="button"
-              onClick={() => onNavigate("docs")}
-              className="signal-transition rounded-2xl border border-(--glass-edge) bg-white/65 px-3 py-2 hover:bg-white"
-            >
-              <span className="block text-[11px] text-(--ink-sage-muted)">Doc Exceptions</span>
-              <span
-                className={`font-mono text-sm font-semibold ${
-                  !backendOnline || overview.docExceptionCount > 0 ? "text-(--terracotta-text)" : "text-(--ink-pine)"
-                }`}
-              >
-                {backendOnline ? `${overview.docExceptionCount} flagged` : "— Offline"}
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigate("batches")}
-              className="signal-transition rounded-2xl border border-(--glass-edge) bg-white/65 px-3 py-2 hover:bg-white"
-            >
-              <span className="block text-[11px] text-(--ink-sage-muted)">Keyset Batches</span>
-              <span className="font-mono text-sm font-semibold text-(--ink-pine)">
-                {backendOnline ? `${overview.batchRunCount} runs` : "— Offline"}
-              </span>
-            </button>
-          </div>
-        </section>
-
-        <section className="glass-sheet rounded-[24px] p-5">
-          <GlassHeader
-            title={`Active Bitemporal Rules (${backendOnline ? active.length : "—"})`}
-            titleIcon={<CheckCircle2 className="h-4 w-4 text-(--sage-pass)" aria-hidden="true" />}
-            subtitle="Deterministic RuleNode ASTs running in memory."
-          />
-          {loading ? (
-            <TableSkeleton rows={3} />
-          ) : active.length === 0 ? (
-            <SectionEmpty
-              message={
-                backendOnline
-                  ? "No active rules loaded yet."
-                  : "Connect Spring Core (:8080) to inspect active bitemporal rules."
-              }
-              actionLabel={backendOnline ? "Load RBI KFS Pack" : undefined}
-              onAction={backendOnline ? () => handleLoadPack(DEFAULT_PACKS[0].path) : undefined}
-            />
-          ) : (
-            <ul className="scroll-thin mt-3 max-h-[250px] divide-y divide-(--glass-edge) overflow-y-auto pr-1 text-xs">
-              {active.map((r) => (
-                <li key={r.ruleVersionId} className="flex items-center justify-between gap-2 py-2.5">
-                  <div className="min-w-0">
-                    <span className="block truncate font-mono font-semibold text-(--ink-pine)">
-                      {r.ruleId} v{r.versionNum}
-                    </span>
-                    <span className="text-(--ink-sage-muted)">
-                      {r.jurisdiction} · <span className="font-mono">{r.validFrom ?? "—"}</span>
-                    </span>
-                  </div>
+      <WorkspaceSplit
+        ratio="6/6"
+        primary={
+          <>
+            <SurfaceCard
+              title="Add Custom Rule or Regulation"
+              highlightWord="Rule or Regulation"
+              subtitle="Write, paste, or upload any circular, RBI guideline, or internal policy."
+              actions={
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".txt,.md,.csv,.text"
+                    className="hidden"
+                    onChange={(e) => void handleFileUpload(e)}
+                  />
                   <button
                     type="button"
                     disabled={submitting}
-                    onClick={() => handleTransition(r.ruleVersionId, "repeal")}
-                    className="shrink-0 rounded-full border border-(--brick-fail)/25 bg-(--brick-fail-tint) px-3 py-1 text-xs font-medium text-(--brick-fail) hover:bg-(--brick-fail) hover:text-white disabled:opacity-45"
+                    onClick={() => fileInputRef.current?.click()}
+                    className={SOFT_PILL_BTN_CLS}
                   >
-                    Repeal
+                    <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Upload Text File</span>
                   </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      </div>
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={handleFillExample}
+                    className={SOFT_PILL_BTN_CLS}
+                  >
+                    <Sparkles className="h-3.5 w-3.5 text-[#1D4ED8]" aria-hidden="true" />
+                    <span>Try Example</span>
+                  </button>
+                </div>
+              }
+            >
+              <form onSubmit={handleIngest} className="space-y-3.5">
+                <FieldGroup label="Rule or Regulation Name" htmlFor="rule-title-in">
+                  <input
+                    id="rule-title-in"
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    placeholder="e.g. Maximum Penal Interest & Late Fee Cap"
+                    className={INPUT_CLS}
+                  />
+                </FieldGroup>
 
-      {/* Right Deep Moss Frosted Drawer: Human Review Gate with Reviewer Sign-Off */}
-      <aside className="glass-moss flex flex-col justify-between rounded-[26px] p-5 lg:col-span-4">
-        <div>
-          <GlassHeader
-            dark
-            title={`Review Queue (${backendOnline ? queue.length : "—"})`}
-            titleIcon={<ShieldAlert className="h-4 w-4 text-white/90" aria-hidden="true" />}
-            subtitle="Draft ASTs remain quarantined until signed off and activated."
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <FieldGroup label="Issued By" htmlFor="rule-issuer-in">
+                    <select
+                      id="rule-issuer-in"
+                      value={issuer}
+                      onChange={(e) => setIssuer(e.target.value)}
+                      className={INPUT_CLS}
+                    >
+                      <option value="RBI">RBI (Reserve Bank)</option>
+                      <option value="STATE_GOVT">State Government</option>
+                      <option value="COMPANY_POLICY">Company Policy</option>
+                      <option value="SEBI">SEBI / Sectoral</option>
+                    </select>
+                  </FieldGroup>
+
+                  <FieldGroup label="Applies To" htmlFor="rule-state-in">
+                    <select
+                      id="rule-state-in"
+                      value={jurisdiction}
+                      onChange={(e) => setJurisdiction(e.target.value)}
+                      className={INPUT_CLS}
+                    >
+                      <option value="ALL">All States (Central)</option>
+                      <option value="MH">Maharashtra (MH)</option>
+                      <option value="KA">Karnataka (KA)</option>
+                      <option value="DL">Delhi (DL)</option>
+                      <option value="TN">Tamil Nadu (TN)</option>
+                      <option value="GJ">Gujarat (GJ)</option>
+                    </select>
+                  </FieldGroup>
+
+                  <FieldGroup label="Effective Date" htmlFor="rule-date-in">
+                    <input
+                      id="rule-date-in"
+                      type="date"
+                      value={validFrom}
+                      onChange={(e) => setValidFrom(e.target.value)}
+                      className={`${INPUT_CLS} font-mono text-xs`}
+                    />
+                  </FieldGroup>
+                </div>
+
+                <FieldGroup label="Rule or Regulation Text" htmlFor="rule-text-in">
+                  <textarea
+                    id="rule-text-in"
+                    rows={4}
+                    value={rawContent}
+                    onChange={(e) => setRawContent(e.target.value)}
+                    placeholder="Paste or type the full rule clause here (e.g. For retail lenders in MH, stated APR shall not exceed 18% simple interest per annum)..."
+                    className={INPUT_CLS}
+                  />
+                </FieldGroup>
+
+                <TraceDisclosure label="Rule code & source reference (optional)">
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <FieldGroup label="Rule Code" htmlFor="rule-id-in">
+                      <input
+                        id="rule-id-in"
+                        value={ruleId}
+                        onChange={(e) => setRuleId(e.target.value)}
+                        placeholder="Auto-generated if blank"
+                        className={`${INPUT_CLS} font-mono text-xs`}
+                      />
+                    </FieldGroup>
+                    <FieldGroup label="Category" htmlFor="rule-pack-in">
+                      <select
+                        id="rule-pack-in"
+                        value={domainPack}
+                        onChange={(e) => setDomainPack(e.target.value)}
+                        className={`${INPUT_CLS} text-xs`}
+                      >
+                        <option value="LENDING_CAP">Interest &amp; Fee Caps</option>
+                        <option value="KFS_DISCLOSURE">Key Fact Disclosure</option>
+                        <option value="FAIR_PRACTICE">Fair Practice</option>
+                        <option value="INTERNAL_POLICY">Company Policy</option>
+                      </select>
+                    </FieldGroup>
+                    <FieldGroup label="Source Reference" htmlFor="rule-cit-in">
+                      <input
+                        id="rule-cit-in"
+                        value={citationRef}
+                        onChange={(e) => setCitationRef(e.target.value)}
+                        placeholder="e.g. Circular 2026/Sec 4"
+                        className={`${INPUT_CLS} text-xs`}
+                      />
+                    </FieldGroup>
+                  </div>
+                </TraceDisclosure>
+
+                <div className="flex items-center justify-end pt-1">
+                  <button type="submit" disabled={submitting} className={DARK_PILL_BTN_CLS}>
+                    <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                    {submitting ? "Adding Rule…" : "Add Rule or Regulation"}
+                  </button>
+                </div>
+              </form>
+            </SurfaceCard>
+
+            <SurfaceCard
+              title="Built-in Rule Packs"
+              highlightWord="Rule Packs"
+              titleIcon={<PackagePlus className="h-4 w-4 text-[#1D4ED8]" aria-hidden="true" />}
+              subtitle="One click adds ready-made official regulations directly into Active Rules."
+            >
+              <div className="flex flex-wrap items-center gap-2">
+                {DEFAULT_PACKS.map((p) => (
+                  <button
+                    key={p.path}
+                    type="button"
+                    disabled={submitting}
+                    onClick={() => handleLoadPack(p.label, p.path)}
+                    className={SOFT_PILL_BTN_CLS}
+                  >
+                    + {p.label}
+                  </button>
+                ))}
+              </div>
+            </SurfaceCard>
+
+            <SurfaceCard
+              title={`Active Rules (${backendOnline ? active.length : "—"})`}
+              highlightWord="Active Rules"
+              titleIcon={<CheckCircle2 className="h-4 w-4 text-[#059669]" aria-hidden="true" />}
+              actions={
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onNavigate("docs")}
+                    className="cursor-pointer rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-[11px] font-bold text-slate-700 hover:border-blue-300 hover:text-[#1D4ED8]"
+                  >
+                    {backendOnline ? overview.docExceptionCount : "—"} Doc Flags
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate("batches")}
+                    className="cursor-pointer rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-[11px] font-bold text-slate-700 hover:border-blue-300 hover:text-[#1D4ED8]"
+                  >
+                    {backendOnline ? overview.batchRunCount : "—"} Batches
+                  </button>
+                </div>
+              }
+            >
+              {loading ? (
+                <TableSkeleton rows={3} />
+              ) : active.length === 0 ? (
+                <SectionEmpty
+                  message={
+                    backendOnline
+                      ? "No active rules yet. Load a built-in pack or add a custom rule above."
+                      : "Connect to the service to view active rules."
+                  }
+                  actionLabel={backendOnline ? "Load RBI KFS 2025" : undefined}
+                  onAction={
+                    backendOnline
+                      ? () => handleLoadPack(DEFAULT_PACKS[0].label, DEFAULT_PACKS[0].path)
+                      : undefined
+                  }
+                />
+              ) : (
+                <ul className="scroll-thin max-h-[290px] divide-y divide-slate-100 overflow-y-auto pr-1 text-xs">
+                  {active.map((r) => (
+                    <li
+                      key={r.ruleVersionId}
+                      className="wb-item-enter flex items-center justify-between gap-2 py-2.5"
+                    >
+                      <div className="min-w-0">
+                        <span className="block truncate font-bold text-slate-900">
+                          {r.title || r.ruleId}
+                        </span>
+                        <span className="text-slate-500">
+                          <span className="font-mono text-[11px]">{r.ruleId} v{r.versionNum}</span> ·{" "}
+                          {r.jurisdiction} · {r.validFrom ?? "—"}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        onClick={() => handleTransition(r.ruleVersionId, "repeal")}
+                        className="min-h-[36px] shrink-0 cursor-pointer rounded-full border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-1 text-xs font-bold text-[#991B1B] hover:bg-red-100 disabled:opacity-45"
+                      >
+                        Remove
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </SurfaceCard>
+          </>
+        }
+        secondary={
+          <SurfaceCard
+            title={`Waiting Approval (${backendOnline ? queue.length : "—"})`}
+            highlightWord="Approval"
+            titleIcon={<ShieldCheck className="h-4 w-4 text-[#1D4ED8]" aria-hidden="true" />}
+            subtitle="New custom rules appear here for one-click review before going live."
             actions={
               !backendOnline ? (
-                <VerdictPill dark status="Offline" />
+                <VerdictPill status="Offline" />
               ) : queue.length === 0 ? (
-                <VerdictPill dark status="Clear" />
+                <VerdictPill status="Clear" />
               ) : undefined
             }
-          />
-
-          <div className="mt-3.5 flex items-center gap-2.5 border-b border-white/15 pb-3.5">
-            <label className="shrink-0 text-xs font-medium text-(--ink-moss-muted)" htmlFor="reviewer-input">
-              Reviewer
-            </label>
-            <input
-              id="reviewer-input"
-              value={reviewer}
-              onChange={(e) => setReviewer(e.target.value)}
-              className="signal-transition w-full rounded-xl border border-white/25 bg-(--moss-well) px-3 py-1.5 font-mono text-xs text-white focus:border-white focus:outline-none"
-            />
-          </div>
-
-          {loading ? (
-            <div className="mt-4 space-y-2.5" aria-busy="true">
-              <div className="h-20 rounded-2xl bg-white/15 animate-pulse" />
+            bodyClassName="space-y-4 p-5"
+          >
+            <div className="flex items-center gap-3 border-b border-slate-100 pb-4">
+              <label className="shrink-0 text-xs font-bold text-slate-700" htmlFor="reviewer-input">
+                Reviewer Name
+              </label>
+              <input
+                id="reviewer-input"
+                value={reviewer}
+                onChange={(e) => setReviewer(e.target.value)}
+                className={`${INPUT_CLS} text-xs`}
+              />
             </div>
-          ) : queue.length === 0 ? (
-            <div className="mt-4 rounded-2xl border border-white/15 bg-(--moss-well) p-4">
-              <span className="block text-xs font-medium text-white">
-                {backendOnline ? "No drafts await sign-off" : "Review gate unreachable"}
-              </span>
-              <p className="mt-1 text-xs leading-relaxed text-(--ink-moss-muted)">
-                Compile a circular or load a statutory pack on the left to review AST calibration metrics before activation.
-              </p>
-            </div>
-          ) : (
-            <ul className="scroll-thin mt-4 max-h-[340px] space-y-3 overflow-y-auto pr-1">
-              {queue.map((r) => {
-                const metricPairs = parseCompileMetrics(r.compileMetricsJson);
-                return (
-                  <li
-                    key={r.ruleVersionId}
-                    className="rounded-2xl border border-white/20 bg-(--moss-well) p-4 text-xs text-white"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-mono font-semibold">
-                        {r.ruleId} v{r.versionNum}
-                      </span>
-                      <VerdictPill dark status={r.status} />
-                    </div>
-                    <p className="mt-1 text-(--ink-moss-muted)">
-                      <FileCode2 className="mr-1 inline h-3.5 w-3.5" aria-hidden="true" />
-                      {r.citationRef} — {r.title}
-                    </p>
-                    {metricPairs ? (
-                      <dl className="mt-2.5 grid grid-cols-3 gap-2 border-t border-white/15 pt-2.5">
-                        {metricPairs.map(([label, val]) => (
-                          <div key={label}>
-                            <dt className="text-[10px] text-(--ink-moss-muted)">{label}</dt>
-                            <dd className="font-mono text-xs font-semibold text-white">{val}</dd>
-                          </div>
-                        ))}
-                      </dl>
-                    ) : (
-                      <pre className="mt-2 overflow-x-auto rounded-xl bg-(--moss-well) p-2.5 text-[11px] text-white/95">
-                        {r.compileMetricsJson || "{}"}
-                      </pre>
-                    )}
-                    <div className="mt-3 flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        disabled={submitting}
-                        onClick={() => handleTransition(r.ruleVersionId, "approve")}
-                        className="rounded-full border border-white/30 bg-white/15 px-3 py-1.5 text-xs font-medium text-white hover:bg-white/25 disabled:opacity-50"
-                      >
-                        Approve Sign-Off
-                      </button>
-                      <button
-                        type="button"
-                        disabled={submitting}
-                        onClick={() => handleTransition(r.ruleVersionId, "activate")}
-                        className={MOSS_PILL_BTN_CLS}
-                      >
-                        Activate Live Rule
-                      </button>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </div>
 
-        <div className="mt-4 border-t border-white/15 pt-3.5">
-          <div className="flex items-end justify-between gap-2 text-xs text-(--ink-moss-muted)">
-            <span>Active Registry Cadence</span>
-            <span className="font-mono text-white">
-              {backendOnline ? `${active.length} active / ${queue.length} queued` : "— offline"}
-            </span>
-          </div>
-          <div className="mt-2 flex h-7 items-end gap-1" aria-hidden="true">
-            {Array.from({ length: 18 }).map((_, idx) => {
-              const hot = backendOnline && idx >= 12 && (queue.length > 0 || overview.docExceptionCount > 0);
-              const h = !backendOnline ? 14 : ((idx * 7 + active.length * 3) % 65) + 30;
-              return (
-                <span
-                  key={idx}
-                  style={{ height: `${h}%` }}
-                  className={`flex-1 rounded-t-sm ${
-                    !backendOnline ? "bg-white/25" : hot ? "bg-[#e78b68]" : "bg-white/50"
-                  }`}
-                />
-              );
-            })}
-          </div>
-        </div>
-      </aside>
+            {loading ? (
+              <TableSkeleton rows={3} />
+            ) : queue.length === 0 ? (
+              <SectionEmpty
+                message={
+                  backendOnline
+                    ? "No rules waiting for approval. Add a custom rule on the left to review it here."
+                    : "Review queue unavailable while offline."
+                }
+              />
+            ) : (
+              <ul className="scroll-thin max-h-[540px] space-y-3 overflow-y-auto pr-1">
+                {queue.map((r) => {
+                  const metricPairs = parseCompileMetrics(r.compileMetricsJson);
+                  return (
+                    <li
+                      key={r.ruleVersionId}
+                      className="wb-item-enter ft-well rounded-xl p-4 text-xs text-slate-900"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-sm font-bold text-slate-900">
+                          {r.title || r.ruleId}
+                        </span>
+                        <VerdictPill status={r.status} />
+                      </div>
+                      <p className="mt-1 font-medium text-slate-600">
+                        <FileText className="mr-1 inline h-3.5 w-3.5 text-[#1D4ED8]" aria-hidden="true" />
+                        {r.citationRef} ·{" "}
+                        <span className="font-mono text-[11px] text-slate-500">
+                          {r.ruleId} v{r.versionNum} ({r.jurisdiction})
+                        </span>
+                      </p>
+
+                      <div className="mt-3">
+                        <TraceDisclosure
+                          label="Quality checks"
+                          badge={metricPairs ? `${metricPairs.length} checks` : "Details"}
+                        >
+                          {metricPairs ? (
+                            <dl className="grid grid-cols-3 gap-2">
+                              {metricPairs.map(([label, val]) => (
+                                <div key={label} className="rounded-lg border border-slate-200 bg-white p-2">
+                                  <dt className="text-[10px] font-bold uppercase text-slate-500">
+                                    {label}
+                                  </dt>
+                                  <dd className="font-mono text-xs font-extrabold text-slate-900">
+                                    {val}
+                                  </dd>
+                                </div>
+                              ))}
+                            </dl>
+                          ) : (
+                            <pre className="overflow-x-auto font-mono text-[11px] text-slate-800">
+                              {r.compileMetricsJson || "{}"}
+                            </pre>
+                          )}
+                        </TraceDisclosure>
+                      </div>
+
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          disabled={submitting}
+                          onClick={() => handleTransition(r.ruleVersionId, "approve")}
+                          className={SOFT_PILL_BTN_CLS}
+                        >
+                          Approve
+                        </button>
+                        <button
+                          type="button"
+                          disabled={submitting}
+                          onClick={() => handleTransition(r.ruleVersionId, "activate")}
+                          className={MOSS_PILL_BTN_CLS}
+                        >
+                          Approve &amp; Go Live
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </SurfaceCard>
+        }
+      />
     </div>
   );
 }

@@ -7,13 +7,16 @@ import {
 } from "../lib/api";
 import {
   DARK_PILL_BTN_CLS,
-  GlassHeader,
+  FieldGroup,
   INPUT_CLS,
   MOSS_PILL_BTN_CLS,
   SOFT_PILL_BTN_CLS,
   SectionEmpty,
+  SurfaceCard,
   TableSkeleton,
+  TraceDisclosure,
   VerdictPill,
+  WorkspaceSplit,
 } from "./ui";
 
 interface Props {
@@ -91,7 +94,9 @@ export function ChangeDiffView({ onError, onDataChanged }: Props) {
     try {
       const parsedFacts = JSON.parse(remediateFactsJson) as Record<string, unknown>;
       setRemediateRes(
-        await complianceApi.remediateFactsZ3(remediateVersionId.trim(), parsedFacts, ["operating_state"])
+        await complianceApi.remediateFactsZ3(remediateVersionId.trim(), parsedFacts, [
+          "operating_state",
+        ])
       );
     } catch (err) {
       onError((err as Error).message);
@@ -110,201 +115,243 @@ export function ChangeDiffView({ onError, onDataChanged }: Props) {
   }
 
   return (
-    <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-      {/* Left Alabaster Parameter Card & Diff Ledger */}
-      <div className="space-y-5 lg:col-span-7">
-        <section className="glass-sheet rounded-[24px] p-6">
-          <GlassHeader
-            title="Amendment Replay & Cross-Surface Diff"
-            subtitle="Re-evaluates pinned document facts and Keyset batches cleanly into linked child rows without mutating historical v1 verdicts."
-          />
-          <form onSubmit={handleRunDiff} className="mt-4 space-y-3.5">
-            <div className="grid gap-3 sm:grid-cols-12">
-              <div className="sm:col-span-5">
-                <label className="mb-1 block text-xs font-medium text-(--ink-sage-muted)" htmlFor="diff-rule">
-                  Rule Identifier
-                </label>
-                <input
-                  id="diff-rule"
-                  value={ruleId}
-                  onChange={(e) => setRuleId(e.target.value)}
-                  className={`${INPUT_CLS} font-mono text-xs`}
-                />
+    <WorkspaceSplit
+      ratio="7/5"
+      primary={
+        <>
+          <SurfaceCard
+            title="Compare Rule Versions"
+            highlightWord="Rule Versions"
+            subtitle="See how a rule change affects saved documents and customer batches before going live."
+          >
+            <form onSubmit={handleRunDiff} className="space-y-3.5">
+              <div className="grid gap-3 sm:grid-cols-12">
+                <div className="sm:col-span-5">
+                  <FieldGroup label="Rule Code" htmlFor="diff-rule">
+                    <input
+                      id="diff-rule"
+                      value={ruleId}
+                      onChange={(e) => setRuleId(e.target.value)}
+                      className={`${INPUT_CLS} font-mono text-xs`}
+                    />
+                  </FieldGroup>
+                </div>
+                <div className="sm:col-span-2">
+                  <FieldGroup label="Old Ver" htmlFor="diff-v1">
+                    <input
+                      id="diff-v1"
+                      type="number"
+                      min={1}
+                      value={fromVer}
+                      onChange={(e) => setFromVer(Number(e.target.value))}
+                      className={`${INPUT_CLS} font-mono text-xs`}
+                    />
+                  </FieldGroup>
+                </div>
+                <div className="sm:col-span-2">
+                  <FieldGroup label="New Ver" htmlFor="diff-v2">
+                    <input
+                      id="diff-v2"
+                      type="number"
+                      min={1}
+                      value={toVer}
+                      onChange={(e) => setToVer(Number(e.target.value))}
+                      className={`${INPUT_CLS} font-mono text-xs`}
+                    />
+                  </FieldGroup>
+                </div>
+                <div className="sm:col-span-3">
+                  <FieldGroup label="Company (optional)" htmlFor="diff-co">
+                    <input
+                      id="diff-co"
+                      value={companyId}
+                      onChange={(e) => setCompanyId(e.target.value)}
+                      placeholder="All companies"
+                      className={`${INPUT_CLS} text-xs`}
+                    />
+                  </FieldGroup>
+                </div>
               </div>
-              <div className="sm:col-span-2">
-                <label className="mb-1 block text-xs font-medium text-(--ink-sage-muted)" htmlFor="diff-v1">
-                  Baseline Ver
-                </label>
-                <input
-                  id="diff-v1"
-                  type="number"
-                  min={1}
-                  value={fromVer}
-                  onChange={(e) => setFromVer(Number(e.target.value))}
-                  className={`${INPUT_CLS} font-mono text-xs`}
-                />
+
+              <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                <button type="submit" disabled={busy} className={DARK_PILL_BTN_CLS}>
+                  <GitCompare className="h-3.5 w-3.5" aria-hidden="true" />
+                  Compare Versions
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handleAnalyzeZ3}
+                  className={SOFT_PILL_BTN_CLS}
+                >
+                  <Sparkles className="h-3.5 w-3.5 text-[#1D4ED8]" aria-hidden="true" />
+                  Check for Conflicts
+                </button>
               </div>
-              <div className="sm:col-span-2">
-                <label className="mb-1 block text-xs font-medium text-(--ink-sage-muted)" htmlFor="diff-v2">
-                  Amended Ver
-                </label>
-                <input
-                  id="diff-v2"
-                  type="number"
-                  min={1}
-                  value={toVer}
-                  onChange={(e) => setToVer(Number(e.target.value))}
-                  className={`${INPUT_CLS} font-mono text-xs`}
-                />
+            </form>
+          </SurfaceCard>
+
+          <SurfaceCard
+            title={`Past Comparisons (${diffs.length})`}
+            highlightWord="Comparisons"
+            subtitle={items.length > 0 ? `${items.length} changed items loaded.` : undefined}
+            bodyClassName="space-y-4 p-5"
+          >
+            {loading ? (
+              <TableSkeleton rows={3} />
+            ) : diffs.length === 0 ? (
+              <SectionEmpty message="No rule comparisons run yet." />
+            ) : (
+              <div className="ft-table-wrap scroll-thin rounded-xl">
+                <table className="ft-table">
+                  <thead>
+                    <tr>
+                      <th>Rule &amp; Versions</th>
+                      <th>Docs / Rows</th>
+                      <th>Changed</th>
+                      <th className="text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {diffs.map((d) => (
+                      <tr key={d.diffId}>
+                        <td className="font-mono font-bold text-slate-900">
+                          {d.ruleId} (v{d.fromVersion} → v{d.toVersion})
+                        </td>
+                        <td className="font-mono text-xs font-semibold text-slate-600">
+                          {d.totalDocDiffs} / {d.totalBatchDiffs}
+                        </td>
+                        <td>
+                          <span
+                            className={`rounded-full px-2.5 py-0.5 font-mono text-xs font-bold ring-1 ${
+                              d.changedCount > 0
+                                ? "bg-[#FEF2F2] text-[#991B1B] ring-[#FECACA]"
+                                : "bg-[#ECFDF5] text-[#065F46] ring-[#A7F3D0]"
+                            }`}
+                          >
+                            {d.changedCount}
+                          </span>
+                        </td>
+                        <td className="text-right">
+                          <button
+                            type="button"
+                            onClick={() => loadDiff(d.diffId)}
+                            className="inline-flex min-h-[36px] cursor-pointer items-center rounded-full border border-blue-200 bg-[#EFF6FF] px-3 py-1 text-xs font-bold text-[#1D4ED8] hover:bg-blue-100"
+                          >
+                            View Changes
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
-              <div className="sm:col-span-3">
-                <label className="mb-1 block text-xs font-medium text-(--ink-sage-muted)" htmlFor="diff-co">
-                  Company (opt)
-                </label>
-                <input
-                  id="diff-co"
-                  value={companyId}
-                  onChange={(e) => setCompanyId(e.target.value)}
-                  placeholder="All Entities"
-                  className={`${INPUT_CLS} font-mono text-xs`}
-                />
+            )}
+
+            {items.length > 0 && (
+              <TraceDisclosure
+                label={`Changed Items (${items.length})`}
+                badge="RESULTS"
+                defaultOpen
+              >
+                <ul className="scroll-thin max-h-64 divide-y divide-slate-100 overflow-y-auto text-xs">
+                  {items.map((it) => (
+                    <li key={it.itemId} className="wb-item-enter py-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-mono font-bold text-slate-900">
+                          {it.surface} · {it.ruleId}
+                        </span>
+                        <VerdictPill
+                          status={it.changed ? it.newVerdict : `${it.oldVerdict} (UNCHANGED)`}
+                        />
+                      </div>
+                      <p className="mt-1 text-slate-600">{it.deltaSummary}</p>
+                    </li>
+                  ))}
+                </ul>
+              </TraceDisclosure>
+            )}
+          </SurfaceCard>
+        </>
+      }
+      secondary={
+        <>
+          <SurfaceCard
+            title="Conflict Check"
+            highlightWord="Conflict"
+            actions={
+              z3Result ? (
+                <VerdictPill status={String(z3Result.status ?? "SAT")} />
+              ) : undefined
+            }
+          >
+            {z3Result ? (
+              <div className="wb-item-enter space-y-3">
+                <p className="text-xs leading-relaxed text-slate-700">
+                  {String(
+                    z3Result.summary ??
+                      z3Result.message ??
+                      "Finished checking whether these rule versions contradict each other."
+                  )}
+                </p>
+                <TraceDisclosure label="Technical details">
+                  <pre className="max-h-64 overflow-x-auto font-mono text-xs font-medium text-slate-800">
+                    {JSON.stringify(z3Result, null, 2)}
+                  </pre>
+                </TraceDisclosure>
               </div>
-            </div>
+            ) : (
+              <SectionEmpty message='Click "Check for Conflicts" on the left to test if two rule versions contradict each other.' />
+            )}
+          </SurfaceCard>
 
-            <div className="flex flex-wrap items-center gap-2.5 pt-1">
-              <button type="submit" disabled={busy} className={DARK_PILL_BTN_CLS}>
-                <GitCompare className="h-3.5 w-3.5" aria-hidden="true" />
-                Re-Run Docs &amp; Keyset Batch Diff
-              </button>
-              <button type="button" disabled={busy} onClick={handleAnalyzeZ3} className={SOFT_PILL_BTN_CLS}>
-                <Sparkles className="h-3.5 w-3.5 text-(--terracotta-text)" aria-hidden="true" />
-                Run Z3 Consistency &amp; Witness Check
-              </button>
-            </div>
-          </form>
-        </section>
-
-        <section className="glass-sheet rounded-[24px] p-6">
-          <GlassHeader
-            title={`Diff Runs (${diffs.length}) & Verdict Transitions (${items.length})`}
-            subtitle="Inspect v1 to v2 flips cleanly across saved evaluation histories."
-          />
-          {loading ? (
-            <TableSkeleton rows={3} />
-          ) : diffs.length === 0 ? (
-            <SectionEmpty message="No cross-surface change-diffs executed yet." />
-          ) : (
-            <ul className="mt-3 divide-y divide-(--glass-edge) text-xs">
-              {diffs.map((d) => (
-                <li key={d.diffId} className="flex flex-wrap items-center justify-between gap-2 py-3">
-                  <div>
-                    <span className="font-mono font-semibold text-(--ink-pine)">
-                      {d.ruleId} (v{d.fromVersion} &rarr; v{d.toVersion})
-                    </span>
-                    <p className="mt-0.5 text-(--ink-sage-muted)">
-                      Docs: <span className="font-mono">{d.totalDocDiffs}</span> · Batch:{" "}
-                      <span className="font-mono">{d.totalBatchDiffs}</span> ·{" "}
-                      <strong className={d.changedCount > 0 ? "text-(--terracotta-text)" : ""}>
-                        <span className="font-mono">{d.changedCount}</span> Flipped
-                      </strong>
-                    </p>
-                  </div>
-                  <button type="button" onClick={() => loadDiff(d.diffId)} className={SOFT_PILL_BTN_CLS}>
-                    Inspect Deltas
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-
-          {items.length > 0 && (
-            <ul className="scroll-thin mt-4 max-h-72 divide-y divide-(--glass-edge) overflow-y-auto rounded-2xl border border-(--glass-edge) bg-white/60 text-xs">
-              {items.map((it) => (
-                <li key={it.itemId} className="p-3.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-mono font-semibold text-(--ink-pine)">
-                      {it.surface} · {it.ruleId}
-                    </span>
-                    <VerdictPill status={it.changed ? it.newVerdict : `${it.oldVerdict} (UNCHANGED)`} />
-                  </div>
-                  <p className="mt-1 font-mono text-(--ink-sage-muted)">
-                    {it.deltaSummary} · Parent {it.sourceRefId.slice(0, 8)} / Child {it.newRefId.slice(0, 8)}
-                  </p>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      </div>
-
-      {/* Right Deep Moss Drawer: Z3 Solver Witness & MaxSMT Minimal Fix */}
-      <aside className="glass-moss space-y-6 rounded-[26px] p-6 lg:col-span-5">
-        <div>
-          <GlassHeader
-            dark
-            title="Z3 Satisfiability & Divergence Witness"
-            subtitle="Formal consistency analysis between baseline and candidate AST clauses."
-            actions={z3Result ? <VerdictPill dark status={String(z3Result.status ?? "SAT")} /> : undefined}
-          />
-          {z3Result ? (
-            <pre className="mt-3 overflow-x-auto rounded-2xl border border-white/15 bg-(--moss-well) p-3.5 font-mono text-xs text-white">
-              {JSON.stringify(z3Result, null, 2)}
-            </pre>
-          ) : (
-            <SectionEmpty
-              dark
-              message="Click “Run Z3 Consistency & Witness Check” to compute joint satisfiability and regression witnesses."
-            />
-          )}
-        </div>
-
-        <div className="border-t border-white/15 pt-5">
-          <GlassHeader
-            dark
-            title="MaxSMT Minimal Remediation"
-            subtitle="Computes the smallest parameter change restoring SAT compliance while locking immutable attributes."
-          />
-          <form onSubmit={handleRemediate} className="mt-4 space-y-3">
-            <div>
-              <label className="mb-1 block text-xs font-medium text-(--ink-moss-muted)" htmlFor="z3-ver">
-                Target Rule Version UUID
-              </label>
-              <input
-                id="z3-ver"
-                value={remediateVersionId}
-                onChange={(e) => setRemediateVersionId(e.target.value)}
-                placeholder="01a24c55..."
-                className="signal-transition w-full rounded-xl border border-white/25 bg-(--moss-well) px-3.5 py-2 font-mono text-xs text-white placeholder:text-white/75 focus:border-white focus:outline-none"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-(--ink-moss-muted)" htmlFor="z3-facts">
-                Input Facts JSON
-              </label>
-              <textarea
-                id="z3-facts"
-                rows={3}
-                value={remediateFactsJson}
-                onChange={(e) => setRemediateFactsJson(e.target.value)}
-                className="signal-transition w-full rounded-xl border border-white/25 bg-(--moss-well) px-3.5 py-2 font-mono text-xs text-white focus:border-white focus:outline-none"
-              />
-            </div>
-            <button
-              type="submit"
-              disabled={busy || !remediateVersionId.trim()}
-              className={MOSS_PILL_BTN_CLS}
-            >
-              <Wrench className="h-3.5 w-3.5" aria-hidden="true" />
-              Compute Minimal Fix
-            </button>
-          </form>
-          {remediateRes && (
-            <pre className="mt-4 overflow-x-auto rounded-2xl border border-white/15 bg-(--moss-well) p-3.5 font-mono text-xs text-white">
-              {JSON.stringify(remediateRes, null, 2)}
-            </pre>
-          )}
-        </div>
-      </aside>
-    </div>
+          <SurfaceCard
+            title="Smallest Fix Finder"
+            highlightWord="Fix"
+            subtitle="Test sample loan numbers to see the smallest adjustment needed to pass."
+          >
+            <TraceDisclosure label="Open fix calculator (advanced)">
+              <form onSubmit={handleRemediate} className="space-y-3 pt-1">
+                <FieldGroup label="Rule Version ID" htmlFor="z3-ver">
+                  <input
+                    id="z3-ver"
+                    value={remediateVersionId}
+                    onChange={(e) => setRemediateVersionId(e.target.value)}
+                    placeholder="Paste rule version ID"
+                    className={`${INPUT_CLS} font-mono text-xs`}
+                  />
+                </FieldGroup>
+                <FieldGroup label="Loan Details (JSON)" htmlFor="z3-facts">
+                  <textarea
+                    id="z3-facts"
+                    rows={3}
+                    value={remediateFactsJson}
+                    onChange={(e) => setRemediateFactsJson(e.target.value)}
+                    className={`${INPUT_CLS} font-mono text-xs`}
+                  />
+                </FieldGroup>
+                <button
+                  type="submit"
+                  disabled={busy || !remediateVersionId.trim()}
+                  className={MOSS_PILL_BTN_CLS}
+                >
+                  <Wrench className="h-3.5 w-3.5" aria-hidden="true" />
+                  Suggest Smallest Fix
+                </button>
+              </form>
+              {remediateRes && (
+                <div className="mt-4">
+                  <TraceDisclosure label="Suggested adjustments" defaultOpen>
+                    <pre className="max-h-56 overflow-x-auto font-mono text-xs font-medium text-slate-800">
+                      {JSON.stringify(remediateRes, null, 2)}
+                    </pre>
+                  </TraceDisclosure>
+                </div>
+              )}
+            </TraceDisclosure>
+          </SurfaceCard>
+        </>
+      }
+    />
   );
 }

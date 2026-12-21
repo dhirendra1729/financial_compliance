@@ -49,11 +49,8 @@ public class RulePackLoaderService {
             String approvedBy,
             String reviewNotes
     ) throws IOException {
-        Path resolved = Files.exists(yamlPath)
-                ? yamlPath
-                : Path.of("../..").resolve(yamlPath).normalize();
-        if (!Files.exists(resolved)) {
-            throw new IllegalArgumentException("Rule pack not found: " + yamlPath);
+        if (yamlPath == null) {
+            throw new IllegalArgumentException("yamlPath is required");
         }
         if (activateWithApproval && (approvedBy == null || approvedBy.isBlank())) {
             throw new IllegalArgumentException("approvedBy must be non-blank to approve/activate a rule pack");
@@ -61,7 +58,7 @@ public class RulePackLoaderService {
 
         Yaml yaml = new Yaml();
         Map<String, Object> pack;
-        try (InputStream in = Files.newInputStream(resolved)) {
+        try (InputStream in = openPackStream(yamlPath)) {
             pack = yaml.load(in);
         }
         if (pack == null || !pack.containsKey("rules")) {
@@ -119,6 +116,30 @@ public class RulePackLoaderService {
             }
         }
         return results;
+    }
+
+    private static InputStream openPackStream(Path yamlPath) throws IOException {
+        Path normalizedInput = yamlPath.normalize();
+        String relString = normalizedInput.toString().replace('\\', '/');
+        if (!normalizedInput.isAbsolute()) {
+            if (relString.startsWith("..") || relString.contains("/../")) {
+                throw new IllegalArgumentException("Invalid rule pack path: " + yamlPath);
+            }
+            for (Path base : List.of(Path.of(""), Path.of("../.."), Path.of("/app"))) {
+                Path candidate = base.resolve(normalizedInput).normalize();
+                if (Files.isRegularFile(candidate)) {
+                    return Files.newInputStream(candidate);
+                }
+            }
+            String resourcePath = relString.startsWith("/") ? relString : "/" + relString;
+            InputStream cpStream = RulePackLoaderService.class.getResourceAsStream(resourcePath);
+            if (cpStream != null) {
+                return cpStream;
+            }
+        } else if (Files.isRegularFile(normalizedInput)) {
+            return Files.newInputStream(normalizedInput);
+        }
+        throw new IllegalArgumentException("Rule pack not found: " + yamlPath);
     }
 
     private static String sha256Hex(String input) {

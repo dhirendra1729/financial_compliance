@@ -6,16 +6,27 @@ import asyncio
 import hashlib
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
-from fastapi import Depends, FastAPI, Header, HTTPException, status
-from pydantic import BaseModel, ConfigDict, Field
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, status
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 from app.compiler.clause_segmenter import segment_clauses
+from app.compiler.demo_parser import parse_plain_english_demo
 from app.compiler.irac_compiler import CompiledClauseArtifact, compile_clause_with_repair
 from app.compiler.metrics_scorer import score_compiled_clauses
 from app.config import Settings, get_settings
 from app.extractor.span_extractor import extract_verified_document_facts
+from app.gateway.dispatcher import (
+    DispatchContext,
+    LlmGatewayError,
+    LlmMode,
+    ProviderDialect,
+    configure_safe_loggers,
+    test_byok_connection,
+)
 from app.ingestion.subprocess_docling import extract_document
 from app.rag.qa_synthesizer import RetrievedChunkInput, synthesize_grounded_answer
 from app.solver.z3_verifier import (
@@ -112,8 +123,39 @@ def require_internal_token(
         )
 
 
+def resolve_dispatch_context(
+    x_kfs_llm_mode: str | None = Header(default=None),
+    x_kfs_byok_dialect: str | None = Header(default=None),
+    x_kfs_byok_provider: str | None = Header(default=None),
+    x_kfs_byok_base_url: str | None = Header(default=None),
+    x_kfs_byok_model: str | None = Header(default=None),
+    x_kfs_byok_api_key: str | None = Header(default=None),
+) -> DispatchContext:
+    raw_mode = (x_kfs_llm_mode or "LOCAL_OLLAMA").strip().upper()
+    mode: LlmMode = "BYOK_API" if raw_mode == "BYOK_API" else "LOCAL_OLLAMA"
+    if mode == "LOCAL_OLLAMA":
+        return DispatchContext(mode="LOCAL_OLLAMA")
+
+    # Java PythonLlmClientConfig emits X-Kfs-Byok-Dialect; accept X-Kfs-Byok-Provider as fallback.
+    raw_dialect = (x_kfs_byok_dialect or x_kfs_byok_provider or "openai_compatible").strip().lower()
+    dialect: ProviderDialect = (
+        raw_dialect  # type: ignore[assignment]
+        if raw_dialect in ("openai", "anthropic", "gemini", "openai_compatible")
+        else "openai_compatible"
+    )
+    secret = SecretStr(x_kfs_byok_api_key.strip()) if x_kfs_byok_api_key else None
+    return DispatchContext(
+        mode="BYOK_API",
+        provider_dialect=dialect,
+        base_url=x_kfs_byok_base_url,
+        model_id=x_kfs_byok_model,
+        api_key=secret,
+    )
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    configure_safe_loggers()
     settings = get_settings()
     settings.validate_airgap_invariants()
     yield
@@ -124,6 +166,31 @@ app = FastAPI(
     version="0.1.0",
     lifespan=lifespan,
 )
+
+
+@app.exception_handler(RequestValidationError)
+async def _safe_validation_handler(_: Request, exc: RequestValidationError) -> JSONResponse:
+    """Redact submitted values so API keys never echo in 422 validation errors (EV-016)."""
+    safe_errors = [
+        {"loc": err.get("loc"), "msg": err.get("msg"), "type": err.get("type")}
+        for err in exc.errors()
+    ]
+    return JSONResponse(
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        content={"detail": "Request validation failed", "errors": safe_errors},
+    )
+
+
+@app.exception_handler(LlmGatewayError)
+async def _gateway_error_handler(_: Request, exc: LlmGatewayError) -> JSONResponse:
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={
+            "error_code": exc.error_code,
+            "detail": exc.safe_message,
+            "request_id": exc.request_id,
+        },
+    )
 
 
 @app.get("/v1/health")
@@ -143,6 +210,7 @@ def _compile_clauses_sync(
     req: IngestRegulationRequest,
     settings: Settings,
     instructor_client: Any | None = None,
+    dispatch_context: DispatchContext | None = None,
 ) -> tuple[str, list[CompiledClauseArtifact]]:
     extracted = extract_document(
         source_type=req.source_type,
@@ -162,6 +230,7 @@ def _compile_clauses_sync(
             settings=settings,
             instructor_client=instructor_client,
             unload_after=(idx == len(clauses) - 1),
+            dispatch_context=dispatch_context,
         )
         for idx, clause in enumerate(clauses)
     ]
@@ -176,16 +245,23 @@ def _compile_clauses_sync(
 async def ingest_regulation(
     req: IngestRegulationRequest,
     settings: Settings = Depends(get_settings),
+    dispatch_ctx: DispatchContext = Depends(resolve_dispatch_context),
 ) -> IngestRegulationResponse:
     async with INFERENCE_SEMAPHORE:
-        parsed_text, artifacts = await asyncio.to_thread(
-            _compile_clauses_sync, req=req, settings=settings
-        )
+        kwargs: dict[str, Any] = {"req": req, "settings": settings}
+        if dispatch_ctx.mode == "BYOK_API":
+            kwargs["dispatch_context"] = dispatch_ctx
+        parsed_text, artifacts = await asyncio.to_thread(_compile_clauses_sync, **kwargs)
 
     scorecard = score_compiled_clauses(artifacts)
+    used_model = (
+        f"{dispatch_ctx.provider_dialect}/{dispatch_ctx.model_id or 'default'}"
+        if dispatch_ctx.mode == "BYOK_API"
+        else settings.ollama_model
+    )
     return IngestRegulationResponse(
         status="REVIEW_PENDING",
-        modelUsed=settings.ollama_model,
+        modelUsed=used_model,
         parsedText=parsed_text,
         clauses=[
             CompiledClauseResponse(
@@ -248,16 +324,20 @@ def _extract_audit_docs_sync(
 async def audit_extract(
     req: AuditExtractRequest,
     settings: Settings = Depends(get_settings),
+    dispatch_ctx: DispatchContext = Depends(resolve_dispatch_context),
 ) -> AuditExtractResponse:
     async with INFERENCE_SEMAPHORE:
         doc_sha256, ipi_flags, combined_text = await asyncio.to_thread(
             _extract_audit_docs_sync, req.documents, settings
         )
-        verified = await extract_verified_document_facts(
-            raw_document_text=combined_text,
-            settings=settings,
-            unload_after=True,
-        )
+        extract_kwargs: dict[str, Any] = {
+            "raw_document_text": combined_text,
+            "settings": settings,
+            "unload_after": True,
+        }
+        if dispatch_ctx.mode == "BYOK_API":
+            extract_kwargs["dispatch_context"] = dispatch_ctx
+        verified = await extract_verified_document_facts(**extract_kwargs)
 
     return AuditExtractResponse(
         docSha256=doc_sha256,
@@ -267,7 +347,7 @@ async def audit_extract(
         verifiedQuotes=verified.verified_quotes,
         unverifiedFields=verified.unverified_fields,
         missingFields=verified.missing_fields,
-        modelUsed=settings.ollama_model,
+        modelUsed=verified.model_used or settings.ollama_model,
     )
 
 
@@ -383,6 +463,13 @@ class AssistantChunkInput(BaseModel):
     rrf_score: float = Field(default=0.0, alias="rrfScore")
 
 
+class AssistantChatTurn(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=4000)
+
+
 class AssistantSynthesizeRequest(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
 
@@ -390,6 +477,7 @@ class AssistantSynthesizeRequest(BaseModel):
     as_of_date: str | None = Field(default=None, alias="asOfDate")
     use_llm: bool = Field(default=False, alias="useLlm")
     chunks: list[AssistantChunkInput] = Field(default_factory=list)
+    history: list[AssistantChatTurn] = Field(default_factory=list)
 
 
 class AssistantCitationDto(BaseModel):
@@ -418,6 +506,7 @@ class AssistantSynthesizeResponse(BaseModel):
 async def synthesize_assistant_answer(
     req: AssistantSynthesizeRequest,
     settings: Settings = Depends(get_settings),
+    dispatch_ctx: DispatchContext = Depends(resolve_dispatch_context),
 ) -> AssistantSynthesizeResponse:
     chunk_inputs = [
         RetrievedChunkInput(
@@ -435,7 +524,8 @@ async def synthesize_assistant_answer(
         for c in req.chunks
     ]
 
-    if req.use_llm:
+    history_dicts = [{"role": t.role, "content": t.content} for t in req.history]
+    if req.use_llm or dispatch_ctx.mode == "BYOK_API":
         async with INFERENCE_SEMAPHORE:
             res = await asyncio.to_thread(
                 synthesize_grounded_answer,
@@ -444,6 +534,8 @@ async def synthesize_assistant_answer(
                 chunk_inputs,
                 settings,
                 True,
+                dispatch_ctx,
+                history_dicts,
             )
     else:
         res = synthesize_grounded_answer(
@@ -452,6 +544,7 @@ async def synthesize_assistant_answer(
             chunks=chunk_inputs,
             settings=settings,
             use_llm=False,
+            history=history_dicts,
         )
 
     return AssistantSynthesizeResponse(
@@ -471,4 +564,95 @@ async def synthesize_assistant_answer(
         ],
         citedChunkIds=res.cited_chunk_ids,
         modelUsed=res.model_used,
+    )
+
+
+class TestConnectionRequest(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    provider_dialect: ProviderDialect = Field(alias="providerDialect")
+    base_url: str | None = Field(default=None, alias="baseUrl")
+    model_id: str | None = Field(default=None, alias="modelId")
+    api_key: SecretStr | None = Field(default=None, alias="apiKey", repr=False)
+    run_fallback_chat: bool = Field(default=False, alias="runFallbackChat")
+
+
+class TestConnectionResponse(BaseModel):
+    ok: bool
+    status: str
+    message: str
+    availableModels: list[str]
+
+
+@app.post(
+    "/v1/internal/llm/test-connection",
+    response_model=TestConnectionResponse,
+    dependencies=[Depends(require_internal_token)],
+)
+async def internal_test_connection(
+    req: TestConnectionRequest,
+    dispatch_ctx: DispatchContext = Depends(resolve_dispatch_context),
+) -> TestConnectionResponse:
+    ctx = DispatchContext(
+        mode="BYOK_API",
+        provider_dialect=req.provider_dialect,
+        base_url=req.base_url or dispatch_ctx.base_url,
+        model_id=req.model_id or dispatch_ctx.model_id,
+        api_key=req.api_key or dispatch_ctx.api_key,
+    )
+    res = await asyncio.to_thread(
+        test_byok_connection,
+        ctx,
+        run_fallback_chat=req.run_fallback_chat,
+    )
+    return TestConnectionResponse(
+        ok=res.ok,
+        status=res.status,
+        message=res.message,
+        availableModels=res.available_models,
+    )
+
+
+class DemoParseRequest(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    plain_rule_text: str = Field(min_length=3, max_length=2000, alias="plainRuleText")
+    plain_scenario_text: str | None = Field(default=None, max_length=4000, alias="plainScenarioText")
+
+
+class DemoParseResponse(BaseModel):
+    supported: bool
+    unsupportedReason: str | None = None
+    reasoningSummary: str
+    ruleAst: dict[str, Any] | None = None
+    facts: dict[str, Any]
+    modelUsed: str
+
+
+@app.post(
+    "/v1/internal/demo/parse",
+    response_model=DemoParseResponse,
+    dependencies=[Depends(require_internal_token)],
+)
+async def internal_demo_parse(
+    req: DemoParseRequest,
+    settings: Settings = Depends(get_settings),
+    dispatch_ctx: DispatchContext = Depends(resolve_dispatch_context),
+) -> DemoParseResponse:
+    async with INFERENCE_SEMAPHORE:
+        parsed = await asyncio.to_thread(
+            parse_plain_english_demo,
+            plain_rule_text=req.plain_rule_text,
+            plain_scenario_text=req.plain_scenario_text,
+            settings=settings,
+            dispatch_context=dispatch_ctx,
+            unload_after=True,
+        )
+    return DemoParseResponse(
+        supported=parsed.supported,
+        unsupportedReason=parsed.unsupported_reason,
+        reasoningSummary=parsed.reasoning_summary,
+        ruleAst=parsed.rule_ast,
+        facts=parsed.facts,
+        modelUsed=parsed.model_used,
     )

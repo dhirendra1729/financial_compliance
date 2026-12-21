@@ -6,11 +6,11 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
-import httpx
-
 from app.config import Settings
+from app.gateway.dispatcher import DispatchContext, LlmGatewayError, invoke_structured_chat
 
 _CIT_PATTERN = re.compile(r"\[CIT:([A-Za-z0-9_.:-]+)\]")
+_SHORT_CIT_PATTERN = re.compile(r"\[(?:CIT:)?S(\d+)\]", re.IGNORECASE)
 _RULE_TOKEN_PATTERN = re.compile(r"\b(?:RBI_KFS|KFS-RULE-\d+|MH_MLA_[A-Z0-9_]+|MH_SHOPS_[A-Z0-9_]+|ITEST_[A-Z0-9_]+)\b")
 
 
@@ -52,17 +52,19 @@ class SynthesisResult:
 def validate_citations(
     answer_text: str,
     chunks: list[RetrievedChunkInput],
+    *,
+    allow_uncited_followup: bool = False,
 ) -> tuple[bool, str | None, list[str]]:
     """Verify every [CIT:<chunkId>] and rule token in answer_text maps strictly to retrieved chunks."""
-    if not chunks:
-        return False, "NO_APPLICABLE_GROUNDED_CHUNKS", []
-
     if "[UNGROUNDED]" in answer_text:
         return False, "INSUFFICIENT_GROUNDED_EVIDENCE", []
 
+    if not chunks and not allow_uncited_followup:
+        return False, "NO_APPLICABLE_GROUNDED_CHUNKS", []
+
     chunk_map = {c.chunk_id: c for c in chunks}
     cited_ids = _CIT_PATTERN.findall(answer_text)
-    if not cited_ids:
+    if not cited_ids and not allow_uncited_followup:
         return False, "MISSING_CITATION_TAGS", []
 
     deduped_ids: list[str] = []
@@ -75,11 +77,36 @@ def validate_citations(
             deduped_ids.append(cid)
 
     allowed_rule_ids = {c.rule_id for c in chunks if c.rule_id}
-    for rule_tok in _RULE_TOKEN_PATTERN.findall(answer_text):
-        if rule_tok not in allowed_rule_ids:
-            return False, f"UNRETRIEVED_RULE_CITATION:{rule_tok}", []
+    if not allow_uncited_followup:
+        for rule_tok in _RULE_TOKEN_PATTERN.findall(answer_text):
+            if rule_tok not in allowed_rule_ids:
+                return False, f"UNRETRIEVED_RULE_CITATION:{rule_tok}", []
 
     return True, None, deduped_ids
+
+
+def _resolve_short_citations(answer_text: str, indexed_chunks: list[RetrievedChunkInput]) -> str:
+    """Expand compact model citation tags like [S1] or [S1, S2] into canonical [CIT:<chunkId>] markers."""
+    if not answer_text or not indexed_chunks:
+        return answer_text
+
+    def _replace_single(match: re.Match[str]) -> str:
+        idx = int(match.group(1))
+        if 1 <= idx <= len(indexed_chunks):
+            return f"[CIT:{indexed_chunks[idx - 1].chunk_id}]"
+        return match.group(0)
+
+    def _replace_multi(match: re.Match[str]) -> str:
+        nums = re.findall(r"S(\d+)", match.group(0), flags=re.IGNORECASE)
+        resolved = [
+            f"[CIT:{indexed_chunks[int(n) - 1].chunk_id}]"
+            for n in nums
+            if 1 <= int(n) <= len(indexed_chunks)
+        ]
+        return " ".join(resolved) if resolved else match.group(0)
+
+    text = re.sub(r"\[S\d+(?:\s*,\s*S\d+)+\]", _replace_multi, answer_text, flags=re.IGNORECASE)
+    return _SHORT_CIT_PATTERN.sub(_replace_single, text)
 
 
 def _synthesize_extractive(
@@ -102,47 +129,34 @@ def _synthesize_extractive(
     return "\n".join(lines)
 
 
-def _call_ollama_grounded(
+def _build_qa_prompts(
     question: str,
     as_of_date: str | None,
-    chunks: list[RetrievedChunkInput],
-    settings: Settings,
-) -> str:
-    context_blocks = []
-    for ch in chunks[:5]:
-        context_blocks.append(
-            f"[chunkId={ch.chunk_id} | kind={ch.source_kind} | status={ch.rule_status} | "
-            f"ruleId={ch.rule_id or 'POLICY'} | section={ch.section_title} | validFrom={ch.valid_from}]\n"
-            f"{ch.content}"
-        )
+    indexed_chunks: list[RetrievedChunkInput],
+) -> tuple[str, str]:
+    context_blocks = [
+        f"[S{idx}] ruleId={ch.rule_id or 'COMPANY_POLICY'} | kind={ch.source_kind} | "
+        f"status={ch.rule_status} | section={ch.section_title} | validFrom={ch.valid_from}\n"
+        f"{ch.content}"
+        for idx, ch in enumerate(indexed_chunks, start=1)
+    ]
+    sources_text = "\n\n".join(context_blocks) if context_blocks else "(No new clauses retrieved for this turn; rely on prior grounded turns in this chat if applicable.)"
 
     system_prompt = (
-        "You are an enterprise Indian compliance Q&A assistant. Answer ONLY from the provided context chunks. "
-        "Every factual statement MUST include an inline tag [CIT:<chunkId>] matching an exact chunkId from context. "
-        "Do NOT invent numbers, rule names, or dates. If the context does not answer the question, output exactly [UNGROUNDED]."
+        "You are a knowledgeable, plain-spoken compliance advisor helping an employee in a multi-turn chat. "
+        "Write clear, concise human language in short paragraphs or natural bullet points—never dump raw JSON, UUIDs, or database rows. "
+        "Strict rules:\n"
+        "1. Rely ONLY on the Retrieved Sources below and earlier grounded messages in this chat history. Never invent numbers, dates, or rule IDs.\n"
+        "2. When stating a regulatory rule, threshold, or policy requirement from the sources, cite it inline with its short tag like [S1] or [S2].\n"
+        "3. For conversational follow-ups (clarifying, summarizing, comparing, or recalling earlier turns), answer naturally with full awareness of the conversation.\n"
+        "4. Only if the user asks a new compliance question not covered by any source or prior turn, reply strictly with [UNGROUNDED]."
     )
     user_prompt = (
         f"As-Of Date: {as_of_date or 'CURRENT_DATE'}\n"
-        f"Question: {question}\n\n"
-        f"Retrieved Context:\n" + "\n\n".join(context_blocks)
+        f"Retrieved Sources:\n{sources_text}\n\n"
+        f"User Message: {question}"
     )
-
-    payload = {
-        "model": settings.ollama_model,
-        "stream": False,
-        "keep_alive": 0,
-        "options": {"temperature": 0.0, "num_ctx": 8192},
-        "messages": [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_prompt},
-        ],
-    }
-    url = settings.ollama_base_url.rstrip("/") + "/api/chat"
-    with httpx.Client(timeout=45.0) as client:
-        resp = client.post(url, json=payload)
-        resp.raise_for_status()
-        data = resp.json()
-    return (data.get("message") or {}).get("content", "").strip()
+    return system_prompt, user_prompt
 
 
 def synthesize_grounded_answer(
@@ -151,9 +165,20 @@ def synthesize_grounded_answer(
     chunks: list[RetrievedChunkInput],
     settings: Settings,
     use_llm: bool = False,
+    dispatch_context: DispatchContext | None = None,
+    history: list[dict[str, str]] | None = None,
 ) -> SynthesisResult:
-    """Synthesize a citation-locked compliance answer and validate every citation deterministically."""
-    if not chunks:
+    """Synthesize a human-readable, citation-checked compliance reply across multi-turn chat history."""
+    clean_history = [
+        {"role": str(h.get("role", "")).strip().lower(), "content": str(h.get("content", "")).strip()}
+        for h in (history or [])
+        if str(h.get("role", "")).strip().lower() in ("user", "assistant")
+        and str(h.get("content", "")).strip()
+    ]
+    use_byok = dispatch_context is not None and dispatch_context.mode == "BYOK_API"
+    has_llm = use_byok or use_llm
+
+    if not chunks and not (has_llm and clean_history):
         return SynthesisResult(
             answer=(
                 "No applicable active or date-matched regulatory/policy clauses were retrieved "
@@ -166,24 +191,65 @@ def synthesize_grounded_answer(
             model_used="fail-closed-guard",
         )
 
+    indexed_chunks = chunks[:6]
     model_used = "deterministic-extractive"
     candidate_answer: str | None = None
 
-    if use_llm:
+    if has_llm:
+        active_ctx = (
+            dispatch_context
+            if (use_byok and dispatch_context is not None)
+            else DispatchContext(mode="LOCAL_OLLAMA")
+        )
+        sys_prompt, usr_prompt = _build_qa_prompts(question, as_of_date, indexed_chunks)
         try:
-            candidate_answer = _call_ollama_grounded(question, as_of_date, chunks, settings)
-            model_used = settings.ollama_model
+            raw_answer, model_used = invoke_structured_chat(
+                context=active_ctx,
+                settings=settings,
+                system_prompt=sys_prompt,
+                user_prompt=usr_prompt,
+                history=clean_history,
+                response_mode="text",
+                keep_alive="3m",
+                timeout_s=25.0,
+                max_tokens=550,
+                temperature=0.1,
+                num_ctx=4096,
+            )
+            candidate_answer = _resolve_short_citations(raw_answer, indexed_chunks)
+        except LlmGatewayError:
+            if use_byok:
+                raise
+            candidate_answer = None
         except Exception:
+            if use_byok:
+                raise
             candidate_answer = None
 
     if not candidate_answer:
+        if not chunks:
+            return SynthesisResult(
+                answer=(
+                    "No applicable active or date-matched regulatory/policy clauses were retrieved "
+                    "for your tenant, role, and effective date."
+                ),
+                grounded=False,
+                refusal_reason="NO_APPLICABLE_GROUNDED_CHUNKS",
+                citations=[],
+                cited_chunk_ids=[],
+                model_used="fail-closed-guard",
+            )
         candidate_answer = _synthesize_extractive(question, as_of_date, chunks)
         model_used = "deterministic-extractive"
 
-    ok, reason, cited_ids = validate_citations(candidate_answer, chunks)
+    ok, reason, cited_ids = validate_citations(
+        candidate_answer,
+        chunks,
+        allow_uncited_followup=bool(clean_history) and model_used != "deterministic-extractive",
+    )
     if not ok:
-        # Fail closed when LLM hallucinations occur; try deterministic extractive fallback unless chunk list empty
-        if model_used != "deterministic-extractive":
+        # Fail closed when LLM hallucinations occur; fall back cleanly to extractive citations when chunks exist.
+        if model_used != "deterministic-extractive" and chunks:
             fallback_ans = _synthesize_extractive(question, as_of_date, chunks)
             fb_ok, fb_reason, fb_ids = validate_citations(fallback_ans, chunks)
             if fb_ok:
@@ -198,8 +264,8 @@ def synthesize_grounded_answer(
     if not ok:
         return SynthesisResult(
             answer=(
-                "Answer withheld because generated claims could not be deterministically grounded "
-                f"in retrieved policy/regulatory citations ({reason})."
+                "I couldn't find verified support for that question in the currently active "
+                f"rules or tenant policies ({reason})."
             ),
             grounded=False,
             refusal_reason=reason,
@@ -219,6 +285,7 @@ def synthesize_grounded_answer(
             excerpt=" ".join(chunk_map[cid].content.strip().split())[:220],
         )
         for cid in cited_ids
+        if cid in chunk_map
     ]
 
     return SynthesisResult(

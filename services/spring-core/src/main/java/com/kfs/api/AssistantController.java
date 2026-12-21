@@ -3,6 +3,7 @@ package com.kfs.api;
 import com.kfs.assistant.KnowledgeBaseRepository.KnowledgeChunkRow;
 import com.kfs.assistant.KnowledgeBaseService;
 import com.kfs.assistant.KnowledgeBaseService.AssistantQueryResponse;
+import com.kfs.client.PythonLlmClient;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import java.time.LocalDate;
@@ -28,7 +29,8 @@ public class AssistantController {
             String role,
             LocalDate asOfDate,
             Boolean includeHistory,
-            Integer topK
+            Integer topK,
+            List<PythonLlmClient.AssistantChatTurn> history
     ) {}
 
     public record IngestPolicyChunkRequest(
@@ -54,7 +56,8 @@ public class AssistantController {
                 req.role(),
                 req.asOfDate(),
                 req.includeHistory(),
-                req.topK()
+                req.topK(),
+                req.history()
         ));
     }
 

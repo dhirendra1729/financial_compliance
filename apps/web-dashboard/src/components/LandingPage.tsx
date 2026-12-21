@@ -1,17 +1,26 @@
-import { useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
+  BarChart3,
   BookOpen,
   CheckCircle2,
+  Cpu,
   Database,
+  Eye,
   FileSearch,
+  FlaskConical,
   GitCompare,
+  KeyRound,
   Lock,
   MessageSquare,
   Scale,
+  ShieldAlert,
   ShieldCheck,
 } from "lucide-react";
+import { LaptopPrototypePlayer } from "./LaptopPrototypePlayer";
 import type { TabId } from "./ui";
+
+const NeobrutalistBg3D = lazy(() => import("./NeobrutalistBg3D"));
 
 interface LandingPageProps {
   onNavigate: (tab: TabId) => void;
@@ -19,116 +28,297 @@ interface LandingPageProps {
   tesseraTreeSize?: number | null;
 }
 
-interface ClauseExample {
-  id: string;
-  label: string;
-  lawTag: string;
-  officialText: string;
-  plainQuestion: string;
-  verdict: "PASS" | "INDETERMINATE" | "FAIL";
-  verdictLabel: string;
-  verdictSummary: string;
-  safeguardNote: string;
-}
+type SpecimenVerdict = "FAIL" | "PASS";
 
-const CLAUSE_EXAMPLES: ClauseExample[] = [
+const SPECIMEN_STATES: Record<
+  SpecimenVerdict,
   {
-    id: "kfs-penal",
-    label: "Late Fee Disclosure",
-    lawTag: "RBI Key Facts Statement Rules · Rule 03",
-    officialText:
-      "Penal charges for default shall not be capitalised and the exact quantum or rate must be stated upfront inside the Key Facts Statement rather than hidden in annexures.",
-    plainQuestion:
-      "Does this loan sheet show the exact late fee upfront and keep it separate from compounding interest?",
-    verdict: "PASS",
-    verdictLabel: "PASS",
-    verdictSummary:
-      "Late fee (2.0% flat) is printed clearly upfront and excluded from interest compounding.",
-    safeguardNote: "Checked by exact math rules, never AI guesswork.",
+    badge: string;
+    rule: string;
+    observed: string;
+    expected: string;
+    note: string;
+  }
+> = {
+  FAIL: {
+    badge: "FAIL",
+    rule: "RBI KFS Interest Cap (Sec 29)",
+    observed: "26.50% annual rate",
+    expected: "<= 24.00% maximum",
+    note: "Caught +2.50% overcharge with exact rule citation.",
+  },
+  PASS: {
+    badge: "PASS",
+    rule: "RBI KFS Interest Cap (Sec 29)",
+    observed: "18.40% annual rate",
+    expected: "<= 24.00% maximum",
+    note: "Exact decimal IRR parity verified cleanly.",
+  },
+};
+
+const HERO_SCRUB_CAPTIONS = [
+  {
+    phase: "01 · READ LAWS",
+    headline: "Turns dense RBI circulars into clear numeric checks",
+    detail: "Extracts interest limits, fee bans, and grace windows once—then saves every test case.",
   },
   {
-    id: "mh-cap",
-    label: "Interest Cap Check",
-    lawTag: "Maharashtra Money-Lending Act · Sec 31",
-    officialText:
-      "No licensed money-lender shall recover simple interest exceeding 18.0% per annum on unsecured retail credit facilities issued within Maharashtra jurisdiction.",
-    plainQuestion:
-      "When a borrower is in Maharashtra, does the contract rate stay at or below 18.0% simple interest?",
-    verdict: "FAIL",
-    verdictLabel: "FAIL",
-    verdictSummary:
-      "Contract states 21.5% annual simple interest for a Maharashtra borrower, exceeding the 18.0% ceiling.",
-    safeguardNote: "Exact decimal math catches the 3.5% overcharge and prints the law clause.",
+    phase: "02 · AUDIT LOANS",
+    headline: "Checks every agreement line-by-line with zero guesswork",
+    detail: "Flags overcharges, hidden fees, and missing borrower disclosures before loans ship.",
   },
   {
-    id: "missing-proof",
-    label: "Missing Signature or Quote",
-    lawTag: "Fail-Closed Safety Rule",
-    officialText:
-      "Every automated evaluation requires verified disbursement figures, applicable state jurisdiction, and an explicit statutory citation before issuing a compliance pass.",
-    plainQuestion:
-      "What happens if an uploaded PDF is missing its monthly installment figure or tries tricky wording?",
-    verdict: "INDETERMINATE",
-    verdictLabel: "REVIEW NEEDED",
-    verdictSummary:
-      "Evaluation pauses safely, lists the missing monthly installment (EMI) figure, and routes the file to a human reviewer.",
-    safeguardNote: "Missing evidence or unverified numbers never receive a silent pass.",
+    phase: "03 · PROVE RECEIPTS",
+    headline: "Anchors tamper-proof compliance receipts on every check",
+    detail: "Run 100% offline on Local Ollama or connect your own OpenAI, Anthropic, or Gemini key.",
   },
 ];
 
-const WORKSPACE_CARDS: Array<{
+const STICKY_BENEFITS: Array<{
+  num: string;
+  title: string;
+  plainCopy: string;
+  proofBadge: string;
+  icon: typeof FileSearch;
+  boxCls: string;
+  stickyTopCls: string;
+}> = [
+  {
+    num: "01",
+    title: "Turns Law PDFs Into Exact Checklists",
+    plainCopy:
+      "Instead of reading 80-page RBI circulars by hand before every audit, let the software extract each rate limit, fee rule, and waiting period into clear decimal math checks.",
+    proofBadge: "Exact Circular Citation Kept",
+    icon: BookOpen,
+    boxCls: "ft-brutal-box-blue",
+    stickyTopCls: "lg:top-[88px]",
+  },
+  {
+    num: "02",
+    title: "Catches Bad Numbers Before Loans Go Out",
+    plainCopy:
+      "Upload a loan agreement or Key Facts Statement. If an interest rate, processing fee, or cooling-off date violates a rule—or is missing—it stops immediately with the exact failing number.",
+    proofBadge: "Stops Safely When Proof Is Missing",
+    icon: ShieldCheck,
+    boxCls: "ft-brutal-box-mint",
+    stickyTopCls: "lg:top-[116px]",
+  },
+  {
+    num: "03",
+    title: "Keeps Humans in Control Every Time",
+    plainCopy:
+      "AI never decides whether a loan passes or fails, and no new rule goes live without an officer clicking Approve. You get automation speed without giving up accountability.",
+    proofBadge: "Mandatory Reviewer Sign-Off",
+    icon: Scale,
+    boxCls: "ft-brutal-box",
+    stickyTopCls: "lg:top-[144px]",
+  },
+];
+
+const SOFTWARE_MODULES: Array<{
+  title: string;
+  plainDesc: string;
+  tag: string;
+  tab: TabId;
+  icon: typeof Scale;
+}> = [
+  {
+    title: "Rules & Approval Gate",
+    plainDesc:
+      "Paste circular text or load RBI / state packs. Draft rules stay locked until a reviewer approves boundary test cases.",
+    tag: "Human Sign-Off",
+    tab: "rules",
+    icon: Scale,
+  },
+  {
+    title: "Document Compliance Audits",
+    plainDesc:
+      "Scan loan contracts and Key Facts Statements. Every extracted figure is checked against active rules with quoted evidence.",
+    tag: "PDF & Text Scan",
+    tab: "docs",
+    icon: FileSearch,
+  },
+  {
+    title: "Bulk CSV Batch Checker",
+    plainDesc:
+      "Upload thousands of borrower loan rows in a single spreadsheet and see pass, fail, or review-needed results row by row.",
+    tag: "Spreadsheet Scale",
+    tab: "batches",
+    icon: Database,
+  },
+  {
+    title: "Rule Change-Diff & Conflict Check",
+    plainDesc:
+      "When regulations change, compare the old rule against the new version and detect contradictions automatically.",
+    tag: "Impact Preview",
+    tab: "diff",
+    icon: GitCompare,
+  },
+  {
+    title: "Policy Q&A Chat With Memory",
+    plainDesc:
+      "Ask follow-up questions across company policies and laws in normal conversation, backed by clickable page citations.",
+    tag: "Multi-Turn Chat",
+    tab: "qa",
+    icon: MessageSquare,
+  },
+  {
+    title: "Local AI or Your Own API Key",
+    plainDesc:
+      "Run completely offline on your laptop with Ollama, or switch anytime to your encrypted OpenAI, Anthropic, or Gemini key.",
+    tag: "Your Choice",
+    tab: "settings",
+    icon: KeyRound,
+  },
+];
+
+const CAPABILITY_CARDS: Array<{
   tab: TabId;
   title: string;
-  plainSummary: string;
+  summary: string;
+  actionLabel: string;
+  iconBg: string;
+  iconColor: string;
   icon: typeof Scale;
 }> = [
   {
     tab: "rules",
-    title: "Rules & Approval Queue",
-    plainSummary:
-      "Turn official rule PDFs into plain checks and hold new drafts for human sign-off before going live.",
+    title: "Draft & Approve Rules",
+    summary:
+      "Turn RBI & state circulars into decimal checks held in quarantine until your reviewer signs off.",
+    actionLabel: "Rules & Queue",
+    iconBg: "bg-[#EFF6FF] border border-slate-900",
+    iconColor: "text-[#1D4ED8]",
     icon: Scale,
   },
   {
     tab: "docs",
-    title: "Document Audits",
-    plainSummary:
-      "Check any single loan sheet or Key Facts Statement line by line with clear reasons for every result.",
+    title: "Audit Loan Sheets",
+    summary:
+      "Verify KFS disclosures and CSV rows line by line. Missing evidence pauses cleanly as Review Needed.",
+    actionLabel: "Document Audits",
+    iconBg: "bg-[#ECFDF5] border border-slate-900",
+    iconColor: "text-[#059669]",
     icon: FileSearch,
   },
   {
-    tab: "batches",
-    title: "Spreadsheet Batch Checks",
-    plainSummary:
-      "Match messy spreadsheet columns once and check thousands of customer records accurately together.",
-    icon: Database,
-  },
-  {
-    tab: "diff",
-    title: "Rule Updates & Conflict Check",
-    plainSummary:
-      "Compare older rules against updated versions side by side and catch contradictions before publishing.",
-    icon: GitCompare,
-  },
-  {
-    tab: "qa",
-    title: "Staff Policy Q&A",
-    plainSummary:
-      "Ask everyday questions in plain words and get answers tied directly to active, date-verified rules.",
-    icon: MessageSquare,
-  },
-  {
-    tab: "trust",
-    title: "Privacy Vault & Audit Log",
-    plainSummary:
-      "Store private customer details behind erasable locks while keeping tamper-proof public audit receipts.",
-    icon: ShieldCheck,
+    tab: "demo",
+    title: "Test Rules Live",
+    summary:
+      "Edit loan numbers or type plain-English checks in a safe sandbox that never touches your database.",
+    actionLabel: "Try Rule Demo",
+    iconBg: "bg-[#EDE9FE] border border-slate-900",
+    iconColor: "text-[#5B21B6]",
+    icon: FlaskConical,
   },
 ];
 
-function BrandEmblem() {
+const PIPELINE_STAGES: Array<{
+  step: string;
+  title: string;
+  detail: string;
+  chipCls: string;
+}> = [
+  {
+    step: "01",
+    title: "Read Circulars & Documents",
+    detail:
+      "PDFs and text pass prompt-injection checks first, then local Ollama or your API key pulls out numbers and rule thresholds.",
+    chipCls: "bg-[#EFF6FF] text-[#1D4ED8] border-slate-900",
+  },
+  {
+    step: "02",
+    title: "Officer Review Gate",
+    detail:
+      "Every AI-drafted rule stays paused in a review queue until a compliance officer verifies sample pass/fail cases.",
+    chipCls: "bg-[#EDE9FE] text-[#5B21B6] border-slate-900",
+  },
+  {
+    step: "03",
+    title: "Exact Decimal Math",
+    detail:
+      "Java calculates exact decimal interest rates, fee caps, and day windows. If proof is missing, it stops instead of guessing.",
+    chipCls: "bg-[#ECFDF5] text-[#047857] border-slate-900",
+  },
+  {
+    step: "04",
+    title: "Vaulted Privacy & Proof Log",
+    detail:
+      "Customer details stay locked in an erasable privacy vault while every audit decision gets a tamper-proof receipt.",
+    chipCls: "bg-[#FFFBEB] text-[#B45309] border-slate-900",
+  },
+];
+
+const HOW_TO_USE_STEPS: Array<{
+  id: string;
+  shortTitle: string;
+  heading: string;
+  instructions: string;
+  exampleText: string;
+  ctaLabel: string;
+  targetTab: TabId;
+  icon: typeof KeyRound;
+}> = [
+  {
+    id: "engine",
+    shortTitle: "Pick Local LLM or API Key",
+    heading: "Choose offline privacy or bring your own provider key",
+    instructions:
+      "Run strictly offline on Local Ollama (qwen2.5:7b) or switch the header toggle to API Key and store OpenAI, Anthropic, Gemini, or Groq keys inside the encrypted vault.",
+    exampleText:
+      "Header Toggle: [Local LLM] | [API Key]  ->  Settings (#settings)  ->  Key Hint: sk-pro...9999",
+    ctaLabel: "Configure LLM Settings",
+    targetTab: "settings",
+    icon: KeyRound,
+  },
+  {
+    id: "sandbox",
+    shortTitle: "Try a Check in Rule Demo",
+    heading: "Edit rules or borrower numbers and trace exact violations",
+    instructions:
+      "Open the standalone sandbox to pick a preset, tweak interest rates, or write plain-English scenarios with zero database writes.",
+    exampleText:
+      "Rule: interest <= 24%  |  Input: 26.5%  ->  Verdict: FAIL (Observed 26.5 vs Expected <= 24)",
+    ctaLabel: "Launch Rule Demo",
+    targetTab: "demo",
+    icon: FlaskConical,
+  },
+  {
+    id: "audit",
+    shortTitle: "Load Packs & Audit Loans",
+    heading: "Activate statutory rules and evaluate agreements or CSVs",
+    instructions:
+      "Load built-in RBI KFS 2025 and Maharashtra rule packs in Rules & Queue, approve drafts, and run document audits or bulk CSV batches.",
+    exampleText:
+      "Packs: RBI_KFS_2025 + MH_MLA_2014  ->  Document Audits (#docs) / CSV Batch (#batches)",
+    ctaLabel: "Open Rules & Queue",
+    targetTab: "rules",
+    icon: Cpu,
+  },
+  {
+    id: "verify",
+    shortTitle: "Query Policies & Verify Receipts",
+    heading: "Ask cited policy questions and check tamper-evident logs",
+    instructions:
+      "Ask compliance questions grounded in cited active clauses and verify Merkle inclusion proofs across audit chains.",
+    exampleText:
+      "Q&A (#qa): Strict [CIT:...] citations  |  Vault (#trust): SHA-256 chain + crypto-shredding",
+    ctaLabel: "Open Policy Q&A",
+    targetTab: "qa",
+    icon: MessageSquare,
+  },
+];
+
+function BrandMark() {
   return (
-    <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2.1" aria-hidden="true">
+    <svg
+      viewBox="0 0 24 24"
+      className="h-4 w-4"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.4"
+      aria-hidden="true"
+    >
       <circle cx="8" cy="16" r="2.5" />
       <circle cx="16" cy="8" r="2.5" />
       <path d="M9.8 14.2 14.2 9.8" />
@@ -137,483 +327,953 @@ function BrandEmblem() {
   );
 }
 
+function clamp01(v: number): number {
+  return Math.min(1, Math.max(0, v));
+}
+
+function measurePinProgress(el: HTMLElement | null): number {
+  if (!el) return 0;
+  const rect = el.getBoundingClientRect();
+  const maxTravel = Math.max(1, rect.height - window.innerHeight);
+  return clamp01(-rect.top / maxTravel);
+}
+
+function measureMaskProgress(el: HTMLElement | null): number {
+  if (!el) return 1;
+  const rect = el.getBoundingClientRect();
+  const vh = Math.max(1, window.innerHeight);
+  // Sweeps 0 -> 1 cleanly as heading travels from 92% down viewport to 36% from top
+  return clamp01((vh * 0.92 - rect.top) / (vh * 0.56));
+}
+
 export function LandingPage({
   onNavigate,
   activeRulesCount = 0,
   tesseraTreeSize = null,
 }: LandingPageProps) {
-  const [selectedExampleId, setSelectedExampleId] = useState<string>(CLAUSE_EXAMPLES[0].id);
-  const currentExample =
-    CLAUSE_EXAMPLES.find((ex) => ex.id === selectedExampleId) ?? CLAUSE_EXAMPLES[0];
+  const [specimenMode, setSpecimenMode] = useState<SpecimenVerdict>("FAIL");
+  const [activeGuideIdx, setActiveGuideIdx] = useState(0);
+  const [scrollPct, setScrollPct] = useState(0);
+  const [heroCaptionIdx, setHeroCaptionIdx] = useState(0);
+  const [railIdx, setRailIdx] = useState(0);
 
-  const verdictBadgeClass =
-    currentExample.verdict === "PASS"
-      ? "bg-(--sage-pass-tint) text-(--sage-pass)"
-      : currentExample.verdict === "FAIL"
-        ? "bg-(--brick-fail-tint) text-(--brick-fail)"
-        : "bg-(--amber-warn-tint) text-(--amber-warn)";
+  const heroPinRef = useRef<HTMLDivElement | null>(null);
+  const laptopScrubRef = useRef<HTMLDivElement | null>(null);
+  const railPinRef = useRef<HTMLDivElement | null>(null);
+  const railTrackRef = useRef<HTMLDivElement | null>(null);
+  const stackCardRefs = useRef<Array<HTMLDivElement | null>>([]);
+  const maskRefs = useRef<Array<HTMLDivElement | null>>([]);
+  const compareSectionRef = useRef<HTMLDivElement | null>(null);
+
+  const specimen = SPECIMEN_STATES[specimenMode];
+  const currentGuide = HOW_TO_USE_STEPS[activeGuideIdx] ?? HOW_TO_USE_STEPS[0];
+  const GuideIcon = currentGuide.icon;
+
+  // Continuous Scroll-Driven Animation Engine (Pinned Scrub + Sticky Stack + Horizontal Rail + Text/Mask Scrub)
+  useEffect(() => {
+    const reduced =
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    let rafPending = false;
+
+    const updateAllScrubs = () => {
+      rafPending = false;
+      const doc = document.documentElement;
+      const maxScroll = Math.max(1, doc.scrollHeight - window.innerHeight);
+      setScrollPct(clamp01(window.scrollY / maxScroll) * 100);
+
+      if (reduced) {
+        laptopScrubRef.current?.style.setProperty("--hero-p", "1");
+        railTrackRef.current?.style.setProperty("--rail-p", "0");
+        compareSectionRef.current?.style.setProperty("--pair-p", "1");
+        maskRefs.current.forEach((m) => m?.style.setProperty("--mask-p", "1"));
+        stackCardRefs.current.forEach((c) => c?.style.setProperty("--overlap", "0"));
+        return;
+      }
+
+      // 1. Pinned Hero 3D Laptop Scrub + Caption Stepper
+      const heroP = measurePinProgress(heroPinRef.current);
+      laptopScrubRef.current?.style.setProperty("--hero-p", heroP.toFixed(4));
+      const nextCaption = Math.min(2, Math.floor(heroP * 3));
+      setHeroCaptionIdx((prev) => (prev !== nextCaption ? nextCaption : prev));
+
+      // 2. Sticky Stack Overlap Dimming & Scaling
+      const stackEls = stackCardRefs.current;
+      for (let i = 0; i < stackEls.length; i++) {
+        const cur = stackEls[i];
+        const next = stackEls[i + 1];
+        if (!cur) continue;
+        if (!next) {
+          cur.style.setProperty("--overlap", "0");
+          continue;
+        }
+        const curTop = cur.getBoundingClientRect().top;
+        const nextTop = next.getBoundingClientRect().top;
+        const dist = nextTop - curTop;
+        const overlap = clamp01(1 - dist / 260);
+        cur.style.setProperty("--overlap", overlap.toFixed(4));
+      }
+
+      // 3. Horizontal Rail Scrub
+      const railP = measurePinProgress(railPinRef.current);
+      railTrackRef.current?.style.setProperty("--rail-p", railP.toFixed(4));
+      const nextRailIdx = Math.min(
+        SOFTWARE_MODULES.length - 1,
+        Math.floor(railP * SOFTWARE_MODULES.length)
+      );
+      setRailIdx((prev) => (prev !== nextRailIdx ? nextRailIdx : prev));
+
+      // 4. Text / Mask Clip Scrub tied to Scroll Depth
+      maskRefs.current.forEach((m) => {
+        if (!m) return;
+        const mp = measureMaskProgress(m);
+        m.style.setProperty("--mask-p", mp.toFixed(4));
+      });
+
+      // 5. Dual Comparison Converge Scrub
+      if (compareSectionRef.current) {
+        const cp = measureMaskProgress(compareSectionRef.current);
+        compareSectionRef.current.style.setProperty("--pair-p", cp.toFixed(4));
+      }
+    };
+
+    const scheduleUpdate = () => {
+      if (rafPending) return;
+      rafPending = true;
+      window.requestAnimationFrame(updateAllScrubs);
+    };
+
+    updateAllScrubs();
+    window.addEventListener("scroll", scheduleUpdate, { passive: true });
+    window.addEventListener("resize", scheduleUpdate, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", scheduleUpdate);
+      window.removeEventListener("resize", scheduleUpdate);
+    };
+  }, []);
+
+  const heroCaption = HERO_SCRUB_CAPTIONS[heroCaptionIdx] ?? HERO_SCRUB_CAPTIONS[0];
 
   return (
-    <div className="min-h-dvh px-0 py-0 sm:px-6 sm:py-6">
-      <div className="mx-auto max-w-[1320px] overflow-hidden rounded-none bg-white shadow-none sm:rounded-[28px] sm:shadow-[0_28px_72px_-22px_rgba(25,35,28,0.12)]">
-        {/* Centered Floating Navigation Pill (Single-Row Responsive Header) */}
-        <div className="px-4 pt-4 sm:px-10 sm:pt-6">
-          <header className="mx-auto flex max-w-[820px] items-center justify-between gap-2 rounded-2xl bg-white px-3 py-1.5 shadow-[0_8px_28px_-8px_rgba(25,35,28,0.10)] sm:rounded-[18px] sm:px-4 sm:py-2">
+    <div className="ft-canvas min-h-dvh w-full overflow-x-clip bg-white">
+      {/* Sticky Header + Continuous Scroll Depth Progress Bar */}
+      <header className="sticky top-0 z-40 w-full border-b-2 border-slate-900 bg-white/95 backdrop-blur-md">
+        <div className="mx-auto flex max-w-[1360px] flex-wrap items-center justify-between gap-4 px-5 py-3.5 sm:px-10 lg:px-14">
+          <a
+            href="#home"
+            className="flex min-h-[42px] items-center gap-2.5 text-sm font-extrabold tracking-tight text-slate-900"
+          >
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl border-2 border-slate-900 bg-[#1D4ED8] text-white shadow-[2px_2px_0_#0F172A]">
+              <BrandMark />
+            </span>
+            <span className="ft-display text-base font-extrabold">code-as-auditor</span>
+          </a>
+
+          <nav
+            aria-label="Primary landing links"
+            className="hidden items-center gap-1 rounded-full border-2 border-slate-900 bg-slate-50 p-1 md:inline-flex"
+          >
             <a
-              href="#overview"
-              className="inline-flex min-h-[44px] min-w-0 items-center gap-2 rounded-xl px-1 text-[15px] font-semibold tracking-tight text-(--ink-pine)"
+              href="#what-it-does"
+              className="rounded-full px-3.5 py-1.5 text-xs font-bold text-slate-700 transition hover:bg-white hover:text-slate-900"
             >
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#3d5245] text-white">
-                <BrandEmblem />
-              </span>
-              <span className="truncate">Code-as-Auditor</span>
+              Why Math
             </a>
-
-            <nav aria-label="Landing sections" className="hidden items-center gap-6 md:flex">
-              <a
-                href="#overview"
-                className="signal-transition inline-flex min-h-[44px] items-center text-sm font-medium text-[#36473d] hover:text-(--ink-pine)"
-              >
-                Overview
-              </a>
-              <a
-                href="#how-it-works"
-                className="signal-transition inline-flex min-h-[44px] items-center text-sm font-medium text-[#36473d] hover:text-(--ink-pine)"
-              >
-                How It Works
-              </a>
-              <a
-                href="#workspaces"
-                className="signal-transition inline-flex min-h-[44px] items-center text-sm font-medium text-[#36473d] hover:text-(--ink-pine)"
-              >
-                Workspaces
-              </a>
-              <a
-                href="#privacy"
-                className="signal-transition inline-flex min-h-[44px] items-center text-sm font-medium text-[#36473d] hover:text-(--ink-pine)"
-              >
-                Privacy
-              </a>
-            </nav>
-
+            <a
+              href="#rail-modules"
+              className="rounded-full px-3.5 py-1.5 text-xs font-bold text-slate-700 transition hover:bg-white hover:text-slate-900"
+            >
+              Modules
+            </a>
+            <a
+              href="#capabilities"
+              className="rounded-full px-3.5 py-1.5 text-xs font-bold text-slate-700 transition hover:bg-white hover:text-slate-900"
+            >
+              Specimen
+            </a>
+            <a
+              href="#the-working"
+              className="rounded-full px-3.5 py-1.5 text-xs font-bold text-slate-700 transition hover:bg-white hover:text-slate-900"
+            >
+              Workflow
+            </a>
+            <a
+              href="#how-to-use"
+              className="rounded-full px-3.5 py-1.5 text-xs font-bold text-slate-700 transition hover:bg-white hover:text-slate-900"
+            >
+              Guide
+            </a>
             <button
               type="button"
-              onClick={() => onNavigate("rules")}
-              className="signal-transition inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1.5 rounded-xl bg-(--ink-pine) px-3.5 py-2 text-sm font-semibold text-white hover:bg-(--ink-pine-hover) sm:px-4"
+              onClick={() => onNavigate("demo")}
+              className="cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-extrabold text-[#1D4ED8] transition hover:bg-blue-50"
             >
-              <span className="sm:hidden">Open App</span>
-              <span className="hidden sm:inline">Open Workbench</span>
-              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+              Rule Demo
             </button>
-          </header>
-
-          {/* Compact Single-Row Section Links on Mobile (< md) */}
-          <nav
-            aria-label="Mobile section navigation"
-            className="mt-2 flex items-center justify-center gap-4 overflow-x-auto px-1 text-[13.5px] font-medium text-[#3c4f43] md:hidden"
-          >
-            <a href="#how-it-works" className="inline-flex min-h-[44px] shrink-0 items-center hover:text-(--ink-pine)">
-              How It Works
-            </a>
-            <a href="#workspaces" className="inline-flex min-h-[44px] shrink-0 items-center hover:text-(--ink-pine)">
-              Workspaces
-            </a>
-            <a href="#privacy" className="inline-flex min-h-[44px] shrink-0 items-center hover:text-(--ink-pine)">
-              Privacy
-            </a>
           </nav>
+
+          <button
+            type="button"
+            onClick={() => onNavigate("rules")}
+            className="inline-flex min-h-[42px] cursor-pointer items-center gap-2.5 rounded-full border-2 border-slate-900 bg-[#1D4ED8] py-1.5 pr-2 pl-4 text-xs font-extrabold text-white shadow-[3px_3px_0_#0F172A] transition hover:-translate-x-0.5 hover:-translate-y-0.5 hover:bg-[#1E40AF]"
+          >
+            <span>Open Workbench</span>
+            <span className="flex h-7 w-7 items-center justify-center rounded-full bg-white text-[#1D4ED8]">
+              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </span>
+          </button>
         </div>
 
-        {/* Hero Section + Lower Workbench Showcase Tray */}
-        <main>
-          <section id="overview" className="landing-enter px-5 pt-6 sm:px-12 sm:pt-9 lg:px-16">
-            <div className="grid grid-cols-1 items-center gap-8 lg:grid-cols-[1.08fr_0.92fr] lg:gap-12">
-              <div>
-                <h1 className="max-w-[540px] text-balance text-[2.25rem] font-bold leading-[1.08] tracking-[-0.03em] text-(--ink-pine) sm:text-[3.0rem] lg:text-[3.35rem]">
-                  Plain-English Checks
-                  <br />
-                  <span className="zova-highlight inline-block px-1.5">for Modern Rules</span>
+        <div className="h-[3px] w-full bg-slate-100" aria-hidden="true">
+          <div className="h-full bg-[#1D4ED8]" style={{ width: `${scrollPct}%` }} />
+        </div>
+      </header>
+
+      <main id="home" className="w-full">
+        {/* Hero Intro */}
+        <section className="w-full bg-linear-to-b from-[#EFF6FF]/75 via-white to-white pt-10 pb-4 sm:pt-14">
+          <div className="mx-auto max-w-[1360px] px-5 sm:px-10 lg:px-14">
+            <div className="grid grid-cols-1 items-end gap-8 lg:grid-cols-12">
+              <div className="lg:col-span-7">
+                <h1 className="ft-display text-balance text-[2.65rem] font-extrabold leading-[1.04] tracking-[-0.03em] text-slate-900 sm:text-[3.6rem]">
+                  Verify Rules.
+                  <span className="mt-1.5 block font-bold text-slate-700">
+                    Prove <span className="ft-heading-mark">Every Audit.</span>
+                  </span>
                 </h1>
 
-                <div className="mt-6 flex flex-wrap items-center gap-3.5">
-                  <button
-                    id="hero-primary-cta"
-                    type="button"
-                    onClick={() => onNavigate("rules")}
-                    className="signal-transition inline-flex min-h-[46px] cursor-pointer items-center gap-2.5 rounded-xl bg-(--ink-pine) px-6 py-3 text-[15px] font-semibold text-white shadow-sm hover:bg-(--ink-pine-hover)"
-                  >
-                    <span>Open Workbench</span>
-                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                  </button>
+                <div className="mt-7 flex flex-wrap items-center gap-3.5">
                   <button
                     type="button"
-                    onClick={() => onNavigate("docs")}
-                    className="signal-transition inline-flex min-h-[46px] cursor-pointer items-center gap-2 rounded-xl border border-[#19231c]/16 bg-white px-5 py-3 text-[15px] font-semibold text-(--ink-pine) hover:bg-[#f4f8f5]"
+                    onClick={() => onNavigate("demo")}
+                    className="inline-flex min-h-[46px] cursor-pointer items-center gap-2.5 rounded-full border-2 border-slate-900 bg-[#1D4ED8] py-1.5 pr-2 pl-5 text-sm font-extrabold text-white shadow-[4px_4px_0_#0F172A] transition hover:-translate-x-0.5 hover:-translate-y-0.5 hover:bg-[#1E40AF]"
                   >
-                    <FileSearch className="h-4 w-4 text-[#3d5245]" aria-hidden="true" />
-                    <span>Check a Loan Sheet</span>
-                  </button>
-                </div>
-
-                {/* Grounded Standards Bar (Real Statutes & Plain Proof Standards Only) */}
-                <div
-                  aria-label="Supported regulatory rule packs and proof standards"
-                  className="mt-7 flex flex-wrap items-center gap-x-6 gap-y-2 text-[13.5px] font-semibold tracking-tight text-[#4c5e53]"
-                >
-                  <span>RBI KFS 2025</span>
-                  <span>MH Money-Lending Act</span>
-                  <span>MH Shops Act</span>
-                  <span>Tamper-Proof Audit Log</span>
-                </div>
-              </div>
-
-              <div className="flex flex-col items-start lg:pl-4">
-                <img
-                  src="/plates/editorial-desk-art.png"
-                  alt="Pen-and-ink editorial drawing of an open laptop, verified Key Facts sheet, ink pen, and proof stamp"
-                  className="mb-3 w-full max-w-[400px] object-contain"
-                  width={1280}
-                  height={720}
-                />
-                <p className="max-w-[440px] text-pretty text-[15.5px] leading-[1.55] text-[#425348]">
-                  Turn dense government and RBI rule PDFs into clear pass or fail checks anyone can
-                  verify, right on your own computer without uploading files.
-                </p>
-                <p className="mt-2.5 text-[14px] font-semibold text-(--sage-pass)">
-                  Private offline checks · Missing proof pauses safely for human review
-                </p>
-              </div>
-            </div>
-
-            {/* Zova Signature Lower Tinted Tray Framing the Real Live Workbench */}
-            <div className="zova-dotted-tray mt-8 rounded-t-[26px] px-4 pt-5 sm:px-10 sm:pt-7">
-              <div className="landing-showcase-frame mx-auto max-w-[1060px] overflow-hidden rounded-t-[20px] bg-white shadow-[0_24px_60px_-18px_rgba(25,35,28,0.18)]">
-                <div className="flex items-center justify-between gap-2 border-b border-[#19231c]/8 bg-white px-4 py-2.5 sm:px-6">
-                  <div className="flex min-w-0 items-center gap-2 text-[13.5px] font-semibold text-(--ink-pine)">
-                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-[#3d5245] text-white">
-                      <BrandEmblem />
+                    <span>Try Live Sandbox</span>
+                    <span className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-[#1D4ED8]">
+                      <ArrowRight className="h-4 w-4" aria-hidden="true" />
                     </span>
-                    <span className="truncate">Live Compliance Workbench</span>
-                    {activeRulesCount > 0 && (
-                      <span className="hidden rounded-full bg-[#ebf4ee] px-2.5 py-0.5 font-mono text-[13px] font-medium text-(--sage-pass) sm:inline-block">
-                        {activeRulesCount} active rules
-                      </span>
-                    )}
-                    {tesseraTreeSize !== null && (
-                      <span className="hidden rounded-full bg-[#f4f7f5] px-2.5 py-0.5 font-mono text-[13px] text-[#45564c] md:inline-block">
-                        Receipt #{tesseraTreeSize}
-                      </span>
-                    )}
-                  </div>
+                  </button>
+
                   <button
                     type="button"
                     onClick={() => onNavigate("rules")}
-                    className="signal-transition inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1.5 rounded-xl px-3 py-1.5 text-sm font-semibold text-[#2d4837] hover:bg-[#edf4ef]"
+                    className="inline-flex min-h-[46px] cursor-pointer items-center gap-2 rounded-full border-2 border-slate-900 bg-white px-5 py-2 text-sm font-extrabold text-slate-900 shadow-[4px_4px_0_#0F172A] transition hover:-translate-x-0.5 hover:-translate-y-0.5 hover:bg-[#EFF6FF]"
                   >
-                    <span>Enter App</span>
-                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                    <span>Explore Workbench</span>
+                    <ArrowRight className="h-3.5 w-3.5 text-[#1D4ED8]" aria-hidden="true" />
                   </button>
                 </div>
-
-                <button
-                  type="button"
-                  onClick={() => onNavigate("rules")}
-                  aria-label="Open live Code-as-Auditor workbench"
-                  className="block w-full cursor-pointer overflow-hidden text-left"
-                >
-                  <img
-                    src="/plates/workbench-preview.png"
-                    alt="Preview of Code-as-Auditor live workbench with rule reader, active rule readiness dial, and review queue"
-                    className="block h-auto w-full"
-                    width={1368}
-                    height={585}
-                  />
-                </button>
-              </div>
-            </div>
-          </section>
-
-          {/* Plain-English Workflow + Live Interactive Clause Translator */}
-          <section
-            id="how-it-works"
-            className="border-t border-[#19231c]/8 bg-[#fafcfa] px-5 py-14 sm:px-12 lg:px-16 lg:py-16"
-          >
-            <div className="mx-auto max-w-[1120px]">
-              <div className="max-w-[660px]">
-                <h2 className="text-balance text-[1.9rem] font-bold leading-[1.15] tracking-[-0.025em] text-(--ink-pine) sm:text-[2.25rem]">
-                  How it turns legal PDFs into clear everyday checks
-                </h2>
-                <p className="mt-3 text-pretty text-[16px] leading-[1.6] text-[#45564c]">
-                  You do not need legal or engineering training to follow an audit. Local AI handles
-                  the heavy reading, humans approve the rules, and exact math makes every final call.
-                </p>
               </div>
 
-              <div className="mt-9 grid grid-cols-1 gap-8 md:grid-cols-3">
-                <article className="border-t border-[#19231c]/12 pt-5">
-                  <div className="flex items-center gap-2.5">
-                    <BookOpen className="h-5 w-5 shrink-0 text-(--sage-pass)" aria-hidden="true" />
-                    <h3 className="text-[17px] font-bold text-(--ink-pine)">Read official PDFs locally</h3>
-                  </div>
-                  <p className="mt-2.5 text-pretty text-[14.5px] leading-[1.55] text-[#4a5b51]">
-                    Paste circular text or load built-in RBI and Maharashtra packs. Local AI drafts
-                    structured checks cleanly inside your own machine.
+              <div className="lg:col-span-5 lg:pb-1">
+                <div className="ft-brutal-box rounded-2xl p-5">
+                  <p className="text-pretty text-sm font-semibold leading-relaxed text-slate-800 sm:text-[15px]">
+                    Check loan agreements and borrower spreadsheets against RBI rules using exact
+                    math instead of risky AI guesses—offline on your machine or with your API key.
                   </p>
-                </article>
-
-                <article className="border-t border-[#19231c]/12 pt-5">
-                  <div className="flex items-center gap-2.5">
-                    <CheckCircle2 className="h-5 w-5 shrink-0 text-(--sage-pass)" aria-hidden="true" />
-                    <h3 className="text-[17px] font-bold text-(--ink-pine)">Approve before going live</h3>
-                  </div>
-                  <p className="mt-2.5 text-pretty text-[14.5px] leading-[1.55] text-[#4a5b51]">
-                    New rule drafts stay in a holding queue until a person checks their boundary math
-                    and clicks approve. Nothing evaluates unreviewed.
-                  </p>
-                </article>
-
-                <article className="border-t border-[#19231c]/12 pt-5">
-                  <div className="flex items-center gap-2.5">
-                    <ShieldCheck className="h-5 w-5 shrink-0 text-(--sage-pass)" aria-hidden="true" />
-                    <h3 className="text-[17px] font-bold text-(--ink-pine)">Verify with real citations</h3>
-                  </div>
-                  <p className="mt-2.5 text-pretty text-[14.5px] leading-[1.55] text-[#4a5b51]">
-                    Every loan sheet or spreadsheet row gets a clear Pass, Fail, or Review Needed
-                    verdict backed by the exact statute clause.
-                  </p>
-                </article>
-              </div>
-
-              {/* Signature Interactive Specimen: Switch Real Regulatory Scenarios */}
-              <div className="mt-11 border-t border-[#19231c]/10 pt-9">
-                <div className="flex flex-wrap items-center justify-between gap-4">
-                  <div>
-                    <h3 className="text-[19px] font-bold text-(--ink-pine)">
-                      See what happens on a real check
-                    </h3>
-                    <p className="mt-1 text-pretty text-[14.5px] text-[#4b5d52]">
-                      Pick an everyday scenario to compare the dense rule wording with what Code-as-Auditor checks.
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap gap-2" role="tablist" aria-label="Sample compliance scenarios">
-                    {CLAUSE_EXAMPLES.map((ex) => {
-                      const active = ex.id === currentExample.id;
-                      return (
-                        <button
-                          key={ex.id}
-                          id={`clause-tab-${ex.id}`}
-                          type="button"
-                          role="tab"
-                          aria-selected={active}
-                          aria-controls="clause-tabpanel"
-                          onClick={() => setSelectedExampleId(ex.id)}
-                          className={`signal-transition min-h-[44px] cursor-pointer rounded-xl px-4 py-2 text-[14px] font-semibold ${
-                            active
-                              ? "bg-(--ink-pine) text-white"
-                              : "bg-white text-[#324339] shadow-xs hover:bg-[#edf4ef]"
-                          }`}
-                        >
-                          {ex.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div
-                  id="clause-tabpanel"
-                  role="tabpanel"
-                  aria-labelledby={`clause-tab-${currentExample.id}`}
-                  className="mt-6 grid grid-cols-1 gap-5 lg:grid-cols-2"
-                >
-                  <div className="rounded-[20px] bg-[#f3f6f4] p-6">
-                    <p className="text-[13.5px] font-semibold text-[#42554a]">
-                      {currentExample.lawTag}
-                    </p>
-                    <p className="mt-2.5 text-pretty text-[15px] leading-[1.6] text-[#29382f]">
-                      “{currentExample.officialText}”
-                    </p>
-                  </div>
-
-                  <div className="rounded-[20px] bg-[#eaf4ed] p-6">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-[13.5px] font-semibold text-[#234131]">
-                        Plain Check Output
+                  <div className="mt-4 flex flex-wrap items-center gap-6 border-t-2 border-slate-900/15 pt-3.5">
+                    <div>
+                      <span className="ft-display block text-2xl font-extrabold text-slate-900">
+                        {activeRulesCount > 0 ? `${activeRulesCount} Active` : "16 GB"}
                       </span>
-                      <span
-                        className={`rounded-full px-3 py-1 font-mono text-[13px] font-bold ${verdictBadgeClass}`}
-                      >
-                        {currentExample.verdictLabel}
+                      <span className="text-xs font-bold text-slate-600">
+                        {activeRulesCount > 0 ? "Loaded Statutory Rules" : "Runs Offline Locally"}
                       </span>
                     </div>
-                    <p className="mt-2.5 text-[15.5px] font-semibold text-(--ink-pine)">
-                      {currentExample.plainQuestion}
-                    </p>
-                    <p className="mt-2 text-pretty text-[14.5px] leading-[1.55] text-[#2f4539]">
-                      {currentExample.verdictSummary}
-                    </p>
-                    <p className="mt-3 text-[13.5px] font-medium text-(--sage-pass)">
-                      {currentExample.safeguardNote}
-                    </p>
+                    <span className="h-8 w-0.5 bg-slate-900/20" aria-hidden="true" />
+                    <div>
+                      <span className="ft-display block text-2xl font-extrabold text-slate-900">
+                        {tesseraTreeSize !== null ? `${tesseraTreeSize} Leaves` : "0-Write"}
+                      </span>
+                      <span className="text-xs font-bold text-slate-600">
+                        {tesseraTreeSize !== null ? "Signed Proof Log" : "Safe Practice Sandbox"}
+                      </span>
+                    </div>
                   </div>
                 </div>
               </div>
             </div>
-          </section>
+          </div>
 
-          {/* All 6 Workspaces in Everyday Terms */}
-          <section
-            id="workspaces"
-            className="border-t border-[#19231c]/8 bg-white px-5 py-14 sm:px-12 lg:px-16 lg:py-16"
-          >
-            <div className="mx-auto max-w-[1120px]">
-              <div className="flex flex-wrap items-end justify-between gap-4">
-                <div className="max-w-[660px]">
-                  <h2 className="text-balance text-[1.9rem] font-bold leading-[1.15] tracking-[-0.025em] text-(--ink-pine) sm:text-[2.25rem]">
-                    Six focused tools inside one quiet workspace
-                  </h2>
-                  <p className="mt-3 text-pretty text-[16px] leading-[1.6] text-[#45564c]">
-                    Pick whichever task you need right now. Every tool opens inside the same clean
-                    workbench without extra logins or setup steps.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => onNavigate("qa")}
-                  className="signal-transition inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-xl border border-[#19231c]/16 bg-white px-4 py-2.5 text-sm font-semibold text-(--ink-pine) hover:bg-[#f4f8f5]"
-                >
-                  <MessageSquare className="h-4 w-4 text-[#3d5245]" aria-hidden="true" />
-                  <span>Ask Policy Q&amp;A</span>
-                </button>
+          {/* MECHANIC 1: PINNED SCRUB — Lock section while 3D Laptop tilts/zooms & steps through captions */}
+          <div ref={heroPinRef} className="relative mt-8 w-full lg:h-[168dvh]">
+            <div className="lg:sticky lg:top-[76px] lg:pb-6">
+              <div ref={laptopScrubRef} className="ft-pinned-laptop">
+                <LaptopPrototypePlayer onLaunchSandbox={() => onNavigate("demo")} />
               </div>
 
-              <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {WORKSPACE_CARDS.map((card) => {
+              {/* Dynamic Pinned Caption Strip stepping through 3 captions as vertical scroll advances */}
+              <div className="mx-auto mt-5 max-w-[960px] px-4 sm:px-8">
+                <div className="ft-brutal-box-blue flex flex-wrap items-center justify-between gap-4 rounded-2xl px-5 py-3.5">
+                  <div className="min-w-0 flex-1">
+                    <span className="inline-block rounded-md border border-slate-900 bg-white px-2 py-0.5 font-mono text-[10px] font-extrabold text-[#1D4ED8]">
+                      {heroCaption.phase}
+                    </span>
+                    <p className="ft-display mt-1 text-sm font-extrabold text-slate-900 sm:text-base">
+                      {heroCaption.headline}
+                    </p>
+                    <p className="text-xs font-medium text-slate-700">{heroCaption.detail}</p>
+                  </div>
+                  <div className="flex items-center gap-1.5" aria-hidden="true">
+                    {HERO_SCRUB_CAPTIONS.map((cap, idx) => (
+                      <span
+                        key={cap.phase}
+                        className={`h-2 rounded-full border border-slate-900 transition-all ${
+                          heroCaptionIdx === idx ? "w-7 bg-[#1D4ED8]" : "w-2 bg-white"
+                        }`}
+                      />
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Full-Bleed Royal Cobalt Banner */}
+          <div className="ft-banner relative z-10 w-full border-t-2 border-b-2 border-slate-900 px-5 py-12 text-center text-white sm:px-10 sm:py-14">
+            <div className="mx-auto max-w-[1280px]">
+              <p
+                aria-hidden="true"
+                className="ft-display pointer-events-none select-none overflow-hidden text-ellipsis whitespace-nowrap text-2xl font-black tracking-[0.16em] text-white/15 uppercase sm:text-[2.75rem]"
+              >
+                COMPLIANCE VERIFICATION
+              </p>
+              <p className="relative z-10 mx-auto mt-2 max-w-[60ch] text-sm font-semibold text-blue-50 sm:text-base">
+                Built for NBFCs, fintech lenders, and internal audit teams that need reliable,
+                explainable checks on every loan sheet.
+              </p>
+
+              <div className="relative z-10 mt-6 flex flex-wrap items-center justify-center gap-3 text-xs font-extrabold tracking-wide text-slate-900">
+                {[
+                  "RBI KFS 2025",
+                  "MH MLA 2014",
+                  "MH SHOPS 2017",
+                  "Z3 FORMAL PROOF",
+                  "TESSERA C2SP",
+                ].map((pill) => (
+                  <span
+                    key={pill}
+                    className="rounded-full border-2 border-slate-900 bg-white px-4 py-1.5 shadow-[3px_3px_0_#0F172A]"
+                  >
+                    {pill}
+                  </span>
+                ))}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* MECHANIC 2: STICKY STACK + TEXT MASK SCRUB (#what-it-does) */}
+        <section id="what-it-does" className="relative w-full bg-white px-5 py-16 sm:px-10 sm:py-24 lg:px-14">
+          <div className="mx-auto grid max-w-[1280px] grid-cols-1 gap-10 lg:grid-cols-12">
+            {/* Left Pinned Column with Text/Mask Scrub */}
+            <div className="lg:col-span-5">
+              <div className="lg:sticky lg:top-[104px]">
+                <div
+                  ref={(el) => {
+                    maskRefs.current[0] = el;
+                  }}
+                  className="border-b-2 border-slate-900 pb-5"
+                >
+                  <h2 className="ft-display relative text-3xl font-extrabold leading-tight tracking-tight text-slate-300 sm:text-4xl">
+                    <span>A compliance safety net explained simply</span>
+                    <span
+                      aria-hidden="true"
+                      className="ft-mask-scrub-overlay pointer-events-none absolute inset-0 text-slate-900"
+                    >
+                      A <span className="ft-heading-mark">compliance safety net</span> explained
+                      simply
+                    </span>
+                  </h2>
+                </div>
+                <p className="mt-4 text-base font-medium leading-relaxed text-slate-700">
+                  Lending laws cap interest rates, prohibit hidden charges, and set strict notice
+                  periods. Checking every loan manually is exhausting, and ordinary chatbots fail on
+                  arithmetic. Scroll to stack the three core safeguards.
+                </p>
+              </div>
+            </div>
+
+            {/* Right Column: Sticky Stack Cards scaling/dimming cleanly as the next overlaps */}
+            <div className="space-y-6 lg:col-span-7 lg:pb-16">
+              {STICKY_BENEFITS.map((item, idx) => {
+                const Icon = item.icon;
+                return (
+                  <div
+                    key={item.title}
+                    ref={(el) => {
+                      stackCardRefs.current[idx] = el;
+                    }}
+                    className={`ft-sticky-card ${item.boxCls} ${item.stickyTopCls} rounded-3xl p-6 lg:sticky`}
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="inline-flex h-12 w-12 items-center justify-center rounded-xl border-2 border-slate-900 bg-white text-[#1D4ED8] shadow-[3px_3px_0_#0F172A]">
+                        <Icon className="h-5 w-5" aria-hidden="true" />
+                      </span>
+                      <span className="rounded-full border-2 border-slate-900 bg-white px-3 py-1 font-mono text-xs font-extrabold text-slate-900">
+                        {item.num} · {item.proofBadge}
+                      </span>
+                    </div>
+                    <h3 className="ft-display mt-5 text-xl font-extrabold text-slate-900">
+                      {item.title}
+                    </h3>
+                    <p className="mt-2.5 text-sm font-medium leading-relaxed text-slate-800">
+                      {item.plainCopy}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+
+        {/* MECHANIC 3: HORIZONTAL RAIL — Pin tall wrapper and translate flex track along X on vertical scroll */}
+        <section
+          id="rail-modules"
+          ref={railPinRef}
+          className="relative w-full border-t-2 border-slate-900 bg-[#F1F5F9] lg:h-[225dvh]"
+        >
+          <div className="px-5 py-16 sm:px-10 lg:sticky lg:top-[76px] lg:flex lg:h-[calc(100dvh-76px)] lg:flex-col lg:justify-center lg:overflow-hidden lg:px-14 lg:py-8">
+            <div className="mx-auto w-full max-w-[1280px]">
+              <div
+                ref={(el) => {
+                  maskRefs.current[1] = el;
+                }}
+                className="flex flex-wrap items-end justify-between gap-4 border-b-2 border-slate-900 pb-4"
+              >
+                <div>
+                  <h2 className="ft-display relative text-3xl font-extrabold tracking-tight text-slate-300 sm:text-4xl">
+                    <span>Everything built into the software</span>
+                    <span
+                      aria-hidden="true"
+                      className="ft-mask-scrub-overlay pointer-events-none absolute inset-0 text-slate-900"
+                    >
+                      Everything built into <span className="ft-heading-mark">the software</span>
+                    </span>
+                  </h2>
+                  <p className="mt-1.5 max-w-[58ch] text-sm font-medium text-slate-700">
+                    Scroll down on desktop to glide horizontally across all six compliance
+                    workspaces.
+                  </p>
+                </div>
+
+                <span className="rounded-full border-2 border-slate-900 bg-white px-3.5 py-1 font-mono text-xs font-extrabold text-[#1D4ED8] shadow-[3px_3px_0_#0F172A]">
+                  0{railIdx + 1} / 0{SOFTWARE_MODULES.length}
+                </span>
+              </div>
+
+              <div className="mt-8 overflow-visible">
+                <div
+                  ref={railTrackRef}
+                  className="ft-rail-track grid grid-cols-1 gap-5 md:grid-cols-2 lg:flex lg:w-max lg:flex-nowrap lg:gap-6"
+                >
+                  {SOFTWARE_MODULES.map((mod) => {
+                    const Icon = mod.icon;
+                    return (
+                      <button
+                        key={mod.tab}
+                        type="button"
+                        onClick={() => onNavigate(mod.tab)}
+                        className="ft-brutal-interactive group w-full cursor-pointer text-left lg:w-[350px] lg:shrink-0"
+                      >
+                        <div className="ft-brutal-surface ft-brutal-box flex h-full flex-col justify-between rounded-3xl p-6">
+                          <div>
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="inline-flex h-12 w-12 items-center justify-center rounded-xl border-2 border-slate-900 bg-[#EFF6FF] text-[#1D4ED8]">
+                                <Icon className="h-5 w-5" aria-hidden="true" />
+                              </span>
+                              <span className="rounded-full border-2 border-slate-900 bg-slate-100 px-3 py-0.5 font-mono text-[11px] font-extrabold text-slate-800">
+                                {mod.tag}
+                              </span>
+                            </div>
+                            <h3 className="ft-display mt-5 text-xl font-extrabold text-slate-900">
+                              {mod.title}
+                            </h3>
+                            <p className="mt-2.5 text-sm font-medium leading-relaxed text-slate-700">
+                              {mod.plainDesc}
+                            </p>
+                          </div>
+                          <div className="mt-5 flex items-center gap-1.5 pt-2 text-xs font-extrabold text-[#1D4ED8] group-hover:underline">
+                            <span>Open workspace</span>
+                            <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Core Platform Workflows & Interactive Specimen */}
+        <section
+          id="capabilities"
+          className="w-full border-t-2 border-slate-900 bg-white px-5 py-16 sm:px-10 sm:py-20 lg:px-14"
+        >
+          <div className="mx-auto max-w-[1280px]">
+            <div
+              ref={(el) => {
+                maskRefs.current[2] = el;
+              }}
+              className="flex flex-wrap items-end justify-between gap-4 border-b-2 border-slate-900 pb-5"
+            >
+              <div>
+                <h2 className="ft-display relative text-3xl font-extrabold tracking-tight text-slate-300 sm:text-4xl">
+                  <span>See Deterministic Math in Action</span>
+                  <span
+                    aria-hidden="true"
+                    className="ft-mask-scrub-overlay pointer-events-none absolute inset-0 text-slate-900"
+                  >
+                    See <span className="ft-heading-mark">Deterministic Math</span> in Action
+                  </span>
+                </h2>
+                <p className="mt-2 max-w-[58ch] text-sm font-medium leading-relaxed text-slate-700">
+                  Toggle Fail/Pass below to trace exact statutory comparison, or jump straight into
+                  any workflow.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigate("rules")}
+                className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-full border-2 border-slate-900 bg-[#1D4ED8] px-5 py-2 text-xs font-extrabold text-white shadow-[3px_3px_0_#0F172A] transition hover:-translate-x-0.5 hover:-translate-y-0.5 hover:bg-[#1E40AF]"
+              >
+                <span>Open Compliance Workbench</span>
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="mt-10 grid grid-cols-1 gap-7 lg:grid-cols-12">
+              <div className="ft-brutal-box rounded-3xl p-6 lg:col-span-6">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="ft-display text-xl font-extrabold text-slate-900">
+                    {specimen.rule}
+                  </h3>
+
+                  <div
+                    className="inline-flex rounded-full border-2 border-slate-900 bg-slate-100 p-1"
+                    role="group"
+                    aria-label="Test specimen verdict"
+                  >
+                    <button
+                      type="button"
+                      aria-pressed={specimenMode === "FAIL"}
+                      onClick={() => setSpecimenMode("FAIL")}
+                      className={`min-h-[36px] cursor-pointer rounded-full px-3.5 py-1 text-xs font-extrabold transition ${
+                        specimenMode === "FAIL"
+                          ? "bg-[#DC2626] text-white shadow-xs"
+                          : "text-slate-700 hover:text-slate-900"
+                      }`}
+                    >
+                      Fail Case
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={specimenMode === "PASS"}
+                      onClick={() => setSpecimenMode("PASS")}
+                      className={`min-h-[36px] cursor-pointer rounded-full px-3.5 py-1 text-xs font-extrabold transition ${
+                        specimenMode === "PASS"
+                          ? "bg-[#059669] text-white shadow-xs"
+                          : "text-slate-700 hover:text-slate-900"
+                      }`}
+                    >
+                      Pass Case
+                    </button>
+                  </div>
+                </div>
+
+                <div className="mt-5 rounded-2xl border-2 border-slate-900 bg-[#F8FAFC] p-4">
+                  <div className="flex items-center justify-between gap-2 border-b-2 border-slate-900/15 pb-3">
+                    <span className="font-mono text-xs font-extrabold text-slate-800">
+                      RuleEvaluator TRACE
+                    </span>
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-full border-2 border-slate-900 px-3 py-0.5 font-mono text-xs font-extrabold ${
+                        specimenMode === "FAIL"
+                          ? "bg-[#FEF2F2] text-[#991B1B]"
+                          : "bg-[#ECFDF5] text-[#065F46]"
+                      }`}
+                    >
+                      {specimenMode === "FAIL" ? (
+                        <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" />
+                      ) : (
+                        <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                      <span>{specimen.badge}</span>
+                    </span>
+                  </div>
+
+                  <div className="mt-3.5 grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div className="rounded-xl border-2 border-slate-900 bg-white p-3.5">
+                      <span className="block font-mono text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                        Observed Loan Input
+                      </span>
+                      <span className="mt-1 block font-mono text-sm font-extrabold text-slate-900">
+                        {specimen.observed}
+                      </span>
+                    </div>
+                    <div className="rounded-xl border-2 border-slate-900 bg-white p-3.5">
+                      <span className="block font-mono text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                        Statutory Limit
+                      </span>
+                      <span className="mt-1 block font-mono text-sm font-extrabold text-[#1D4ED8]">
+                        {specimen.expected}
+                      </span>
+                    </div>
+                  </div>
+
+                  <p className="mt-3.5 flex items-center gap-2 text-xs font-bold text-slate-700">
+                    <BarChart3 className="h-4 w-4 shrink-0 text-[#1D4ED8]" aria-hidden="true" />
+                    <span>{specimen.note}</span>
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 lg:col-span-6">
+                {CAPABILITY_CARDS.map((card) => {
                   const Icon = card.icon;
                   return (
                     <button
                       key={card.tab}
                       type="button"
                       onClick={() => onNavigate(card.tab)}
-                      className="signal-transition flex min-h-[44px] cursor-pointer flex-col justify-between rounded-[20px] bg-[#f7faf8] p-6 text-left hover:bg-[#edf5ef]"
+                      className="ft-brutal-interactive group w-full cursor-pointer text-left"
                     >
-                      <div>
-                        <div className="flex items-center gap-2.5">
-                          <Icon className="h-5 w-5 shrink-0 text-[#3d5245]" aria-hidden="true" />
-                          <h3 className="text-[17px] font-bold text-(--ink-pine)">{card.title}</h3>
+                      <div className="ft-brutal-surface ft-brutal-box flex items-center justify-between gap-4 rounded-2xl p-5">
+                        <div className="flex items-start gap-4">
+                          <span
+                            className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl ${card.iconBg} ${card.iconColor}`}
+                          >
+                            <Icon className="h-5 w-5" aria-hidden="true" />
+                          </span>
+                          <div>
+                            <h3 className="ft-display text-base font-extrabold text-slate-900">
+                              {card.title}
+                            </h3>
+                            <p className="mt-1 text-xs font-medium leading-relaxed text-slate-700">
+                              {card.summary}
+                            </p>
+                          </div>
                         </div>
-                        <p className="mt-2.5 text-pretty text-[14.5px] leading-[1.55] text-[#4a5b51]">
-                          {card.plainSummary}
-                        </p>
+                        <span className="inline-flex shrink-0 items-center gap-1 rounded-full border-2 border-slate-900 bg-slate-100 px-3 py-1.5 text-xs font-extrabold text-slate-900 transition group-hover:bg-[#1D4ED8] group-hover:text-white">
+                          <span>{card.actionLabel}</span>
+                          <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                        </span>
                       </div>
-                      <span className="mt-4 inline-flex items-center gap-1.5 text-[14px] font-semibold text-[#2d4837]">
-                        <span>Open workspace</span>
-                        <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                      </span>
                     </button>
                   );
                 })}
               </div>
             </div>
-          </section>
+          </div>
+        </section>
 
-          {/* Privacy & Grounded Guarantees */}
-          <section
-            id="privacy"
-            className="border-t border-[#19231c]/8 bg-[#f4f8f5] px-5 py-14 sm:px-12 lg:px-16 lg:py-16"
-          >
-            <div className="mx-auto grid max-w-[1120px] grid-cols-1 items-center gap-8 lg:grid-cols-[1.05fr_0.95fr]">
-              <div>
-                <h2 className="text-balance text-[1.9rem] font-bold leading-[1.15] tracking-[-0.025em] text-(--ink-pine) sm:text-[2.2rem]">
-                  Built so private customer details stay separate from audit proof
-                </h2>
-                <p className="mt-3 text-pretty text-[16px] leading-[1.6] text-[#45564c]">
-                  Everyday compliance should never trade away customer privacy or silently fill in
-                  missing facts. Code-as-Auditor isolates sensitive records and anchors verifiable
-                  proof locally.
-                </p>
-                <div className="mt-6 flex flex-wrap gap-3">
-                  <button
-                    type="button"
-                    onClick={() => onNavigate("trust")}
-                    className="signal-transition inline-flex min-h-[46px] cursor-pointer items-center gap-2 rounded-xl bg-(--ink-pine) px-5 py-3 text-[15px] font-semibold text-white hover:bg-(--ink-pine-hover)"
-                  >
-                    <Lock className="h-4 w-4" aria-hidden="true" />
-                    <span>Inspect Trust &amp; Vault</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onNavigate("batches")}
-                    className="signal-transition inline-flex min-h-[46px] cursor-pointer items-center gap-2 rounded-xl border border-[#19231c]/15 bg-white px-5 py-3 text-[15px] font-semibold text-(--ink-pine) hover:bg-[#f7faf8]"
-                  >
-                    <span>Try Batch Check</span>
-                  </button>
-                </div>
+        {/* How Checks Are Verified — Text/Mask Scrub Heading + 4 Bold Cards */}
+        <section
+          id="the-working"
+          className="w-full border-t-2 border-slate-900 bg-[#EFF6FF] px-5 py-16 sm:px-10 sm:py-20 lg:px-14"
+        >
+          <div className="mx-auto max-w-[1280px]">
+            <div
+              ref={(el) => {
+                maskRefs.current[3] = el;
+              }}
+              className="border-b-2 border-slate-900 pb-5"
+            >
+              <h2 className="ft-display relative text-3xl font-extrabold tracking-tight text-slate-300 sm:text-4xl">
+                <span>How checks are verified</span>
+                <span
+                  aria-hidden="true"
+                  className="ft-mask-scrub-overlay pointer-events-none absolute inset-0 text-slate-900"
+                >
+                  How checks are <span className="ft-heading-mark">verified</span>
+                </span>
+              </h2>
+              <p className="mt-2 max-w-[64ch] text-sm font-medium leading-relaxed text-slate-700">
+                AI drafts candidate checks; calibrated decimal math and formal proofs decide every
+                verdict cleanly from start to finish.
+              </p>
+            </div>
+
+            <div className="mt-10 grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-4">
+              {PIPELINE_STAGES.map((stage) => (
+                <article
+                  key={stage.step}
+                  className="ft-brutal-box flex flex-col justify-between rounded-2xl p-6"
+                >
+                  <div>
+                    <span
+                      className={`inline-flex items-center rounded-lg border-2 px-3 py-1 font-mono text-xs font-extrabold ${stage.chipCls}`}
+                    >
+                      STEP {stage.step}
+                    </span>
+                    <h3 className="ft-display mt-4 text-lg font-extrabold text-slate-900">
+                      {stage.title}
+                    </h3>
+                    <p className="mt-2 text-sm font-medium leading-relaxed text-slate-700">
+                      {stage.detail}
+                    </p>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* MECHANIC 4: TEXT MASK SCRUB + CONTINUOUS OPPOSING CARD SCRUB (#inspiration) */}
+        <section
+          id="inspiration"
+          className="w-full border-t-2 border-slate-900 bg-white px-5 py-16 sm:px-10 sm:py-20 lg:px-14"
+        >
+          <div className="mx-auto max-w-[1280px]">
+            <div
+              ref={(el) => {
+                maskRefs.current[4] = el;
+              }}
+              className="border-b-2 border-slate-900 pb-5"
+            >
+              <h2 className="ft-display relative text-3xl font-extrabold tracking-tight text-slate-300 sm:text-4xl">
+                <span>Math over chatbot guesswork</span>
+                <span
+                  aria-hidden="true"
+                  className="ft-mask-scrub-overlay pointer-events-none absolute inset-0 text-slate-900"
+                >
+                  Math over <span className="ft-heading-mark">chatbot guesswork</span>
+                </span>
+              </h2>
+              <p className="mt-2 max-w-[66ch] text-sm font-medium leading-relaxed text-slate-700">
+                Regulated lending audits require deterministic math, explicit missing-field pauses,
+                and erasable borrower privacy vaults.
+              </p>
+            </div>
+
+            <div
+              ref={compareSectionRef}
+              className="mt-10 grid grid-cols-1 gap-7 lg:grid-cols-2"
+            >
+              <div className="ft-compare-left ft-brutal-box-coral rounded-3xl p-6">
+                <span className="inline-flex items-center rounded-full border-2 border-slate-900 bg-white px-3.5 py-1 font-mono text-xs font-extrabold text-[#991B1B]">
+                  TYPICAL AI WRAPPER
+                </span>
+                <h3 className="ft-display mt-4 text-xl font-extrabold text-slate-900">
+                  Hidden assumptions &amp; silent failures
+                </h3>
+                <ul className="mt-4 space-y-3.5 text-sm font-semibold leading-relaxed text-slate-800">
+                  <li className="flex items-start gap-2.5">
+                    <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[#DC2626]" aria-hidden="true" />
+                    <span>Estimates decimal APR caps and penalty days through word guessing.</span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[#DC2626]" aria-hidden="true" />
+                    <span>Silently marks incomplete loan sheets as safe when key lines are absent.</span>
+                  </li>
+                  <li className="flex items-start gap-2.5">
+                    <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[#DC2626]" aria-hidden="true" />
+                    <span>Sends raw customer records off-host with no selective erasure log.</span>
+                  </li>
+                </ul>
               </div>
 
-              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-                <div className="rounded-[18px] bg-white p-5">
-                  <h3 className="text-[15.5px] font-bold text-(--ink-pine)">Runs on Standard Hardware</h3>
-                  <p className="mt-1.5 text-pretty text-[14px] leading-[1.55] text-[#4b5c52]">
-                    Runs PDF scanning and local language models on a 16 GB laptop without cloud API keys.
-                  </p>
-                </div>
-                <div className="rounded-[18px] bg-white p-5">
-                  <h3 className="text-[15.5px] font-bold text-(--ink-pine)">Strict Tenant Separation</h3>
-                  <p className="mt-1.5 text-pretty text-[14px] leading-[1.55] text-[#4b5c52]">
-                    Database row locks keep each organization’s private policies and draft rules isolated.
-                  </p>
-                </div>
-                <div className="rounded-[18px] bg-white p-5">
-                  <h3 className="text-[15.5px] font-bold text-(--ink-pine)">Erasable Customer Vault</h3>
-                  <p className="mt-1.5 text-pretty text-[14px] leading-[1.55] text-[#4b5c52]">
-                    Personal details can be permanently erased on request without breaking your public proof chain.
-                  </p>
-                </div>
-                <div className="rounded-[18px] bg-white p-5">
-                  <h3 className="text-[15.5px] font-bold text-(--ink-pine)">Tamper-Evident Receipts</h3>
-                  <p className="mt-1.5 text-pretty text-[14px] leading-[1.55] text-[#4b5c52]">
-                    Every verified audit anchors into signed cryptographic checkpoints you can check offline.
-                  </p>
+              <div className="ft-compare-right ft-brutal-box-mint rounded-3xl p-6">
+                <span className="inline-flex items-center rounded-full border-2 border-slate-900 bg-white px-3.5 py-1 font-mono text-xs font-extrabold text-[#065F46]">
+                  OUR ARCHITECTURE
+                </span>
+                <div className="mt-4 flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="min-w-0 flex-1">
+                    <h3 className="ft-display text-xl font-extrabold text-slate-900">
+                      Compiler precision with legal receipts
+                    </h3>
+                    <ul className="mt-3.5 space-y-3.5 text-sm font-semibold leading-relaxed text-slate-800">
+                      <li className="flex items-start gap-2.5">
+                        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#059669]" aria-hidden="true" />
+                        <span>Rules run as exact Java ASTs and BigDecimal interest math.</span>
+                      </li>
+                      <li className="flex items-start gap-2.5">
+                        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#059669]" aria-hidden="true" />
+                        <span>Missing disclosures stop clearly as Review Needed with exact fields.</span>
+                      </li>
+                      <li className="flex items-start gap-2.5">
+                        <Lock className="mt-0.5 h-4 w-4 shrink-0 text-[#1D4ED8]" aria-hidden="true" />
+                        <span>Runs locally on a 16 GB laptop or via optional encrypted API keys.</span>
+                      </li>
+                    </ul>
+                  </div>
+
+                  <figure className="shrink-0 sm:w-36">
+                    <img
+                      src={`${import.meta.env.BASE_URL}plates/counsel-portrait.webp`}
+                      alt="Financial Compliance Counsel reading an open RBI statutory rule book"
+                      width={640}
+                      height={640}
+                      loading="lazy"
+                      className="aspect-square w-32 rounded-2xl border-2 border-slate-900 bg-white object-cover shadow-[4px_4px_0_#0F172A] sm:w-36"
+                    />
+                  </figure>
                 </div>
               </div>
             </div>
-          </section>
-        </main>
-
-        {/* Quiet Editorial Close */}
-        <footer className="flex flex-wrap items-center justify-between gap-4 border-t border-[#19231c]/10 bg-white px-5 py-6 text-[14px] text-[#4c5e53] sm:px-12 lg:px-16">
-          <div className="flex items-center gap-2.5 font-semibold text-(--ink-pine)">
-            <span className="text-[#3d5245]">
-              <BrandEmblem />
-            </span>
-            <span>Code-as-Auditor · Verifiable Local Compliance Workbench</span>
           </div>
-          <div className="flex flex-wrap items-center gap-5">
+        </section>
+
+        {/* How to Use Guide */}
+        <section
+          id="how-to-use"
+          className="w-full border-t-2 border-slate-900 bg-[#F1F5F9] px-5 py-16 sm:px-10 sm:py-20 lg:px-14"
+        >
+          <div className="mx-auto max-w-[1280px]">
+            <div
+              ref={(el) => {
+                maskRefs.current[5] = el;
+              }}
+              className="flex flex-wrap items-end justify-between gap-4 border-b-2 border-slate-900 pb-5"
+            >
+              <div>
+                <h2 className="ft-display relative text-3xl font-extrabold tracking-tight text-slate-300 sm:text-4xl">
+                  <span>Start verifying in four steps</span>
+                  <span
+                    aria-hidden="true"
+                    className="ft-mask-scrub-overlay pointer-events-none absolute inset-0 text-slate-900"
+                  >
+                    Start verifying in <span className="ft-heading-mark">four steps</span>
+                  </span>
+                </h2>
+                <p className="mt-2 max-w-[60ch] text-sm font-medium text-slate-700">
+                  Pick any step below to configure AI inference, test rules safely, or audit loan
+                  files.
+                </p>
+              </div>
+              <span className="rounded-full border-2 border-slate-900 bg-[#EFF6FF] px-4 py-1 font-mono text-xs font-extrabold text-[#1D4ED8] shadow-[3px_3px_0_#0F172A]">
+                Step {activeGuideIdx + 1} of {HOW_TO_USE_STEPS.length}
+              </span>
+            </div>
+
+            <div className="mt-10 grid grid-cols-1 gap-7 lg:grid-cols-[0.44fr_0.56fr] lg:items-start">
+              <div className="space-y-3" role="tablist" aria-label="How to use steps">
+                {HOW_TO_USE_STEPS.map((item, idx) => {
+                  const selected = idx === activeGuideIdx;
+                  return (
+                    <button
+                      key={item.id}
+                      id={`guide-step-${item.id}`}
+                      type="button"
+                      role="tab"
+                      aria-selected={selected}
+                      aria-controls="how-to-use-panel"
+                      onClick={() => setActiveGuideIdx(idx)}
+                      className={`flex min-h-[52px] w-full cursor-pointer items-center justify-between gap-3 rounded-2xl border-2 border-slate-900 px-4 py-3 text-left text-sm font-extrabold transition ${
+                        selected
+                          ? "bg-[#EFF6FF] text-[#1D4ED8] shadow-[4px_4px_0_#1D4ED8]"
+                          : "bg-white text-slate-800 shadow-[3px_3px_0_#0F172A] hover:-translate-x-0.5 hover:-translate-y-0.5"
+                      }`}
+                    >
+                      <span className="flex items-center gap-3">
+                        <span
+                          className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-slate-900 font-mono text-xs font-extrabold ${
+                            selected
+                              ? "bg-[#1D4ED8] text-white"
+                              : "bg-slate-100 text-slate-800"
+                          }`}
+                        >
+                          {idx + 1}
+                        </span>
+                        <span>{item.shortTitle}</span>
+                      </span>
+                      <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div id="how-to-use-panel" role="tabpanel" className="ft-brutal-box rounded-3xl p-7">
+                <div className="flex items-center gap-3.5">
+                  <span className="inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border-2 border-slate-900 bg-[#1D4ED8] text-white shadow-[3px_3px_0_#0F172A]">
+                    <GuideIcon className="h-5 w-5" aria-hidden="true" />
+                  </span>
+                  <h3 className="ft-display text-xl font-extrabold text-slate-900">
+                    {currentGuide.heading}
+                  </h3>
+                </div>
+
+                <p className="mt-4 text-sm font-medium leading-relaxed text-slate-700">
+                  {currentGuide.instructions}
+                </p>
+
+                <div className="mt-4 rounded-xl border-2 border-slate-900 bg-[#F8FAFC] p-4 font-mono text-xs font-bold text-slate-900">
+                  {currentGuide.exampleText}
+                </div>
+
+                <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
+                  <button
+                    type="button"
+                    onClick={() => onNavigate(currentGuide.targetTab)}
+                    className="inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-full border-2 border-slate-900 bg-[#1D4ED8] px-5 py-2 text-xs font-extrabold text-white shadow-[3px_3px_0_#0F172A] transition hover:-translate-x-0.5 hover:-translate-y-0.5 hover:bg-[#1E40AF]"
+                  >
+                    <span>{currentGuide.ctaLabel}</span>
+                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+
+                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600">
+                    <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>All telemetry redacted &amp; hashed</span>
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      {/* Studio Footer With 3D Statutory Book (Left) & 3D Justice Scales (Right) */}
+      <footer className="relative w-full overflow-x-clip border-t-2 border-slate-900 bg-white px-5 py-14 sm:px-10 lg:flex lg:min-h-[340px] lg:items-center lg:px-14 lg:py-16">
+        <Suspense fallback={null}>
+          <NeobrutalistBg3D specimenMode={specimenMode} theme="fintech" centerWidthPx={640} />
+        </Suspense>
+
+        <div className="ft-brutal-box relative z-30 mx-auto flex w-full max-w-[640px] flex-col items-center rounded-3xl p-7 text-center">
+          <div className="flex items-center gap-2.5 text-sm font-extrabold tracking-tight text-slate-900">
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl border-2 border-slate-900 bg-[#1D4ED8] text-white shadow-[2px_2px_0_#0F172A]">
+              <BrandMark />
+            </span>
+            <span className="ft-display text-base font-extrabold">code-as-auditor</span>
+          </div>
+
+          <p className="mt-3 max-w-[46ch] text-sm font-semibold leading-relaxed text-slate-700">
+            Deterministic Regulatory Compliance Workbench — compile circulars, run exact math
+            audits, and verify cryptographic proofs offline or via your API key.
+          </p>
+
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => onNavigate("demo")}
+              className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-full border-2 border-slate-900 bg-[#1D4ED8] px-4 py-1.5 text-xs font-extrabold text-white shadow-[3px_3px_0_#0F172A] transition hover:-translate-x-0.5 hover:-translate-y-0.5 hover:bg-[#1E40AF]"
+            >
+              <span>Rule Sandbox (#demo)</span>
+              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
             <button
               type="button"
               onClick={() => onNavigate("rules")}
-              className="signal-transition min-h-[44px] cursor-pointer font-medium hover:text-(--ink-pine)"
+              className="inline-flex min-h-[40px] cursor-pointer items-center rounded-full border-2 border-slate-900 bg-white px-4 py-1.5 text-xs font-extrabold text-slate-900 shadow-[3px_3px_0_#0F172A] transition hover:-translate-x-0.5 hover:-translate-y-0.5 hover:bg-[#EFF6FF]"
             >
-              Rules &amp; Queue
+              Open Workbench
             </button>
             <button
               type="button"
-              onClick={() => onNavigate("docs")}
-              className="signal-transition min-h-[44px] cursor-pointer font-medium hover:text-(--ink-pine)"
+              onClick={() => onNavigate("settings")}
+              className="inline-flex min-h-[40px] cursor-pointer items-center rounded-full border-2 border-slate-900 bg-slate-100 px-4 py-1.5 text-xs font-extrabold text-slate-800 transition hover:bg-slate-200"
             >
-              Document Audits
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigate("qa")}
-              className="signal-transition min-h-[44px] cursor-pointer font-medium hover:text-(--ink-pine)"
-            >
-              Employee Q&amp;A
+              LLM Settings
             </button>
           </div>
-        </footer>
-      </div>
+
+          <p className="mt-5 text-[11px] font-bold text-slate-500">
+            Code-as-Auditor · RBI KFS 2025 · Z3 SMT Formal Proofs · C2SP Tessera Witness Log
+          </p>
+        </div>
+      </footer>
     </div>
   );
 }

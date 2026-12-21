@@ -7,6 +7,9 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.client.HttpStatusCodeException;
+import org.springframework.web.client.ResourceAccessException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Maps domain and downstream client exceptions cleanly to structured HTTP responses
@@ -14,6 +17,12 @@ import org.springframework.web.client.HttpStatusCodeException;
  */
 @RestControllerAdvice
 public class ApiExceptionHandler {
+
+    private final ObjectMapper objectMapper;
+
+    public ApiExceptionHandler(ObjectMapper objectMapper) {
+        this.objectMapper = objectMapper;
+    }
 
     @ExceptionHandler(LlmSettingsVaultService.MissingActiveKeyException.class)
     public ResponseEntity<Map<String, Object>> handleMissingActiveKey(
@@ -68,11 +77,41 @@ public class ApiExceptionHandler {
 
     @ExceptionHandler(HttpStatusCodeException.class)
     public ResponseEntity<Map<String, Object>> handleUpstreamError(HttpStatusCodeException ex) {
+        String raw = ex.getResponseBodyAsString();
+        String message = raw;
+        String code = "DOWNSTREAM_ERROR";
+        if (raw != null && !raw.isBlank() && raw.trim().startsWith("{")) {
+            try {
+                JsonNode node = objectMapper.readTree(raw);
+                if (node.hasNonNull("detail") && !node.get("detail").asText().isBlank()) {
+                    message = node.get("detail").asText();
+                } else if (node.hasNonNull("message") && !node.get("message").asText().isBlank()) {
+                    message = node.get("message").asText();
+                }
+                if (node.hasNonNull("error_code") && !node.get("error_code").asText().isBlank()) {
+                    code = node.get("error_code").asText();
+                }
+            } catch (Exception ignored) {
+                // Keep raw response body when downstream response is not valid JSON
+            }
+        }
         return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
                 .body(Map.of(
                         "status", 502,
+                        "code", code,
                         "error", "Downstream Service Error",
-                        "message", ex.getResponseBodyAsString()
+                        "message", message == null || message.isBlank() ? ex.getStatusText() : message
+                ));
+    }
+
+    @ExceptionHandler(ResourceAccessException.class)
+    public ResponseEntity<Map<String, Object>> handleUpstreamNetworkError(ResourceAccessException ex) {
+        return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
+                .body(Map.of(
+                        "status", 502,
+                        "code", "DOWNSTREAM_UNREACHABLE",
+                        "error", "Downstream Service Unreachable",
+                        "message", "Unable to reach Python LLM gateway or upstream provider: " + ex.getMessage()
                 ));
     }
 }

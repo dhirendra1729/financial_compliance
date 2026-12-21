@@ -1,17 +1,99 @@
-import { useState } from "react";
-import { BookOpenCheck, Lock, MessageSquareText, PlusCircle, ShieldX } from "lucide-react";
-import { complianceApi, type AssistantQueryResponse } from "../lib/api";
+import { useEffect, useRef, useState } from "react";
+import {
+  BookOpenCheck,
+  Lock,
+  PlusCircle,
+  RotateCcw,
+  Send,
+  ShieldX,
+  Sparkles,
+} from "lucide-react";
+import {
+  complianceApi,
+  type AssistantChatTurn,
+  type AssistantCitation,
+} from "../lib/api";
 import {
   DARK_PILL_BTN_CLS,
-  GlassHeader,
+  FieldGroup,
   INPUT_CLS,
   SOFT_PILL_BTN_CLS,
   SectionEmpty,
+  SurfaceCard,
+  TraceDisclosure,
   VerdictPill,
+  WorkspaceSplit,
 } from "./ui";
 
 interface Props {
   onError: (msg: string) => void;
+}
+
+interface ChatMessage {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  grounded?: boolean;
+  refusalReason?: string | null;
+  modelUsed?: string;
+  asOfDate?: string;
+  citations?: AssistantCitation[];
+}
+
+const STARTER_PROMPTS = [
+  "What is the maximum simple interest cap or Key Fact Statement rule?",
+  "When must late fees be disclosed upfront?",
+  "How long is the cooling-off period for digital loans?",
+];
+
+function renderHumanReply(
+  text: string,
+  citations: AssistantCitation[],
+  onSelectCitation?: (chunkId: string) => void
+) {
+  const indexByChunkId = new Map<string, number>();
+  citations.forEach((c, idx) => indexByChunkId.set(c.chunkId, idx + 1));
+
+  const lines = text.split("\n");
+  return (
+    <div className="space-y-2">
+      {lines.map((line, lineIdx) => {
+        if (!line.trim()) return null;
+        const segments = line.split(/(\[CIT:[A-Za-z0-9_.:-]+\]|\*\*[^*]+\*\*)/g);
+        return (
+          <p key={lineIdx} className="leading-relaxed">
+            {segments.map((seg, segIdx) => {
+              const citMatch = seg.match(/^\[CIT:([A-Za-z0-9_.:-]+)\]$/);
+              if (citMatch) {
+                const cid = citMatch[1];
+                const num = indexByChunkId.get(cid);
+                if (!num) return null;
+                return (
+                  <button
+                    key={segIdx}
+                    type="button"
+                    onClick={() => onSelectCitation?.(cid)}
+                    title={`Jump to source [${num}]`}
+                    className="mx-0.5 inline-flex h-5 min-w-[20px] cursor-pointer items-center justify-center rounded-md border border-blue-200 bg-[#EFF6FF] px-1.5 font-mono text-[10px] font-bold text-[#1D4ED8] hover:bg-blue-100"
+                  >
+                    [{num}]
+                  </button>
+                );
+              }
+              if (seg.startsWith("**") && seg.endsWith("**") && seg.length > 4) {
+                return (
+                  <strong key={segIdx} className="font-bold text-slate-900">
+                    {seg.slice(2, -2)}
+                  </strong>
+                );
+              }
+              return <span key={segIdx}>{seg}</span>;
+            })}
+          </p>
+        );
+      })}
+    </div>
+  );
 }
 
 export function EmployeeQaView({ onError }: Props) {
@@ -19,10 +101,11 @@ export function EmployeeQaView({ onError }: Props) {
   const [role, setRole] = useState("ANALYST");
   const [asOfDate, setAsOfDate] = useState(new Date().toISOString().slice(0, 10));
   const [includeHistory, setIncludeHistory] = useState(false);
-  const [question, setQuestion] = useState(
-    "What is the maximum simple interest cap or key fact statement disclosure requirement?"
-  );
-  const [result, setResult] = useState<AssistantQueryResponse | null>(null);
+
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [selectedTurnId, setSelectedTurnId] = useState<string | null>(null);
+  const [highlightedChunkId, setHighlightedChunkId] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
 
   const [policyTitle, setPolicyTitle] = useState("Internal Grievance Turnaround SOP");
@@ -31,24 +114,72 @@ export function EmployeeQaView({ onError }: Props) {
   );
   const [policySavedMsg, setPolicySavedMsg] = useState<string | null>(null);
 
-  async function handleAsk(e: React.FormEvent) {
-    e.preventDefault();
+  const threadEndRef = useRef<HTMLDivElement | null>(null);
+  const msgSeqRef = useRef(0);
+
+  useEffect(() => {
+    threadEndRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }, [messages.length, busy]);
+
+  async function sendMessage(textOverride?: string) {
+    const cleanText = (textOverride ?? draft).trim();
+    if (!cleanText || busy) return;
+
+    const historyPayload: AssistantChatTurn[] = messages.map((m) => ({
+      role: m.role,
+      content: m.content,
+    }));
+
+    const userMsg: ChatMessage = {
+      id: `u-${++msgSeqRef.current}`,
+      role: "user",
+      content: cleanText,
+    };
+
+    setMessages((prev) => [...prev, userMsg]);
+    if (!textOverride) setDraft("");
     setBusy(true);
+
     try {
       const res = await complianceApi.queryAssistant({
-        question,
+        question: cleanText,
         tenantId,
         role,
         asOfDate,
         includeHistory,
-        topK: 5,
+        topK: 6,
+        history: historyPayload,
       });
-      setResult(res);
+
+      const assistantMsg: ChatMessage = {
+        id: `a-${++msgSeqRef.current}`,
+        role: "assistant",
+        content: res.answer,
+        grounded: res.grounded,
+        refusalReason: res.refusalReason,
+        modelUsed: res.modelUsed,
+        asOfDate: res.asOfDate,
+        citations: res.citations,
+      };
+      setMessages((prev) => [...prev, assistantMsg]);
+      setSelectedTurnId(assistantMsg.id);
+      setHighlightedChunkId(null);
     } catch (err) {
       onError((err as Error).message);
     } finally {
       setBusy(false);
     }
+  }
+
+  function handleFormSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    void sendMessage();
+  }
+
+  function handleClearChat() {
+    setMessages([]);
+    setSelectedTurnId(null);
+    setHighlightedChunkId(null);
   }
 
   async function handleAddPolicy(e: React.FormEvent) {
@@ -62,7 +193,7 @@ export function EmployeeQaView({ onError }: Props) {
         sectionTitle: policyTitle,
         content: policyBody,
       });
-      setPolicySavedMsg(`Indexed tenant policy ${res.chunkId.slice(0, 8)} under RLS tenant=${res.tenantId}`);
+      setPolicySavedMsg(`Saved policy for ${res.tenantId}`);
     } catch (err) {
       onError((err as Error).message);
     } finally {
@@ -70,54 +201,54 @@ export function EmployeeQaView({ onError }: Props) {
     }
   }
 
+  const assistantTurns = messages.filter((m) => m.role === "assistant");
+  const activeAssistantTurn =
+    assistantTurns.find((m) => m.id === selectedTurnId) ??
+    assistantTurns[assistantTurns.length - 1] ??
+    null;
+  const activeCitations = activeAssistantTurn?.citations ?? [];
+
   return (
-    <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-      {/* Left Alabaster RLS Context & Tenant Policy Corpus */}
-      <div className="space-y-5 lg:col-span-4">
-        <section className="glass-sheet rounded-[24px] p-5">
-          <GlassHeader
-            title="FORCE-RLS Session Scope"
-            subtitle="Sets app.tenant_id under NOBYPASSRLS; DRAFT rules are invisible."
+    <WorkspaceSplit
+      ratio="4/8"
+      primary={
+        <>
+          <SurfaceCard
+            title="Chat Filters"
+            highlightWord="Filters"
             actions={
-              <span className="inline-flex items-center gap-1 rounded-full bg-(--sage-pass-tint) px-2.5 py-0.5 font-mono text-[11px] font-medium text-(--sage-pass)">
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#ECFDF5] px-2.5 py-0.5 text-[11px] font-bold text-[#065F46] ring-1 ring-[#A7F3D0]">
                 <Lock className="h-3 w-3" aria-hidden="true" />
-                RLS Active
+                Private
               </span>
             }
-          />
-          <div className="mt-4 space-y-3">
-            <div>
-              <label className="mb-1 block text-xs font-medium text-(--ink-sage-muted)" htmlFor="qa-tenant">
-                Tenant Scope (app.tenant_id)
-              </label>
+            bodyClassName="space-y-3 p-5"
+          >
+            <FieldGroup label="Company" htmlFor="qa-tenant">
               <input
                 id="qa-tenant"
                 value={tenantId}
                 onChange={(e) => setTenantId(e.target.value)}
-                className={`${INPUT_CLS} font-mono text-xs`}
+                className={`${INPUT_CLS} text-xs`}
               />
-            </div>
+            </FieldGroup>
+
             <div className="grid gap-3 sm:grid-cols-2">
-              <div>
-                <label className="mb-1 block text-xs font-medium text-(--ink-sage-muted)" htmlFor="qa-role">
-                  Role ACL
-                </label>
+              <FieldGroup label="Your Role" htmlFor="qa-role">
                 <select
                   id="qa-role"
                   value={role}
                   onChange={(e) => setRole(e.target.value)}
-                  className={`${INPUT_CLS} font-mono text-xs`}
+                  className={`${INPUT_CLS} text-xs`}
                 >
-                  <option value="ALL">ALL</option>
-                  <option value="ANALYST">ANALYST</option>
-                  <option value="OFFICER">OFFICER</option>
-                  <option value="ADMIN">ADMIN</option>
+                  <option value="ALL">Everyone</option>
+                  <option value="ANALYST">Analyst</option>
+                  <option value="OFFICER">Officer</option>
+                  <option value="ADMIN">Admin</option>
                 </select>
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium text-(--ink-sage-muted)" htmlFor="qa-date">
-                  As-Of Date
-                </label>
+              </FieldGroup>
+
+              <FieldGroup label="As-Of Date" htmlFor="qa-date">
                 <input
                   id="qa-date"
                   type="date"
@@ -125,149 +256,262 @@ export function EmployeeQaView({ onError }: Props) {
                   onChange={(e) => setAsOfDate(e.target.value)}
                   className={`${INPUT_CLS} font-mono text-xs`}
                 />
-              </div>
+              </FieldGroup>
             </div>
-            <label className="flex items-center gap-2 pt-1 text-xs font-medium text-(--ink-pine)">
+
+            <label className="flex min-h-[38px] cursor-pointer items-center gap-2 pt-1 text-xs font-semibold text-slate-800">
               <input
                 type="checkbox"
                 checked={includeHistory}
                 onChange={(e) => setIncludeHistory(e.target.checked)}
+                className="h-4 w-4 shrink-0"
               />
-              Include Superseded / Repealed History
+              Include old or removed rules
             </label>
-          </div>
-        </section>
+          </SurfaceCard>
 
-        <section className="glass-sheet rounded-[24px] p-5">
-          <GlassHeader
-            title={`Ingest Policy (${tenantId})`}
-            subtitle="Private SOP chunks isolated per tenant via PG18 row policies."
-          />
-          <form onSubmit={handleAddPolicy} className="mt-4 space-y-3">
-            <div>
-              <label className="mb-1 block text-xs font-medium text-(--ink-sage-muted)" htmlFor="qa-policy-title">
-                Policy Section Title
-              </label>
-              <input
-                id="qa-policy-title"
-                value={policyTitle}
-                onChange={(e) => setPolicyTitle(e.target.value)}
-                placeholder="Policy Section Title"
-                className={INPUT_CLS}
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-(--ink-sage-muted)" htmlFor="qa-policy-body">
-                Policy Clause Text
-              </label>
-              <textarea
-                id="qa-policy-body"
-                rows={3}
-                value={policyBody}
-                onChange={(e) => setPolicyBody(e.target.value)}
-                placeholder="Policy Text"
-                className={INPUT_CLS}
-              />
-            </div>
-            <button type="submit" disabled={busy} className={SOFT_PILL_BTN_CLS}>
-              <PlusCircle className="h-3.5 w-3.5" aria-hidden="true" />
-              Index Tenant Policy Chunk
-            </button>
-            {policySavedMsg && <p className="font-mono text-xs text-(--sage-pass)">{policySavedMsg}</p>}
-          </form>
-        </section>
-      </div>
-
-      {/* Center/Right Grounded Query Console + Deep Moss Citations Drawer */}
-      <div className="space-y-5 lg:col-span-8">
-        <section className="glass-sheet rounded-[24px] p-6">
-          <GlassHeader
-            title="Bitemporal Hybrid Q&A Console"
-            subtitle="Fuses HNSW iterative_scan and GIN tsvector via RRF and fails closed when statutory citations are absent."
-          />
-
-          <form onSubmit={handleAsk} className="mt-4 space-y-2.5">
-            <label className="block text-xs font-medium text-(--ink-sage-muted)" htmlFor="qa-question">
-              Compliance Question
-            </label>
-            <div className="flex flex-col gap-3 sm:flex-row">
-              <input
-                id="qa-question"
-                value={question}
-                onChange={(e) => setQuestion(e.target.value)}
-                placeholder="Ask across active RBI/state regulations and tenant-private SOPs…"
-                className={`${INPUT_CLS} flex-1`}
-              />
-              <button type="submit" disabled={busy} className={`${DARK_PILL_BTN_CLS} shrink-0`}>
-                <MessageSquareText className="h-3.5 w-3.5" aria-hidden="true" />
-                {busy ? "Searching…" : "Query Grounded Evidence"}
-              </button>
-            </div>
-          </form>
-
-          {!result ? (
-            <SectionEmpty message="Submit a question above to inspect citation-verified answers paired with immutable statutory excerpts." />
-          ) : (
-            <div className="mt-5 border-t border-(--glass-edge) pt-5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+          <section className="ft-card overflow-hidden rounded-2xl p-4">
+            <TraceDisclosure label={`Add Company Policy (${tenantId})`}>
+              <form onSubmit={handleAddPolicy} className="space-y-3">
+                <FieldGroup label="Policy Title" htmlFor="qa-policy-title">
+                  <input
+                    id="qa-policy-title"
+                    value={policyTitle}
+                    onChange={(e) => setPolicyTitle(e.target.value)}
+                    placeholder="Policy title"
+                    className={INPUT_CLS}
+                  />
+                </FieldGroup>
+                <FieldGroup label="Policy Text" htmlFor="qa-policy-body">
+                  <textarea
+                    id="qa-policy-body"
+                    rows={3}
+                    value={policyBody}
+                    onChange={(e) => setPolicyBody(e.target.value)}
+                    placeholder="Paste internal policy details"
+                    className={INPUT_CLS}
+                  />
+                </FieldGroup>
+                <button type="submit" disabled={busy} className={SOFT_PILL_BTN_CLS}>
+                  <PlusCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                  Save Policy
+                </button>
+                {policySavedMsg && (
+                  <p className="rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-1.5 text-xs font-bold text-[#065F46]">
+                    {policySavedMsg}
+                  </p>
+                )}
+              </form>
+            </TraceDisclosure>
+          </section>
+        </>
+      }
+      secondary={
+        <>
+          <SurfaceCard
+            title="Policy & Rules Chat"
+            highlightWord="Chat"
+            subtitle="Ask follow-up questions in plain English. Answers stay grounded in verified rules."
+            actions={
+              messages.length > 0 ? (
                 <div className="flex items-center gap-2">
-                  {result.grounded ? (
-                    <BookOpenCheck className="h-5 w-5 text-(--sage-pass)" aria-hidden="true" />
-                  ) : (
-                    <ShieldX className="h-5 w-5 text-(--brick-fail)" aria-hidden="true" />
-                  )}
-                  <h4 className="text-sm font-semibold text-(--ink-pine)">
-                    {result.grounded
-                      ? "Citation-Verified Response"
-                      : `Fail-Closed Refusal (${result.refusalReason ?? "UNGROUNDED"})`}
-                  </h4>
-                </div>
-                <span className="font-mono text-xs text-(--ink-sage-muted)">
-                  {result.modelUsed} · {result.tenantId} · {result.asOfDate}
-                </span>
-              </div>
-
-              <div className="mt-3 max-w-[72ch] whitespace-pre-wrap rounded-2xl border border-(--glass-edge) bg-white/75 p-4 font-sans text-sm leading-relaxed text-(--ink-pine)">
-                {result.answer}
-              </div>
-            </div>
-          )}
-        </section>
-
-        <section className="glass-moss rounded-[26px] p-6">
-          <GlassHeader
-            dark
-            title={`Verified Grounded Citations (${result?.citations.length ?? 0})`}
-            subtitle="Deterministic chunk IDs matching HNSW/BM25 RRF retrieval rows under FORCE-RLS."
-          />
-          {!result || result.citations.length === 0 ? (
-            <SectionEmpty
-              dark
-              message="No citations loaded yet. Every returned claim is strictly matched against immutable REGULATION and tenant-private COMPANY_POLICY chunk IDs."
-            />
-          ) : (
-            <ul className="mt-4 grid gap-3 sm:grid-cols-2">
-              {result.citations.map((cit) => (
-                <li
-                  key={cit.chunkId}
-                  className="rounded-2xl border border-white/20 bg-(--moss-well) p-4 text-xs"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-mono font-semibold text-white">
-                      {cit.ruleId ?? "COMPANY_POLICY"} · {cit.sectionTitle}
-                    </span>
-                    <VerdictPill dark status={cit.ruleStatus} />
-                  </div>
-                  <span className="mt-1 inline-block font-mono text-[11px] text-white/85">
-                    [CIT:{cit.chunkId.slice(0, 8)}]
+                  <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600">
+                    {messages.length} {messages.length === 1 ? "message" : "messages"}
                   </span>
-                  <p className="mt-2 leading-relaxed text-(--ink-moss-muted)">{cit.excerpt}</p>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      </div>
-    </div>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={handleClearChat}
+                    className={SOFT_PILL_BTN_CLS}
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Clear Chat</span>
+                  </button>
+                </div>
+              ) : undefined
+            }
+            bodyClassName="flex flex-col p-0"
+          >
+            <div
+              aria-label="Compliance chat transcript"
+              className="max-h-[440px] min-h-[260px] space-y-4 overflow-y-auto p-5"
+            >
+              {messages.length === 0 ? (
+                <div className="space-y-4 py-4">
+                  <div className="ft-well rounded-xl p-4 text-sm text-slate-600">
+                    <p className="flex items-center gap-2 font-bold text-slate-900">
+                      <Sparkles className="h-4 w-4 text-[#1D4ED8]" aria-hidden="true" />
+                      Ask anything across active rules and company policies
+                    </p>
+                    <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                      Ask to explain rules simply, compare policies, or follow up on earlier answers.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {STARTER_PROMPTS.map((prompt) => (
+                      <button
+                        key={prompt}
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void sendMessage(prompt)}
+                        className="cursor-pointer rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-left text-xs font-semibold text-slate-700 transition hover:border-[#1D4ED8] hover:bg-[#EFF6FF] hover:text-[#1D4ED8]"
+                      >
+                        {prompt}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                messages.map((msg) => {
+                  if (msg.role === "user") {
+                    return (
+                      <div key={msg.id} className="wb-item-enter flex justify-end">
+                        <div className="max-w-[82%] rounded-2xl rounded-br-sm bg-[#1D4ED8] px-4 py-3 text-sm font-medium leading-relaxed text-white shadow-xs">
+                          {msg.content}
+                        </div>
+                      </div>
+                    );
+                  }
+                  const isSelected = activeAssistantTurn?.id === msg.id;
+                  const turnCits = msg.citations ?? [];
+                  return (
+                    <div key={msg.id} className="wb-item-enter flex justify-start">
+                      <div
+                        className={`max-w-[90%] rounded-2xl rounded-bl-sm border p-4 text-sm text-slate-800 ${
+                          isSelected
+                            ? "border-blue-200 bg-[#F8FAFC]"
+                            : "border-slate-200 bg-white"
+                        }`}
+                      >
+                        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
+                            {msg.grounded ? (
+                              <BookOpenCheck className="h-4 w-4 text-[#059669]" aria-hidden="true" />
+                            ) : (
+                              <ShieldX className="h-4 w-4 text-[#DC2626]" aria-hidden="true" />
+                            )}
+                            <span>
+                              {msg.grounded ? "Verified Answer" : "No Matching Source"}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            {msg.modelUsed && (
+                              <span className="rounded-full border border-slate-200 bg-white px-2.5 py-0.5 font-mono text-[11px] font-semibold text-slate-600">
+                                {msg.modelUsed}
+                              </span>
+                            )}
+                            {turnCits.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => setSelectedTurnId(msg.id)}
+                                className={`cursor-pointer rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                                  isSelected
+                                    ? "bg-[#1D4ED8] text-white"
+                                    : "border border-slate-200 bg-white text-slate-700 hover:border-[#1D4ED8]"
+                                }`}
+                              >
+                                {turnCits.length} {turnCits.length === 1 ? "source" : "sources"}
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="text-sm font-medium text-slate-800">
+                          {renderHumanReply(msg.content, turnCits, (cid) => {
+                            setSelectedTurnId(msg.id);
+                            setHighlightedChunkId(cid);
+                          })}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+
+              {busy && (
+                <div className="wb-item-enter flex justify-start">
+                  <div className="inline-flex items-center gap-2 rounded-2xl rounded-bl-sm border border-slate-200 bg-[#F8FAFC] px-4 py-2.5 text-xs font-semibold text-slate-600">
+                    <span className="h-2 w-2 animate-pulse rounded-full bg-[#1D4ED8]" />
+                    <span>Reading rules &amp; replying…</span>
+                  </div>
+                </div>
+              )}
+              <div ref={threadEndRef} />
+            </div>
+
+            <form
+              onSubmit={handleFormSubmit}
+              className="border-t border-slate-100 bg-[#F8FAFC] p-4"
+            >
+              <label className="sr-only" htmlFor="qa-question">
+                Compliance chat message
+              </label>
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+                <textarea
+                  id="qa-question"
+                  rows={2}
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey) {
+                      e.preventDefault();
+                      void sendMessage();
+                    }
+                  }}
+                  placeholder="Ask a question or follow up… (Enter to send)"
+                  className={`${INPUT_CLS} flex-1 resize-none bg-white`}
+                />
+                <button
+                  type="submit"
+                  disabled={busy || !draft.trim()}
+                  className={`${DARK_PILL_BTN_CLS} shrink-0`}
+                >
+                  <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{busy ? "Replying…" : "Send"}</span>
+                </button>
+              </div>
+            </form>
+          </SurfaceCard>
+
+          <SurfaceCard
+            title={`Sources Used (${activeCitations.length})`}
+            highlightWord="Sources"
+            subtitle={
+              activeAssistantTurn
+                ? `Exact rule excerpts for the selected answer (${activeAssistantTurn.asOfDate ?? asOfDate}).`
+                : undefined
+            }
+          >
+            {activeCitations.length === 0 ? (
+              <SectionEmpty message="Rule excerpts used in an answer appear here automatically." />
+            ) : (
+              <ul className="grid gap-3 sm:grid-cols-2">
+                {activeCitations.map((cit, idx) => {
+                  const isHighlighted = highlightedChunkId === cit.chunkId;
+                  return (
+                    <li
+                      key={cit.chunkId}
+                      className={`wb-item-enter ft-well rounded-xl p-4 text-xs transition ${
+                        isHighlighted ? "ring-2 ring-[#1D4ED8]" : ""
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-mono font-bold text-slate-900">
+                          [{idx + 1}] {cit.ruleId ?? "COMPANY_POLICY"} · {cit.sectionTitle}
+                        </span>
+                        <VerdictPill status={cit.ruleStatus} />
+                      </div>
+                      <p className="mt-2 font-medium leading-relaxed text-slate-600">
+                        {cit.excerpt}
+                      </p>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </SurfaceCard>
+        </>
+      }
+    />
   );
 }

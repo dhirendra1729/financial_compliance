@@ -122,12 +122,27 @@ public interface PythonLlmClient {
             double rrfScore
     ) {}
 
+    record AssistantChatTurn(
+            String role,
+            String content
+    ) {}
+
     record AssistantSynthesizeRequest(
             String question,
             String asOfDate,
             boolean useLlm,
-            List<AssistantChunkInput> chunks
-    ) {}
+            List<AssistantChunkInput> chunks,
+            List<AssistantChatTurn> history
+    ) {
+        public AssistantSynthesizeRequest(
+                String question,
+                String asOfDate,
+                boolean useLlm,
+                List<AssistantChunkInput> chunks
+        ) {
+            this(question, asOfDate, useLlm, chunks, List.of());
+        }
+    }
 
     record AssistantCitationDto(
             String chunkId,

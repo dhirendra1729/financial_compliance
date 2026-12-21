@@ -100,6 +100,8 @@ services:
       JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--Xms256m -Xmx512m -XX:MaxMetaspaceSize=192m -Xss256k}
     ports:
       - "${SPRING_PORT:-8080}:8080"
+    volumes:
+      - ./rule-packs:/app/rule-packs:ro
     networks:
       - app_net
       - airgap_net

@@ -62,7 +62,15 @@ class Settings(BaseSettings):
     token_budget_per_call: int = Field(default=6000, alias="LLM_TOKEN_BUDGET")
 
     def validate_airgap_invariants(self) -> None:
-        """Fail fast at startup if AIRGAPPED mode allows any external API or public egress."""
+        """Fail fast at startup if AIRGAPPED mode allows external API env vars or non-dev token."""
+        if (
+            self.compliance_dev_profile != "LAPTOP_16GB"
+            and self.internal_service_token == "dev-internal-token-change-me"
+        ):
+            raise AirGapViolationError(
+                "Non-dev profile forbids default INTERNAL_SERVICE_TOKEN placeholder"
+            )
+
         if self.compliance_llm_mode != "AIRGAPPED":
             return
 

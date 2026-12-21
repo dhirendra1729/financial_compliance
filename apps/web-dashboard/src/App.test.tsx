@@ -5,6 +5,7 @@ import App from "./App";
 describe("Code-as-Auditor Midnight Transit Enamel Workbench", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    window.sessionStorage.clear();
   });
 
   it("renders the Compliance Interchange Overview and exercises Employee Q&A citations", async () => {
@@ -32,17 +33,24 @@ describe("Code-as-Auditor Midnight Transit Enamel Workbench", () => {
         return new Response(JSON.stringify([]), { status: 200 });
       }
       if (url.endsWith("/api/v1/assistant/query") && init?.method === "POST") {
+        const parsed = JSON.parse(String(init.body ?? "{}")) as {
+          question?: string;
+          history?: Array<{ role: string; content: string }>;
+        };
+        const hasHistory = Array.isArray(parsed.history) && parsed.history.length >= 2;
         return new Response(
           JSON.stringify({
-            question: "Rate cap?",
+            question: parsed.question ?? "Rate cap?",
             tenantId: "TENANT_ALPHA",
             role: "ANALYST",
             asOfDate: "2026-12-06",
             includeHistory: false,
-            answer: "Maximum simple interest cap is 18% [CIT:01950000-0000-7000-8000-000000000001].",
+            answer: hasHistory
+              ? "In plain terms, the 18% cap applies as simple annual interest without compounding [CIT:01950000-0000-7000-8000-000000000001]."
+              : "Maximum simple interest cap is 18% [CIT:01950000-0000-7000-8000-000000000001].",
             grounded: true,
             refusalReason: null,
-            modelUsed: "deterministic-extractive",
+            modelUsed: "qwen2.5:7b",
             citations: [
               {
                 chunkId: "01950000-0000-7000-8000-000000000001",
@@ -88,44 +96,279 @@ describe("Code-as-Auditor Midnight Transit Enamel Workbench", () => {
       return new Response(JSON.stringify([]), { status: 200 });
     });
 
+    window.HTMLElement.prototype.scrollIntoView = vi.fn();
     window.scrollTo = vi.fn();
     window.location.hash = "";
     vi.stubGlobal("fetch", mockFetch);
 
     render(<App />);
-    expect(screen.getByText(/Plain-English Checks/)).toBeInTheDocument();
+    expect(screen.getByText(/Verify Rules\./)).toBeInTheDocument();
+    expect(screen.getByText("00:00 / 00:14")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "2. Audit KFS" })).toBeInTheDocument();
     expect(screen.getByText("RBI KFS 2025")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /How checks are verified/i })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /Math over chatbot guesswork/i })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /Start verifying in four steps/i })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("tab", { name: "Interest Cap Check" }));
-    expect(screen.getByText(/exceeding the 18.0% ceiling/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: /Try a Check in Rule Demo/i }));
+    expect(screen.getByText("Step 2 of 4")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Pass Case" }));
+    expect(screen.getByText(/18.40% annual rate/)).toBeInTheDocument();
 
     fireEvent.click(screen.getAllByRole("button", { name: /Open Workbench/i })[0]);
-    expect(screen.getByText("Regulatory Verification Corridor")).toBeInTheDocument();
-    expect(screen.getByText("Rules & Queue")).toBeInTheDocument();
-    expect(screen.getByText("Document Audits")).toBeInTheDocument();
-    expect(screen.getByText("Mappings & Batch")).toBeInTheDocument();
-    expect(screen.getByText("Change-Diff & Z3")).toBeInTheDocument();
-    expect(screen.getByText("Employee Q&A")).toBeInTheDocument();
-    expect(screen.getByText("Vault & Tessera")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /Rules & Approval/i })).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: /Add Custom Rule or Regulation/i })
+    ).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /Built-in Rule Packs/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Upload Text File/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Try Example/i }));
+    expect(
+      (screen.getByLabelText(/Rule or Regulation Name/i) as HTMLInputElement).value
+    ).toBe("State Retail Lending Cap Amendment");
+    const dock = screen.getByRole("navigation", { name: "Compliance workspaces" });
+    expect(dock.querySelectorAll("button")).toHaveLength(8);
+    expect(screen.getByText("Rules & Approval")).toBeInTheDocument();
+    expect(screen.getByText("Document Checks")).toBeInTheDocument();
+    expect(screen.getByText("Spreadsheet Batch")).toBeInTheDocument();
+    expect(screen.getByText("Rule Impact")).toBeInTheDocument();
+    expect(screen.getByText("Policy Chat")).toBeInTheDocument();
+    expect(screen.getByText("Logs & Privacy")).toBeInTheDocument();
+    expect(screen.getByText("System Health")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Rule Demo/i })).toBeNull();
 
+    const headerBar = screen.getByRole("region", { name: "Workspace Header Bar" });
+    expect(headerBar.textContent).not.toMatch(/Flags \d+|Gate \d+|4f9a82e1de/);
+    expect(screen.queryByText(/Core:UP/)).toBeNull();
+
+    fireEvent.click(screen.getByText("System Health"));
     await waitFor(() => {
-      expect(screen.getByText(/4f9a82e1de/)).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: /Service Health/i })).toBeInTheDocument();
     });
+    expect(screen.getAllByText(/4f9a82e1de/).length).toBeGreaterThan(0);
 
-    fireEvent.click(screen.getByText("Document Audits"));
-    fireEvent.click(screen.getByText("Run Document Compliance Audit"));
+    fireEvent.click(screen.getByText("Document Checks"));
+    fireEvent.click(screen.getByText("Check Document"));
 
     await waitFor(() => {
-      expect(screen.getByText(/Latest Evaluation · NBFC-DEMO-1/)).toBeInTheDocument();
+      expect(
+        screen.getByRole("heading", { name: /Results · NBFC-DEMO-1/i })
+      ).toBeInTheDocument();
     });
     expect(screen.getByText(/ITEST_MH_MLA_CAP v2/)).toBeInTheDocument();
 
-    fireEvent.click(screen.getByText("Employee Q&A"));
-    fireEvent.click(screen.getByText("Query Grounded Evidence"));
+    fireEvent.click(screen.getByText("Policy Chat"));
+    fireEvent.change(screen.getByLabelText("Compliance chat message"), {
+      target: { value: "What is the simple interest cap?" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
 
     await waitFor(() => {
-      expect(screen.getByText("Citation-Verified Response")).toBeInTheDocument();
+      expect(screen.getByText(/Maximum simple interest cap is 18%/)).toBeInTheDocument();
     });
     expect(screen.getByText(/MH_MLA_2014_S2_14_S31/)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Compliance chat message"), {
+      target: { value: "Explain that in simpler terms" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/18% cap applies as simple annual interest/)).toBeInTheDocument();
+    });
+  });
+
+  it("prompts on API Key toggle with zero keys, renders Settings masked keys, and evaluates Rule Demo", async () => {
+    window.location.hash = "#demo";
+
+    const mockFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/system/health")) {
+        return new Response(
+          JSON.stringify({ springCore: "UP", postgres: "UP", pythonLlm: { model: "qwen2.5:7b" } }),
+          { status: 200 }
+        );
+      }
+      if (url.endsWith("/api/v1/settings/llm")) {
+        return new Response(
+          JSON.stringify({
+            activeMode: "LOCAL_OLLAMA",
+            activeKeyId: null,
+            consentAccepted: false,
+            consentAcceptedAt: null,
+            defaultLocalModel: "qwen2.5:7b",
+            keys: [],
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.endsWith("/api/v1/settings/llm/mode") && init?.method === "PUT") {
+        return new Response(
+          JSON.stringify({
+            status: 409,
+            code: "MISSING_ACTIVE_API_KEY",
+            error: "Missing Active API Key",
+            message: "Add an API key in Settings before switching to BYOK_API mode.",
+          }),
+          { status: 409 }
+        );
+      }
+      if (url.endsWith("/api/v1/demo/presets")) {
+        return new Response(
+          JSON.stringify([
+            {
+              presetId: "kfs-apr-cap",
+              title: "RBI KFS Interest & Processing Fee Cap",
+              category: "Fair Practice",
+              plainRuleText: "Annual interest rate <= 24%",
+              plainScenarioText: "annual_interest_rate_pct = 26.5",
+              ruleAst: {
+                op: "ALL_OF",
+                nodeId: "root",
+                children: [
+                  { op: "DECIMAL_CMP", nodeId: "c1", leftFieldPath: "annual_interest_rate_pct", operator: "LTE", rightLiteral: 24 },
+                ],
+              },
+              facts: { annual_interest_rate_pct: 26.5 },
+              expectedSummary: "Fails c1",
+            },
+          ]),
+          { status: 200 }
+        );
+      }
+      if (url.endsWith("/api/v1/demo/evaluate") && init?.method === "POST") {
+        return new Response(
+          JSON.stringify({
+            supported: true,
+            unsupportedReason: null,
+            verdict: "FAIL",
+            reasoningSummary: "Evaluated structured AST",
+            backTranslation: "ALL OF: [annual_interest_rate_pct <= 24]",
+            ruleAst: { op: "ALL_OF" },
+            evaluatedFacts: { annual_interest_rate_pct: 26.5 },
+            failingClauses: [
+              {
+                nodeId: "c1",
+                op: "DECIMAL_CMP",
+                verdict: "FAIL",
+                title: "Numeric threshold check failed",
+                detail: "26.5 LTE 24",
+                observedSummary: "annual_interest_rate_pct = 26.5",
+                expectedSummary: "Expected target: 24 (26.5 LTE 24)",
+                missingFields: [],
+                hint: "Adjust the numeric input to satisfy 26.5 LTE 24.",
+              },
+            ],
+            missingFields: [],
+            trace: { nodeId: "root", op: "ALL_OF", verdict: "FAIL" },
+            activeLlmMode: "LOCAL_OLLAMA",
+            modelUsed: "deterministic-ast",
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response(JSON.stringify([]), { status: 200 });
+    });
+
+    vi.stubGlobal("fetch", mockFetch);
+    render(<App />);
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("heading", { name: /Try a Rule Check/i })
+      ).toBeInTheDocument();
+    });
+    expect(screen.getByText("Safe Practice Mode")).toBeInTheDocument();
+    expect(screen.queryByRole("navigation", { name: "Compliance workspaces" })).toBeNull();
+
+    // Quick Scenario Control stays synced with Facts JSON
+    const rateInput = screen.getByLabelText("annual_interest_rate_pct") as HTMLInputElement;
+    expect(rateInput.value).toBe("26.5");
+    fireEvent.change(rateInput, { target: { value: "21.0" } });
+    expect((screen.getByLabelText(/Scenario Facts JSON/i) as HTMLTextAreaElement).value).toContain(
+      "21"
+    );
+
+    // Run structured evaluation and check diagnostic card
+    fireEvent.click(screen.getByRole("button", { name: /Check Rule/i }));
+    await waitFor(() => {
+      expect(screen.getByText("Numeric threshold check failed")).toBeInTheDocument();
+    });
+    expect(screen.getByText(/ALL OF: \[annual_interest_rate_pct <= 24\]/)).toBeInTheDocument();
+    expect(screen.getByText("annual_interest_rate_pct = 26.5")).toBeInTheDocument();
+
+    // Click API Key toggle with 0 keys -> MissingKeyModal opens immediately over standalone #demo
+    fireEvent.click(screen.getByRole("button", { name: "API Key" }));
+    await waitFor(() => {
+      expect(screen.getByText("Add an API Key to Enable Cloud Mode")).toBeInTheDocument();
+    });
+  });
+
+  it("renders saved masked API keys in Settings and runs connection test probe", async () => {
+    window.location.hash = "#settings";
+
+    const mockFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/system/health")) {
+        return new Response(
+          JSON.stringify({ springCore: "UP", postgres: "UP", pythonLlm: { model: "qwen2.5:7b" } }),
+          { status: 200 }
+        );
+      }
+      if (url.endsWith("/api/v1/settings/llm")) {
+        return new Response(
+          JSON.stringify({
+            activeMode: "LOCAL_OLLAMA",
+            activeKeyId: "k1",
+            consentAccepted: true,
+            consentAcceptedAt: "2026-12-17T00:00:00Z",
+            defaultLocalModel: "qwen2.5:7b",
+            keys: [
+              {
+                keyId: "k1",
+                label: "Work OpenAI Key",
+                providerDialect: "openai",
+                baseUrl: "https://api.openai.com/v1",
+                modelId: "gpt-4o-mini",
+                keyHint: "sk-pro...9999",
+                kekVersion: "v1",
+                lastProbeStatus: "UNVERIFIED",
+                lastProbeError: null,
+                lastProbedAt: null,
+                updatedAt: "2026-12-17T00:00:00Z",
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes("/api/v1/settings/llm/keys/k1/test") && init?.method === "POST") {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            status: "VERIFIED",
+            message: "Connected to openai and listed 2 models.",
+            availableModels: ["gpt-4o-mini", "gpt-4.1"],
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response(JSON.stringify([]), { status: 200 });
+    });
+
+    vi.stubGlobal("fetch", mockFetch);
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByText("Work OpenAI Key")).toBeInTheDocument();
+    });
+    expect(screen.getByText("sk-pro...9999")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Test Key" }));
+    await waitFor(() => {
+      expect(screen.getByText(/Probe VERIFIED:/)).toBeInTheDocument();
+    });
+    expect(screen.getByText(/gpt-4o-mini, gpt-4.1/)).toBeInTheDocument();
   });
 });

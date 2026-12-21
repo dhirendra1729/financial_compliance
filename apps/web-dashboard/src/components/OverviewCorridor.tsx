@@ -1,6 +1,6 @@
 import { RefreshCw } from "lucide-react";
-import type { SystemHealth } from "../lib/api";
-import { DARK_PILL_BTN_CLS, type TabId } from "./ui";
+import type { LlmRuntimeMode, LlmSettingsViewDto } from "../lib/api";
+import { DARK_PILL_BTN_CLS, type WorkbenchTabId } from "./ui";
 
 export interface OverviewMetrics {
   activeRulesCount: number;
@@ -13,232 +13,103 @@ export interface OverviewMetrics {
   tesseraRootPrefix: string | null;
 }
 
+const TAB_TITLES: Record<WorkbenchTabId, { title: string; highlight: string }> = {
+  rules: { title: "Rules & Approval", highlight: "Approval" },
+  docs: { title: "Document Checks", highlight: "Document Checks" },
+  batches: { title: "Spreadsheet Batch", highlight: "Batch" },
+  diff: { title: "Rule Impact & Changes", highlight: "Rule Impact" },
+  qa: { title: "Policy Chat", highlight: "Policy Chat" },
+  trust: { title: "Logs & Privacy", highlight: "Privacy" },
+  health: { title: "System Health", highlight: "Health" },
+  settings: { title: "AI & API Keys", highlight: "API Keys" },
+};
+
 interface Props {
-  metrics: OverviewMetrics;
-  health: SystemHealth | null;
-  tesseraOnline: boolean;
-  onNavigate: (tab: TabId) => void;
-  onHome?: () => void;
+  activeTab?: WorkbenchTabId;
   onQuickLoadPacks: () => void;
   onRefresh: () => void;
   loadingOverview: boolean;
+  llmSettings?: LlmSettingsViewDto | null;
+  onSwitchLlmMode?: (target: LlmRuntimeMode) => void;
+  llmSwitching?: boolean;
 }
 
 export function OverviewCorridor({
-  metrics,
-  health,
-  tesseraOnline,
-  onNavigate,
-  onHome,
+  activeTab = "rules",
   onQuickLoadPacks,
   onRefresh,
   loadingOverview,
+  llmSettings,
+  onSwitchLlmMode,
+  llmSwitching = false,
 }: Props) {
-  const backendOnline = health !== null;
-  const reviewAlert = backendOnline && metrics.reviewQueueCount > 0;
-  const exceptionCount = metrics.docExceptionCount + metrics.totalDiffChanges;
-  const hasExceptions = backendOnline && exceptionCount > 0;
-  const tesseraReady = tesseraOnline && metrics.tesseraTreeSize !== null;
+  const heading = TAB_TITLES[activeTab] ?? TAB_TITLES.rules;
 
-  const rawCore = health?.status ?? health?.springCore;
-  const coreUp = rawCore === "ok" || rawCore === "UP";
-  const modelName = health?.pythonLlm?.model ?? "qwen2.5:7b";
+  const hIdx = heading.title.indexOf(heading.highlight);
+  const titlePrefix = hIdx >= 0 ? heading.title.slice(0, hIdx) : heading.title;
+  const titleHighlight = hIdx >= 0 ? heading.highlight : "";
+  const titleSuffix = hIdx >= 0 ? heading.title.slice(hIdx + heading.highlight.length) : "";
 
   return (
     <section
       id="overview-interchange"
-      aria-label="Regulatory Verification Overview"
-      className="flex flex-col gap-4 border-b border-(--glass-edge) pb-4"
+      aria-label="Workspace Header Bar"
+      className="border-b border-slate-200 bg-white px-4 py-3 sm:px-7"
     >
-      <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
-        {/* Studio Brand Identity */}
-        <div className="flex items-center gap-3">
-          {onHome ? (
-            <button
-              type="button"
-              onClick={onHome}
-              title="Back to overview landing page"
-              aria-label="Back to Code-as-Auditor landing page"
-              className="signal-transition flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-2xl bg-(--ink-pine) text-white shadow-sm hover:bg-(--ink-pine-hover)"
+      <div className="mx-auto flex max-w-[1280px] flex-wrap items-center justify-between gap-3">
+        <h1 className="text-lg font-extrabold tracking-tight text-slate-900">
+          {titlePrefix}
+          {titleHighlight && <span className="ft-heading-mark">{titleHighlight}</span>}
+          {titleSuffix}
+        </h1>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {onSwitchLlmMode && (
+            <div
+              role="group"
+              aria-label="Runtime LLM engine"
+              className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-100 p-1"
             >
-              <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                <circle cx="8" cy="16" r="2.5" />
-                <circle cx="16" cy="8" r="2.5" />
-                <path d="M9.8 14.2 14.2 9.8" />
-                <path d="M16 10.5v5a2 2 0 0 1-2 2h-1" />
-              </svg>
-            </button>
-          ) : (
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-(--ink-pine) text-white shadow-sm">
-              <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                <circle cx="8" cy="16" r="2.5" />
-                <circle cx="16" cy="8" r="2.5" />
-                <path d="M9.8 14.2 14.2 9.8" />
-                <path d="M16 10.5v5a2 2 0 0 1-2 2h-1" />
-              </svg>
+              <button
+                type="button"
+                disabled={llmSwitching}
+                onClick={() => onSwitchLlmMode("LOCAL_OLLAMA")}
+                aria-pressed={(llmSettings?.activeMode ?? "LOCAL_OLLAMA") === "LOCAL_OLLAMA"}
+                className={`min-h-[34px] cursor-pointer rounded-full px-3 text-xs font-bold transition ${
+                  (llmSettings?.activeMode ?? "LOCAL_OLLAMA") === "LOCAL_OLLAMA"
+                    ? "bg-[#1D4ED8] text-white shadow-xs"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                Local LLM
+              </button>
+              <button
+                type="button"
+                disabled={llmSwitching}
+                onClick={() => onSwitchLlmMode("BYOK_API")}
+                aria-pressed={llmSettings?.activeMode === "BYOK_API"}
+                className={`min-h-[34px] cursor-pointer rounded-full px-3 text-xs font-bold transition ${
+                  llmSettings?.activeMode === "BYOK_API"
+                    ? "bg-[#1D4ED8] text-white shadow-xs"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                API Key
+              </button>
             </div>
           )}
-          <div>
-            <h1 className="text-base font-semibold tracking-tight text-(--ink-pine)">
-              Code-as-Auditor
-            </h1>
-            <h2 className="text-xs font-medium text-(--ink-sage-muted)">
-              Regulatory Verification Corridor
-            </h2>
-          </div>
-        </div>
 
-        {/* Center Editorial Vital Readouts */}
-        <div className="grid grid-cols-2 gap-x-5 gap-y-2 sm:grid-cols-4 xl:gap-x-7">
-          <button
-            type="button"
-            onClick={() => onNavigate("rules")}
-            className="group text-left"
-          >
-            <span className="flex items-center gap-1.5 whitespace-nowrap text-[11px] font-medium text-(--ink-sage-muted) group-hover:text-(--ink-pine)">
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${
-                  backendOnline ? "bg-(--sage-pass)" : "bg-(--terracotta)"
-                }`}
-                aria-hidden="true"
-              />
-              Active Rules
-            </span>
-            <span className="mt-0.5 flex items-baseline gap-1.5 whitespace-nowrap">
-              <strong className="font-mono text-2xl font-light tracking-tight text-(--ink-pine)">
-                {backendOnline ? metrics.activeRulesCount : "—"}
-              </strong>
-              <span
-                className={`text-xs font-medium ${
-                  backendOnline ? "text-(--ink-sage-muted)" : "text-(--terracotta-text)"
-                }`}
-              >
-                {backendOnline ? "loaded" : "Offline"}
-              </span>
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onNavigate("rules")}
-            className="group text-left"
-          >
-            <span className="flex items-center gap-1.5 whitespace-nowrap text-[11px] font-medium text-(--ink-sage-muted) group-hover:text-(--ink-pine)">
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${
-                  !backendOnline || reviewAlert ? "bg-(--terracotta)" : "bg-(--sage-pass)"
-                }`}
-                aria-hidden="true"
-              />
-              Human Gate
-            </span>
-            <span className="mt-0.5 flex items-baseline gap-1.5 whitespace-nowrap">
-              <strong className="font-mono text-2xl font-light tracking-tight text-(--ink-pine)">
-                {backendOnline ? metrics.reviewQueueCount : "—"}
-              </strong>
-              <span
-                className={`text-xs font-medium ${
-                  !backendOnline || reviewAlert ? "text-(--terracotta-text)" : "text-(--sage-pass)"
-                }`}
-              >
-                {!backendOnline ? "Offline" : reviewAlert ? "Drafts" : "Clear"}
-              </span>
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onNavigate(metrics.docExceptionCount > 0 ? "docs" : "diff")}
-            className="group text-left"
-          >
-            <span className="flex items-center gap-1.5 whitespace-nowrap text-[11px] font-medium text-(--ink-sage-muted) group-hover:text-(--ink-pine)">
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${
-                  !backendOnline || hasExceptions ? "bg-(--terracotta)" : "bg-(--sage-pass)"
-                }`}
-                aria-hidden="true"
-              />
-              Alerts &amp; Diffs
-            </span>
-            <span className="mt-0.5 flex items-baseline gap-1.5 whitespace-nowrap">
-              <strong className="font-mono text-2xl font-light tracking-tight text-(--ink-pine)">
-                {backendOnline ? exceptionCount : "—"}
-              </strong>
-              <span
-                className={`text-xs font-medium ${
-                  !backendOnline ? "text-(--terracotta-text)" : "text-(--ink-sage-muted)"
-                }`}
-              >
-                {backendOnline ? (
-                  <>
-                    <span className="font-mono">{metrics.batchRunCount}</span> batches
-                  </>
-                ) : (
-                  "Offline"
-                )}
-              </span>
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => onNavigate("trust")}
-            className="group text-left"
-          >
-            <span className="flex items-center gap-1.5 whitespace-nowrap text-[11px] font-medium text-(--ink-sage-muted) group-hover:text-(--ink-pine)">
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${
-                  tesseraReady ? "bg-(--sage-pass)" : "bg-(--terracotta)"
-                }`}
-                aria-hidden="true"
-              />
-              Tessera C2SP
-            </span>
-            <span className="mt-0.5 flex items-baseline gap-1.5 whitespace-nowrap">
-              <strong className="font-mono text-2xl font-light tracking-tight text-(--ink-pine)">
-                {backendOnline ? metrics.chainCount : "—"}
-              </strong>
-              <span
-                className={`text-xs font-medium ${
-                  metrics.tesseraRootPrefix
-                    ? "font-mono text-(--sage-pass)"
-                    : backendOnline
-                    ? "text-(--ink-sage-muted)"
-                    : "text-(--terracotta-text)"
-                }`}
-              >
-                {metrics.tesseraRootPrefix
-                  ? `${metrics.tesseraRootPrefix}…`
-                  : backendOnline
-                  ? "Standby"
-                  : "Offline"}
-              </span>
-            </span>
-          </button>
-        </div>
-
-        {/* Right Utility Pill & Primary Pack Action */}
-        <div className="flex flex-wrap items-center gap-2 xl:flex-nowrap">
           <button
             type="button"
             onClick={onRefresh}
-            aria-label="Refresh runtime telemetry"
-            className="glass-pill signal-transition flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-(--ink-pine) hover:bg-white"
+            aria-label="Refresh workspace telemetry"
+            className="inline-flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${loadingOverview ? "animate-spin" : ""}`} aria-hidden="true" />
-          </button>
-
-          <div className="glass-pill flex items-center gap-2 whitespace-nowrap rounded-full px-3 py-1.5 font-mono text-[11px] text-(--ink-sage-muted)">
-            <span
-              className={`h-2 w-2 shrink-0 rounded-full ${coreUp ? "bg-(--sage-pass)" : "bg-(--terracotta)"}`}
+            <RefreshCw
+              className={`h-4 w-4 ${loadingOverview ? "animate-spin" : ""}`}
               aria-hidden="true"
             />
-            <span>Core:{coreUp ? "UP" : "offline"}</span>
-            <span aria-hidden="true">·</span>
-            <span>PG:{health?.postgres === "ok" || health?.postgres === "UP" ? "UP" : "—"}</span>
-            <span aria-hidden="true">·</span>
-            <span>{modelName}</span>
-          </div>
+          </button>
 
           <button
             id="primary-workspace-action"
@@ -247,7 +118,7 @@ export function OverviewCorridor({
             disabled={loadingOverview}
             className={`${DARK_PILL_BTN_CLS} shrink-0 whitespace-nowrap`}
           >
-            {loadingOverview ? "Loading Packs…" : "+ Load Rule Packs"}
+            {loadingOverview ? "Loading…" : "+ Load Rule Packs"}
           </button>
         </div>
       </div>

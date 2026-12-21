@@ -1,13 +1,30 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
-import { AlertTriangle, CheckCircle2, Clock3, ShieldX } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronDown, Clock3, ShieldX } from "lucide-react";
 
-export type TabId = "rules" | "docs" | "batches" | "diff" | "qa" | "trust";
+export type WorkbenchTabId =
+  | "rules"
+  | "docs"
+  | "batches"
+  | "diff"
+  | "qa"
+  | "trust"
+  | "health"
+  | "settings";
+
+export type TabId = WorkbenchTabId | "demo";
+
+export type RouteView = "home" | "demo" | WorkbenchTabId;
+
+export type HeaderTint = "blue" | "slate" | "emerald" | "amber" | "violet" | "white";
 
 interface BoundaryState {
   error: Error | null;
 }
 
-export class ViewErrorBoundary extends Component<{ children: ReactNode; resetKey?: string }, BoundaryState> {
+export class ViewErrorBoundary extends Component<
+  { children: ReactNode; resetKey?: string },
+  BoundaryState
+> {
   state: BoundaryState = { error: null };
 
   static getDerivedStateFromError(error: Error): BoundaryState {
@@ -29,16 +46,16 @@ export class ViewErrorBoundary extends Component<{ children: ReactNode; resetKey
       return (
         <div
           role="alert"
-          className="glass-sheet flex flex-wrap items-center justify-between gap-3 rounded-[24px] border border-(--brick-fail)/35 bg-(--brick-fail-tint) p-6 text-sm text-(--brick-fail)"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#FECACA] bg-[#FEF2F2] p-6 text-sm text-[#991B1B]"
         >
           <div>
-            <strong className="block font-semibold">Workspace failed to render response</strong>
+            <strong className="block font-bold">Workspace failed to render response</strong>
             <span className="mt-1 block font-mono text-xs">{this.state.error.message}</span>
           </div>
           <button
             type="button"
             onClick={() => this.setState({ error: null })}
-            className="rounded-full bg-white px-4 py-1.5 text-xs font-semibold text-(--ink-pine)"
+            className="min-h-[42px] rounded-full border border-red-200 bg-white px-4 py-1.5 text-xs font-bold text-[#991B1B] hover:bg-red-50"
           >
             Reset View
           </button>
@@ -51,12 +68,11 @@ export class ViewErrorBoundary extends Component<{ children: ReactNode; resetKey
 
 export function VerdictPill({
   status,
-  dark = false,
 }: {
   status: string;
   dark?: boolean;
 }) {
-  const s = (status || "").toUpperCase();
+  const s = (status || "").trim().toUpperCase();
   const isPass =
     s === "PASS" ||
     s === "ACTIVE" ||
@@ -64,103 +80,124 @@ export function VerdictPill({
     s === "VALID" ||
     s === "GROUNDED" ||
     s === "SAT" ||
-    s === "VERIFIED";
+    s === "VERIFIED" ||
+    s === "UP" ||
+    s === "ONLINE" ||
+    s === "CLEAR" ||
+    s === "MODELS_UNSUPPORTED_MANUAL_OK";
   const isFail =
     s === "FAIL" ||
     s === "UNSAT_CONFLICT" ||
     s === "BROKEN" ||
     s === "FAILED" ||
+    s === "OFFLINE" ||
     s === "REFUSED_UNGROUNDED" ||
-    s === "REPEALED";
+    s === "REPEALED" ||
+    s === "AUTH_FAILED" ||
+    s === "SSRF_BLOCKED_URL" ||
+    s === "PROVIDER_NETWORK_ERROR";
   const isWarn =
     s === "INDETERMINATE" ||
     s === "REVIEW_PENDING" ||
     s === "APPROVED" ||
     s === "DRAFT" ||
-    s === "DRIFT_DETECTED";
+    s === "DRIFT_DETECTED" ||
+    s === "EXTERNAL_API" ||
+    s === "BYOK_API" ||
+    s === "UNVERIFIED" ||
+    s === "NOT_APPLICABLE_EXEMPT" ||
+    s === "PROVIDER_TIMEOUT" ||
+    s === "REVIEW NEEDED";
 
-  if (dark) {
-    const dot = isPass
-      ? "bg-(--sage-pass)"
-      : isFail
-      ? "bg-(--brick-fail)"
-      : isWarn
-      ? "bg-(--terracotta)"
-      : "bg-(--ink-sage-muted)";
-    return (
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/95 px-2.5 py-0.5 text-xs font-medium text-(--ink-pine)">
-        <span className={`h-1.5 w-1.5 rounded-full ${dot}`} aria-hidden="true" />
-        <span>{status}</span>
-      </span>
-    );
-  }
+  const label = (() => {
+    if (s === "INDETERMINATE" || s === "REVIEW NEEDED") return "Needs Review";
+    if (s === "REVIEW_PENDING") return "Waiting Approval";
+    if (s === "UNSAT_CONFLICT") return "Conflict Found";
+    if (s === "NOT_APPLICABLE_EXEMPT") return "Exempt";
+    if (s === "CRYPTO_SHREDDED") return "Data Erased";
+    if (s === "REFUSED_UNGROUNDED") return "No Source Found";
+    if (s === "BYOK_API" || s === "EXTERNAL_API") return "API Key";
+    if (s === "LOCAL_OLLAMA") return "Local AI";
+    if (s === "MODELS_UNSUPPORTED_MANUAL_OK") return "Connected";
+    if (s === "AUTH_FAILED") return "Invalid Key";
+    if (s === "PROVIDER_TIMEOUT") return "Timed Out";
+    return status;
+  })();
 
   if (isPass) {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full border border-(--sage-pass)/25 bg-(--sage-pass-tint) px-2.5 py-0.5 text-xs font-medium text-(--sage-pass)">
+      <span className="inline-flex items-center gap-1 rounded-full bg-[#ECFDF5] px-2.5 py-0.5 font-mono text-[11px] font-bold tracking-wide text-[#065F46] ring-1 ring-[#A7F3D0]">
         <CheckCircle2 className="h-3 w-3 shrink-0" aria-hidden="true" />
-        <span>{status}</span>
+        <span>{label}</span>
       </span>
     );
   }
   if (isFail) {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full border border-(--brick-fail)/25 bg-(--brick-fail-tint) px-2.5 py-0.5 text-xs font-medium text-(--brick-fail)">
+      <span className="inline-flex items-center gap-1 rounded-full bg-[#FEF2F2] px-2.5 py-0.5 font-mono text-[11px] font-bold tracking-wide text-[#991B1B] ring-1 ring-[#FECACA]">
         <ShieldX className="h-3 w-3 shrink-0" aria-hidden="true" />
-        <span>{status}</span>
+        <span>{label}</span>
       </span>
     );
   }
   if (isWarn) {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full border border-(--terracotta)/30 bg-(--terracotta-tint) px-2.5 py-0.5 text-xs font-medium text-(--terracotta-text)">
+      <span className="inline-flex items-center gap-1 rounded-full bg-[#FFFBEB] px-2.5 py-0.5 font-mono text-[11px] font-bold tracking-wide text-[#92400E] ring-1 ring-[#FDE68A]">
         <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
-        <span>{status}</span>
+        <span>{label}</span>
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1 rounded-full border border-(--glass-edge) bg-white/75 px-2.5 py-0.5 text-xs font-medium text-(--ink-sage-muted)">
+    <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-0.5 font-mono text-[11px] font-bold tracking-wide text-slate-700 ring-1 ring-slate-200">
       <Clock3 className="h-3 w-3 shrink-0" aria-hidden="true" />
-      <span>{status}</span>
+      <span>{label}</span>
     </span>
   );
 }
 
-export function GlassHeader({
+export function PanelHeader({
   title,
+  highlightWord,
   titleIcon,
   subtitle,
   actions,
-  dark = false,
 }: {
   title: string;
+  highlightWord?: string;
   titleIcon?: React.ReactNode;
   subtitle?: string;
   actions?: React.ReactNode;
+  tint?: HeaderTint;
   dark?: boolean;
 }) {
+  let renderedTitle: ReactNode = title;
+  if (highlightWord && title.includes(highlightWord)) {
+    const idx = title.indexOf(highlightWord);
+    const before = title.slice(0, idx);
+    const after = title.slice(idx + highlightWord.length);
+    renderedTitle = (
+      <>
+        {before}
+        <span className="ft-heading-mark">{highlightWord}</span>
+        {after}
+      </>
+    );
+  }
+
   return (
-    <header
-      className={`flex flex-col gap-2 border-b pb-3.5 sm:flex-row sm:items-start sm:justify-between ${
-        dark ? "border-white/20" : "border-(--glass-edge)"
-      }`}
-    >
+    <header className="flex flex-col gap-2 border-b border-slate-100 bg-white px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between">
       <div className="min-w-0">
-        <h3
-          className={`flex items-center gap-2 text-base font-semibold tracking-[-0.015em] ${
-            dark ? "text-white" : "text-(--ink-pine)"
-          }`}
-        >
-          {titleIcon && <span className="inline-flex shrink-0">{titleIcon}</span>}
-          <span>{title}</span>
-        </h3>
+        <h2 className="flex items-center gap-2 text-[15px] font-bold tracking-tight text-slate-900">
+          {titleIcon && (
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#EFF6FF] text-[#1D4ED8]">
+              {titleIcon}
+            </span>
+          )}
+          <span>{renderedTitle}</span>
+        </h2>
         {subtitle && (
-          <p
-            className={`mt-0.5 max-w-[65ch] text-xs leading-relaxed ${
-              dark ? "text-(--ink-moss-muted)" : "text-(--ink-sage-muted)"
-            }`}
-          >
+          <p className="mt-0.5 max-w-[65ch] text-xs font-medium text-slate-500">
             {subtitle}
           </p>
         )}
@@ -174,14 +211,57 @@ export function GlassHeader({
   );
 }
 
+export const GlassHeader = PanelHeader;
+
+export function TraceDisclosure({
+  label,
+  badge,
+  badgeTone = "slate",
+  defaultOpen = false,
+  children,
+}: {
+  label: string;
+  badge?: string;
+  badgeTone?: "slate" | "pass" | "fail";
+  defaultOpen?: boolean;
+  children: ReactNode;
+}) {
+  const badgeCls =
+    badgeTone === "pass"
+      ? "bg-[#ECFDF5] text-[#065F46]"
+      : badgeTone === "fail"
+      ? "bg-[#FEF2F2] text-[#991B1B]"
+      : "bg-slate-200/70 text-slate-700";
+
+  return (
+    <details
+      open={defaultOpen}
+      className="group rounded-xl border border-slate-200 bg-slate-50/50 open:bg-white"
+    >
+      <summary className="flex min-h-[42px] cursor-pointer list-none items-center justify-between gap-2 px-3.5 py-2 text-xs font-semibold text-slate-700 select-none [&::-webkit-details-marker]:hidden">
+        <span className="flex items-center gap-2">
+          <ChevronDown
+            className="h-4 w-4 shrink-0 text-slate-500 transition-transform duration-150 group-open:rotate-180"
+            aria-hidden="true"
+          />
+          <span>{label}</span>
+        </span>
+        {badge && (
+          <span className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-bold ${badgeCls}`}>
+            {badge}
+          </span>
+        )}
+      </summary>
+      <div className="border-t border-slate-200 p-3.5">{children}</div>
+    </details>
+  );
+}
+
 export function TableSkeleton({ rows = 3 }: { rows?: number }) {
   return (
     <div className="space-y-2 py-2" aria-busy="true" aria-label="Loading records">
       {Array.from({ length: rows }).map((_, i) => (
-        <div
-          key={i}
-          className="h-10 w-full rounded-xl bg-white/55 animate-pulse"
-        />
+        <div key={i} className="h-10 w-full rounded-xl bg-slate-100 animate-pulse" />
       ))}
     </div>
   );
@@ -191,7 +271,6 @@ export function SectionEmpty({
   message,
   actionLabel,
   onAction,
-  dark = false,
 }: {
   message: string;
   actionLabel?: string;
@@ -199,18 +278,10 @@ export function SectionEmpty({
   dark?: boolean;
 }) {
   return (
-    <div
-      className={`flex flex-wrap items-center justify-between gap-3 py-4 text-sm ${
-        dark ? "text-(--ink-moss-muted)" : "text-(--ink-sage-muted)"
-      }`}
-    >
+    <div className="ft-well flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-4 text-xs font-medium text-slate-600">
       <p className="max-w-[60ch] leading-relaxed">{message}</p>
       {actionLabel && onAction && (
-        <button
-          type="button"
-          onClick={onAction}
-          className={dark ? MOSS_PILL_BTN_CLS : DARK_PILL_BTN_CLS}
-        >
+        <button type="button" onClick={onAction} className={DARK_PILL_BTN_CLS}>
           {actionLabel}
         </button>
       )}
@@ -218,14 +289,120 @@ export function SectionEmpty({
   );
 }
 
+export function SurfaceCard({
+  title,
+  highlightWord,
+  titleIcon,
+  subtitle,
+  actions,
+  className = "",
+  bodyClassName = "p-5",
+  children,
+}: {
+  title: string;
+  highlightWord?: string;
+  titleIcon?: ReactNode;
+  subtitle?: string;
+  actions?: ReactNode;
+  className?: string;
+  bodyClassName?: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className={`ft-card overflow-hidden rounded-2xl ${className}`}>
+      <PanelHeader
+        title={title}
+        highlightWord={highlightWord}
+        titleIcon={titleIcon}
+        subtitle={subtitle}
+        actions={actions}
+      />
+      <div className={bodyClassName}>{children}</div>
+    </section>
+  );
+}
+
+export function WorkspaceSplit({
+  primary,
+  secondary,
+  ratio = "7/5",
+}: {
+  primary: ReactNode;
+  secondary: ReactNode;
+  ratio?: "6/6" | "7/5" | "5/7" | "4/8";
+}) {
+  const cols =
+    ratio === "6/6"
+      ? ["lg:col-span-6", "lg:col-span-6"]
+      : ratio === "5/7"
+      ? ["lg:col-span-5", "lg:col-span-7"]
+      : ratio === "4/8"
+      ? ["lg:col-span-4", "lg:col-span-8"]
+      : ["lg:col-span-7", "lg:col-span-5"];
+
+  return (
+    <div className="wb-view-enter grid grid-cols-1 gap-5 lg:grid-cols-12">
+      <div className={`space-y-5 ${cols[0]}`}>{primary}</div>
+      <div className={`space-y-5 ${cols[1]}`}>{secondary}</div>
+    </div>
+  );
+}
+
+export function FieldGroup({
+  label,
+  htmlFor,
+  hint,
+  children,
+}: {
+  label: string;
+  htmlFor?: string;
+  hint?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div>
+      <label htmlFor={htmlFor} className="mb-1 block text-xs font-bold text-slate-700">
+        {label}
+      </label>
+      {children}
+      {hint && <p className="mt-1 text-[11px] font-medium text-slate-500">{hint}</p>}
+    </div>
+  );
+}
+
+export function StatTile({
+  label,
+  value,
+  hint,
+  action,
+}: {
+  label: string;
+  value: string | number;
+  hint?: string;
+  action?: ReactNode;
+}) {
+  return (
+    <div className="ft-well flex flex-col justify-between rounded-xl p-4">
+      <div>
+        <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">{label}</p>
+        <p className="mt-1.5 font-mono text-2xl font-extrabold tracking-tight text-slate-900">
+          {value}
+        </p>
+        {hint && <p className="mt-1 text-xs font-medium leading-relaxed text-slate-600">{hint}</p>}
+      </div>
+      {action && <div className="mt-3 pt-1">{action}</div>}
+    </div>
+  );
+}
+
 export const INPUT_CLS =
-  "signal-transition w-full rounded-xl border border-(--glass-edge) bg-white/85 px-3.5 py-2 text-sm text-(--ink-pine) placeholder:text-(--ink-sage-muted)/70 focus:border-(--ink-pine) focus:bg-white focus:outline-none";
+  "w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-900 placeholder:text-slate-400 transition focus:border-[#1D4ED8] focus:ring-2 focus:ring-blue-500/20 focus:outline-none";
 
 export const DARK_PILL_BTN_CLS =
-  "signal-transition inline-flex w-fit items-center justify-center gap-2 rounded-full bg-(--ink-pine) px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-(--ink-pine-hover) disabled:cursor-not-allowed disabled:opacity-45";
+  "signal-transition inline-flex min-h-[40px] w-fit cursor-pointer items-center justify-center gap-2 rounded-full bg-[#1D4ED8] px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#1E40AF] disabled:cursor-not-allowed disabled:opacity-45";
 
 export const SOFT_PILL_BTN_CLS =
-  "signal-transition inline-flex w-fit items-center justify-center gap-1.5 rounded-full border border-(--glass-edge) bg-white/80 px-3.5 py-1.5 text-xs font-medium text-(--ink-pine) hover:bg-white disabled:cursor-not-allowed disabled:opacity-45";
+  "signal-transition inline-flex min-h-[40px] w-fit cursor-pointer items-center justify-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:border-slate-300 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-45";
 
 export const MOSS_PILL_BTN_CLS =
-  "signal-transition inline-flex w-fit items-center justify-center gap-1.5 rounded-full bg-white px-4 py-1.5 text-xs font-semibold text-(--ink-pine) hover:bg-white/90 disabled:cursor-not-allowed disabled:opacity-50";
+  "signal-transition inline-flex min-h-[40px] w-fit cursor-pointer items-center justify-center gap-1.5 rounded-full border border-blue-200 bg-[#EFF6FF] px-4 py-1.5 text-xs font-bold text-[#1D4ED8] hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-50";

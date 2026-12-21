@@ -45,4 +45,4 @@ kfs:
     enabled: ${KFS_TESSERA_ENABLED:false}
     base-url: ${KFS_TESSERA_BASE_URL:http://localhost:8090}
   assistant:
-    use-ollama-synthesis: ${KFS_ASSISTANT_USE_OLLAMA:false}
+    use-ollama-synthesis: ${KFS_ASSISTANT_USE_OLLAMA:true}

@@ -3,12 +3,16 @@ import { AlertTriangle, Database, Download, Play } from "lucide-react";
 import { complianceApi, type BatchRunRecord, type QuarantineRow } from "../lib/api";
 import {
   DARK_PILL_BTN_CLS,
-  GlassHeader,
+  FieldGroup,
   INPUT_CLS,
   MOSS_PILL_BTN_CLS,
   SectionEmpty,
+  StatTile,
+  SurfaceCard,
   TableSkeleton,
+  TraceDisclosure,
   VerdictPill,
+  WorkspaceSplit,
 } from "./ui";
 
 interface Props {
@@ -17,10 +21,18 @@ interface Props {
 }
 
 const CANONICAL_FIELDS = [
-  ["Cust_ID", "customer_id"],
-  ["State", "customer_state"],
-  ["Rate_Pct", "stated_apr_pct"],
+  ["Cust_ID", "Customer ID"],
+  ["State", "Operating State"],
+  ["Rate_Pct", "Stated APR (%)"],
 ];
+
+const VERDICT_LABELS: Record<string, string> = {
+  PASS: "Passed",
+  FAIL: "Failed",
+  INDETERMINATE: "Needs Review",
+  NOT_APPLICABLE_EXEMPT: "Exempt",
+  QUARANTINED: "Skipped",
+};
 
 function parseVerdictCounts(rawJson: string): Array<[string, number]> {
   if (!rawJson) return [];
@@ -100,204 +112,220 @@ export function BatchMappingView({ onError, onDataChanged }: Props) {
   }
 
   const focusedBatch =
-    (selectedBatchId ? batches.find((b) => b.batchId === selectedBatchId) : null) ?? batches[0] ?? null;
-  const focusedCounts = focusedBatch ? parseVerdictCounts(focusedBatch.verdictCountsJson) : [];
+    (selectedBatchId ? batches.find((b) => b.batchId === selectedBatchId) : null) ??
+    batches[0] ??
+    null;
+  const focusedCounts = focusedBatch
+    ? parseVerdictCounts(focusedBatch.verdictCountsJson)
+    : [];
 
   return (
-    <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-      {/* Left Alabaster Schema Mapper & Keyset Batch Table */}
-      <div className="space-y-5 lg:col-span-7">
-        <section className="glass-sheet rounded-[24px] p-6">
-          <GlassHeader
-            title="Allowlist Mapper & CSV Stream"
-            subtitle="Streams FastCSV through application header allowlists, pseudonymizes IDs, and CopyManagers rows into PG18."
-          />
+    <WorkspaceSplit
+      ratio="7/5"
+      primary={
+        <>
+          <SurfaceCard
+            title="Check a Customer Spreadsheet"
+            highlightWord="Spreadsheet"
+            subtitle="Paste customer rows in CSV format to check rates and state rules in bulk."
+            bodyClassName="space-y-4 p-5"
+          >
+            <TraceDisclosure label="Supported spreadsheet columns" badge="3 columns">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-700">
+                {CANONICAL_FIELDS.map(([src, dst]) => (
+                  <span
+                    key={src}
+                    className="rounded-lg border border-blue-200 bg-[#EFF6FF] px-2.5 py-1 text-[#1D4ED8]"
+                  >
+                    <span className="font-mono font-semibold">{src}</span> →{" "}
+                    <span className="font-bold">{dst}</span>
+                  </span>
+                ))}
+              </div>
+            </TraceDisclosure>
 
-          <div className="mt-3.5 flex flex-wrap items-center gap-x-5 gap-y-1 border-b border-(--glass-edge) pb-3 font-mono text-xs text-(--ink-pine)">
-            {CANONICAL_FIELDS.map(([src, dst]) => (
-              <span key={src}>
-                {src} &rarr; <span className="font-semibold text-(--sage-pass)">{dst}</span>
-              </span>
-            ))}
-          </div>
+            <form onSubmit={handleIngestAndRun} className="space-y-3.5">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <FieldGroup label="Company Name" htmlFor="batch-co">
+                  <input
+                    id="batch-co"
+                    value={companyId}
+                    onChange={(e) => setCompanyId(e.target.value)}
+                    className={`${INPUT_CLS} text-xs`}
+                  />
+                </FieldGroup>
+                <FieldGroup label="Lender Type" htmlFor="batch-type">
+                  <select
+                    id="batch-type"
+                    value={companyType}
+                    onChange={(e) => setCompanyType(e.target.value)}
+                    className={INPUT_CLS}
+                  >
+                    <option value="STATE_LENDER">State Licensed Lender</option>
+                    <option value="RBI_NBFC">NBFC (RBI Regulated)</option>
+                    <option value="SCHEDULED_BANK">Scheduled Bank</option>
+                  </select>
+                </FieldGroup>
+              </div>
 
-          <form onSubmit={handleIngestAndRun} className="mt-4 space-y-3.5">
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div>
-                <label className="mb-1 block text-xs font-medium text-(--ink-sage-muted)" htmlFor="batch-co">
-                  Company ID
-                </label>
-                <input
-                  id="batch-co"
-                  value={companyId}
-                  onChange={(e) => setCompanyId(e.target.value)}
+              <FieldGroup label="Spreadsheet Data (CSV)" htmlFor="batch-csv">
+                <textarea
+                  id="batch-csv"
+                  rows={4}
+                  value={csvText}
+                  onChange={(e) => setCsvText(e.target.value)}
                   className={`${INPUT_CLS} font-mono text-xs`}
                 />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-medium text-(--ink-sage-muted)" htmlFor="batch-type">
-                  Regulated Entity Class
-                </label>
-                <select
-                  id="batch-type"
-                  value={companyType}
-                  onChange={(e) => setCompanyType(e.target.value)}
-                  className={INPUT_CLS}
-                >
-                  <option value="STATE_LENDER">STATE_LENDER</option>
-                  <option value="RBI_NBFC">RBI_NBFC</option>
-                  <option value="SCHEDULED_BANK">SCHEDULED_BANK</option>
-                </select>
-              </div>
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-medium text-(--ink-sage-muted)" htmlFor="batch-csv">
-                Customer CSV Payload
-              </label>
-              <textarea
-                id="batch-csv"
-                rows={4}
-                value={csvText}
-                onChange={(e) => setCsvText(e.target.value)}
-                className={`${INPUT_CLS} font-mono text-xs`}
-              />
-            </div>
-            <button type="submit" disabled={busy} className={DARK_PILL_BTN_CLS}>
-              <Play className="h-3.5 w-3.5" aria-hidden="true" />
-              {busy ? "Streaming CopyManager Batch…" : "Ingest CSV & Run Keyset Batch"}
-            </button>
-          </form>
-        </section>
+              </FieldGroup>
 
-        <section className="glass-sheet rounded-[24px] p-6">
-          <GlassHeader
-            title={`Customer Batch Runs (${batches.length})`}
-            titleIcon={<Database className="h-4 w-4 text-(--sage-pass)" aria-hidden="true" />}
-            subtitle="Keyset seek pagination (zero SQL OFFSET) with CWE-1236 formula-safe CSV export."
-          />
-          {loading ? (
-            <TableSkeleton rows={3} />
-          ) : batches.length === 0 ? (
-            <SectionEmpty message="No customer batches executed yet. Submit CSV rows above to evaluate multi-state compliance." />
-          ) : (
-            <div className="scroll-thin mt-3 overflow-x-auto rounded-2xl border border-(--glass-edge) bg-white/60">
-              <table className="w-full border-collapse text-left text-xs">
-                <thead className="border-b border-(--glass-edge) bg-white/75 text-(--ink-sage-muted)">
-                  <tr>
-                    <th className="px-3.5 py-2.5 font-semibold">Batch ID</th>
-                    <th className="px-3.5 py-2.5 font-semibold">Company</th>
-                    <th className="px-3.5 py-2.5 font-semibold">Valid / Quar.</th>
-                    <th className="px-3.5 py-2.5 font-semibold">Status</th>
-                    <th className="px-3.5 py-2.5 text-right font-semibold">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-(--glass-edge)">
-                  {batches.map((b) => (
-                    <tr
-                      key={b.batchId}
-                      onClick={() => setSelectedBatchId(b.batchId)}
-                      className={`cursor-pointer hover:bg-white/80 ${
-                        focusedBatch?.batchId === b.batchId ? "bg-white/75" : ""
-                      }`}
-                    >
-                      <td className="px-3.5 py-2.5 font-mono">{b.batchId.slice(0, 12)}…</td>
-                      <td className="px-3.5 py-2.5">{b.companyId}</td>
-                      <td className="px-3.5 py-2.5 font-mono">
-                        {b.validRows} /{" "}
-                        <span className={b.quarantinedRows > 0 ? "font-semibold text-(--terracotta-text)" : ""}>
-                          {b.quarantinedRows}
-                        </span>
-                      </td>
-                      <td className="px-3.5 py-2.5">
-                        <VerdictPill status={b.status} />
-                      </td>
-                      <td className="px-3.5 py-2.5 text-right space-x-2" onClick={(e) => e.stopPropagation()}>
-                        {b.quarantinedRows > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => inspectQuarantine(b.batchId)}
-                            className="inline-flex items-center gap-1 rounded-full border border-(--terracotta)/30 bg-(--terracotta-tint) px-2.5 py-1 font-medium text-(--terracotta-text) hover:bg-(--terracotta) hover:text-white"
-                          >
-                            <AlertTriangle className="h-3 w-3" aria-hidden="true" />
-                            Quarantine
-                          </button>
-                        )}
-                        <a
-                          href={complianceApi.exportBatchCsvUrl(b.batchId)}
-                          className="inline-flex items-center gap-1 font-medium text-(--ink-pine) underline hover:text-(--sage-pass)"
-                        >
-                          <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                          Safe CSV
-                        </a>
-                      </td>
+              <button type="submit" disabled={busy} className={DARK_PILL_BTN_CLS}>
+                <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                {busy ? "Checking Rows…" : "Check Spreadsheet"}
+              </button>
+            </form>
+          </SurfaceCard>
+
+          <SurfaceCard
+            title={`Past Checks (${batches.length})`}
+            highlightWord="Past Checks"
+            titleIcon={<Database className="h-4 w-4 text-[#1D4ED8]" aria-hidden="true" />}
+          >
+            {loading ? (
+              <TableSkeleton rows={3} />
+            ) : batches.length === 0 ? (
+              <SectionEmpty message="No spreadsheet batches checked yet." />
+            ) : (
+              <div className="ft-table-wrap scroll-thin rounded-xl">
+                <table className="ft-table">
+                  <thead>
+                    <tr>
+                      <th>Company</th>
+                      <th>Valid / Skipped</th>
+                      <th>Status</th>
+                      <th className="text-right">Actions</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
-      </div>
-
-      {/* Right Deep Moss Drawer: Focused Batch Breakdown & Quarantine Rows */}
-      <aside className="glass-moss rounded-[26px] p-6 lg:col-span-5">
-        <GlassHeader
-          dark
-          title={
-            focusedBatch
-              ? `Batch Dossier · ${focusedBatch.companyId}`
-              : "Quarantine & Distribution Inspector"
-          }
+                  </thead>
+                  <tbody>
+                    {batches.map((b) => (
+                      <tr
+                        key={b.batchId}
+                        onClick={() => setSelectedBatchId(b.batchId)}
+                        className={`cursor-pointer ${
+                          focusedBatch?.batchId === b.batchId ? "bg-[#EFF6FF]/65" : ""
+                        }`}
+                      >
+                        <td>
+                          <span className="block font-bold text-slate-900">{b.companyId}</span>
+                          <span className="font-mono text-[11px] text-slate-500">
+                            {b.batchId.slice(0, 10)}…
+                          </span>
+                        </td>
+                        <td className="font-mono font-bold text-slate-800">
+                          {b.validRows} /{" "}
+                          <span
+                            className={
+                              b.quarantinedRows > 0
+                                ? "rounded-full bg-[#FEF2F2] px-2 py-0.5 font-bold text-[#991B1B] ring-1 ring-[#FECACA]"
+                                : ""
+                            }
+                          >
+                            {b.quarantinedRows}
+                          </span>
+                        </td>
+                        <td>
+                          <VerdictPill status={b.status} />
+                        </td>
+                        <td
+                          className="space-x-2 text-right"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          {b.quarantinedRows > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => inspectQuarantine(b.batchId)}
+                              className="inline-flex min-h-[34px] cursor-pointer items-center gap-1 rounded-full border border-amber-200 bg-[#FFFBEB] px-3 py-1 text-xs font-bold text-[#B45309] hover:bg-amber-100"
+                            >
+                              <AlertTriangle className="h-3 w-3" aria-hidden="true" />
+                              View Skipped
+                            </button>
+                          )}
+                          <a
+                            href={complianceApi.exportBatchCsvUrl(b.batchId)}
+                            className="inline-flex items-center gap-1 font-bold text-[#1D4ED8] underline hover:text-[#1E40AF]"
+                          >
+                            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                            Download CSV
+                          </a>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </SurfaceCard>
+        </>
+      }
+      secondary={
+        <SurfaceCard
+          title={focusedBatch ? `Batch Summary · ${focusedBatch.companyId}` : "Batch Summary"}
+          highlightWord="Summary"
           subtitle={
             focusedBatch
-              ? `Batch ${focusedBatch.batchId.slice(0, 12)}… · Valid ${focusedBatch.validRows} / Quarantined ${focusedBatch.quarantinedRows}`
-              : "Select a batch run on the left to inspect verdict breakdown and schema-drift quarantine rows."
+              ? `${focusedBatch.validRows} checked · ${focusedBatch.quarantinedRows} skipped`
+              : "Select any checked batch to view results."
           }
           actions={
             focusedBatch ? (
-              <a href={complianceApi.exportBatchCsvUrl(focusedBatch.batchId)} className={MOSS_PILL_BTN_CLS}>
+              <a
+                href={complianceApi.exportBatchCsvUrl(focusedBatch.batchId)}
+                className={MOSS_PILL_BTN_CLS}
+              >
                 <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                Safe CSV
+                Download CSV
               </a>
             ) : undefined
           }
-        />
+          bodyClassName="space-y-4 p-5"
+        >
+          {focusedCounts.length > 0 && (
+            <dl className="grid grid-cols-2 gap-3">
+              {focusedCounts.map(([verdict, count]) => (
+                <StatTile
+                  key={verdict}
+                  label={VERDICT_LABELS[verdict.toUpperCase()] ?? verdict}
+                  value={count}
+                />
+              ))}
+            </dl>
+          )}
 
-        {focusedCounts.length > 0 && (
-          <dl className="mt-4 grid grid-cols-2 gap-2.5">
-            {focusedCounts.map(([verdict, count]) => (
-              <div key={verdict} className="rounded-2xl border border-white/15 bg-(--moss-well) p-3.5">
-                <dt className="truncate font-mono text-[11px] text-(--ink-moss-muted)">{verdict}</dt>
-                <dd className="mt-0.5 font-mono text-2xl font-light text-white">{count}</dd>
-              </div>
-            ))}
-          </dl>
-        )}
-
-        {!selectedBatchId ? (
-          <SectionEmpty
-            dark
-            message="Click any batch with quarantined rows to inspect offending CSV lines cleanly isolated from evaluated rows."
-          />
-        ) : quarantineRows.length === 0 ? (
-          <SectionEmpty dark message="Zero quarantined rows recorded for this batch." />
-        ) : (
-          <ul className="scroll-thin mt-4 max-h-80 space-y-2.5 overflow-y-auto pr-1 text-xs">
-            {quarantineRows.map((q, idx) => (
-              <li
-                key={q.quarantineId ?? `${q.rowNumber}-${idx}`}
-                className="rounded-2xl border border-[#ff9b7b]/35 bg-(--moss-well) p-3.5"
-              >
-                <span className="font-mono font-semibold text-[#ffd0c2]">Row #{q.rowNumber}</span>{" "}
-                <span className="text-(--ink-moss-muted)">— {q.reason}</span>
-                <pre className="mt-2 overflow-x-auto rounded-xl bg-(--moss-well) p-2 font-mono text-[11px] text-white">
-                  {q.rawLine}
-                </pre>
-              </li>
-            ))}
-          </ul>
-        )}
-      </aside>
-    </div>
+          {!selectedBatchId ? (
+            <SectionEmpty message="Click View Skipped on any row with skipped lines to see why they were rejected." />
+          ) : quarantineRows.length === 0 ? (
+            <SectionEmpty message="No rows were skipped in this batch." />
+          ) : (
+            <ul className="scroll-thin max-h-96 space-y-3 overflow-y-auto pr-1 text-xs">
+              {quarantineRows.map((q, idx) => (
+                <li
+                  key={q.quarantineId ?? `${q.rowNumber}-${idx}`}
+                  className="wb-item-enter rounded-xl border border-amber-200 bg-[#FFFBEB] p-3.5 text-amber-950"
+                >
+                  <span className="font-mono font-bold">Row {q.rowNumber}</span>{" "}
+                  <span className="font-medium text-amber-900">— {q.reason}</span>
+                  <div className="mt-2">
+                    <TraceDisclosure label="Show original row">
+                      <pre className="overflow-x-auto font-mono text-[11px] font-semibold text-slate-800">
+                        {q.rawLine}
+                      </pre>
+                    </TraceDisclosure>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </SurfaceCard>
+      }
+    />
   );
 }

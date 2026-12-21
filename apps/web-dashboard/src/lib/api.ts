@@ -141,6 +141,11 @@ export interface AssistantCitation {
   excerpt: string;
 }
 
+export interface AssistantChatTurn {
+  role: "user" | "assistant";
+  content: string;
+}
+
 export interface AssistantQueryResponse {
   question: string;
   tenantId: string;
@@ -461,6 +466,7 @@ export const complianceApi = {
     asOfDate?: string;
     includeHistory?: boolean;
     topK?: number;
+    history?: AssistantChatTurn[];
   }) =>
     apiJson<AssistantQueryResponse>("/api/v1/assistant/query", {
       method: "POST",
