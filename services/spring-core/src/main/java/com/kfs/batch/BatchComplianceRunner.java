@@ -11,6 +11,7 @@ import com.kfs.engine.ast.TraceNode;
 import com.kfs.engine.ast.Verdict;
 import com.kfs.ruleset.RuleCacheService;
 import com.kfs.ruleset.RuleCacheService.CompiledRuleEntry;
+import com.kfs.security.TenantContext;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -100,6 +101,7 @@ public class BatchComplianceRunner {
             int evaluatedRecords = 0;
             long verdictsCopied = 0L;
             Semaphore concurrencyGate = new Semaphore(maxConcurrency);
+            TenantContext.TenantScope callerScope = TenantContext.current();
 
             try (ExecutorService vtExecutor = Executors.newVirtualThreadPerTaskExecutor()) {
                 while (true) {
@@ -115,6 +117,14 @@ public class BatchComplianceRunner {
                         futures.add(vtExecutor.submit(() -> {
                             concurrencyGate.acquire();
                             try {
+                                if (callerScope != null) {
+                                    return TenantContext.runAs(
+                                            callerScope.tenantId(),
+                                            callerScope.role(),
+                                            callerScope.subject(),
+                                            () -> evaluateSingleRecord(batch, row, activeRules)
+                                    );
+                                }
                                 return evaluateSingleRecord(batch, row, activeRules);
                             } finally {
                                 concurrencyGate.release();

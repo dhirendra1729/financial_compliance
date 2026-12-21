@@ -76,6 +76,13 @@ class LlmSettingsControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.activeMode").value("LOCAL_OLLAMA"))
                 .andExpect(jsonPath("$.keys[0].keyHint").value("sk-pro...9999"));
+
+        // Zero-role JWT fails closed with 403 on GET /api/v1/settings/llm
+        mockMvc.perform(get("/api/v1/settings/llm")
+                        .with(org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt()
+                                .jwt(j -> j.subject("no-role-user").claim("tenant_id", "TENANT_ALPHA"))))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
     }
 
     @Test

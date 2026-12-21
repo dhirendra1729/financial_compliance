@@ -340,4 +340,100 @@ class Phase0SecurityUnitTest {
         verify(stmt).execute("RESET ROLE; RESET app.tenant_id; RESET app.role;");
         verify(physical).close();
     }
+
+    @Test
+    void tenantRlsDataSourceResetsAndEvictsConnectionWhenBindFailsMidway() throws Exception {
+        DataSource rawDs = mock(DataSource.class);
+        Connection physical = mock(Connection.class);
+        Statement stmt = mock(Statement.class);
+        PreparedStatement ps = mock(PreparedStatement.class);
+
+        when(rawDs.getConnection()).thenReturn(physical);
+        when(physical.createStatement()).thenReturn(stmt);
+        when(physical.prepareStatement(anyString())).thenReturn(ps);
+        when(physical.isClosed()).thenReturn(false);
+        when(ps.execute()).thenThrow(new java.sql.SQLException("simulated set_config failure"));
+        // Also simulate RESET failing so abort() must be invoked
+        when(stmt.execute("RESET ROLE; RESET app.tenant_id; RESET app.role;"))
+                .thenThrow(new java.sql.SQLException("broken session"));
+
+        TenantRlsDataSource rlsDs = new TenantRlsDataSource(rawDs);
+
+        TenantContext.runAs("TENANT_ALPHA", "ADMIN", "officer-alpha", () ->
+                assertThrows(java.sql.SQLException.class, rlsDs::getConnection)
+        );
+
+        verify(stmt).execute("SET ROLE kfs_app_user");
+        verify(stmt).execute("RESET ROLE; RESET app.tenant_id; RESET app.role;");
+        verify(physical).abort(any());
+        verify(physical).close();
+    }
+
+    @Test
+    void tenantCannotMutateGlobalRuleVersionAtServiceLayer() {
+        RuleRepository repo = mock(RuleRepository.class);
+        ObjectMapper mapper = new ObjectMapper();
+        RuleCacheService cache = new RuleCacheService(repo, mapper);
+        RuleEvaluator eval = new RuleEvaluator(new CelLeafEvaluator(), 32, false);
+        RuleApplicabilityEvaluator appEval = new RuleApplicabilityEvaluator(eval);
+        RuleLifecycleService service = new RuleLifecycleService(
+                repo, cache, appEval, eval, mock(PythonLlmClient.class),
+                mock(AuditLedgerService.class), mock(KnowledgeBaseService.class), mapper
+        );
+
+        UUID vid = UUID.randomUUID();
+        String ast = "{\"op\":\"PRESENT\",\"nodeId\":\"p1\",\"fieldPath\":\"x\"}";
+        RuleVersionRecord globalActive = new RuleVersionRecord(
+                vid, "RBI_GLOBAL_1", "RBI", "IN", "KFS", "Global Statutory Rule", 1, "ACTIVE",
+                LocalDate.of(2026, 1, 1), null, null, "ORIGINAL", "Sec 1", "Source",
+                ast, ast, "sha", "[]", "{}", "global-approver", Instant.now(), "Approved",
+                "GLOBAL", "global-author", "global-activator"
+        );
+        when(repo.findVersionById(vid)).thenReturn(Optional.of(globalActive));
+
+        TenantContext.runAs("TENANT_BETA", "ADMIN", "beta-admin", () ->
+                assertThrows(AccessDeniedException.class, () ->
+                        service.repealVersion(vid, LocalDate.of(2026, 5, 1), "beta-admin", "tamper"))
+        );
+    }
+
+    @Test
+    void devJwtDecoderRejectsTokenWithWrongIssuerAndRulePackRejectsNonYaml() {
+        KfsAuthProperties props = new KfsAuthProperties(new MockEnvironment());
+        props.setMode("dev");
+        props.validateStartupConfiguration();
+        DevJwtService devJwtService = new DevJwtService(props);
+
+        // Sign a token with the same HS256 secret but wrong issuer
+        byte[] secretBytes = props.getDevJwtSecret().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        javax.crypto.SecretKey key = new javax.crypto.spec.SecretKeySpec(secretBytes, "HmacSHA256");
+        var encoder = new org.springframework.security.oauth2.jwt.NimbusJwtEncoder(
+                new com.nimbusds.jose.jwk.source.ImmutableSecret<>(key));
+        var claims = org.springframework.security.oauth2.jwt.JwtClaimsSet.builder()
+                .issuer("forged-external-issuer")
+                .subject("attacker")
+                .issuedAt(Instant.now())
+                .expiresAt(Instant.now().plusSeconds(300))
+                .claim("tenant_id", "TENANT_ALPHA")
+                .claim("roles", List.of("ADMIN"))
+                .build();
+        String wrongIssuerToken = encoder.encode(
+                org.springframework.security.oauth2.jwt.JwtEncoderParameters.from(
+                        org.springframework.security.oauth2.jwt.JwsHeader.with(
+                                org.springframework.security.oauth2.jose.jws.MacAlgorithm.HS256).build(),
+                        claims
+                )
+        ).getTokenValue();
+
+        assertThrows(org.springframework.security.oauth2.jwt.JwtValidationException.class, () ->
+                devJwtService.getJwtDecoder().decode(wrongIssuerToken));
+
+        RulePackLoaderService loader = new RulePackLoaderService(
+                mock(RuleLifecycleService.class),
+                mock(RuleRepository.class),
+                new ObjectMapper()
+        );
+        assertThrows(IllegalArgumentException.class, () ->
+                loader.loadPack(Path.of("central/not_a_yaml.txt"), false, null, null));
+    }
 }

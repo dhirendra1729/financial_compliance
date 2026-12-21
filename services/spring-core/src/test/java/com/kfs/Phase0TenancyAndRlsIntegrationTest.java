@@ -435,4 +435,66 @@ class Phase0TenancyAndRlsIntegrationTest {
                 privilegedJdbc.update("DELETE FROM audit.tessera_anchors WHERE anchor_id = ?", anchorId));
         assertTrue(delEx.getMessage().contains("append-only and tamper-evident"));
     }
+
+    @Test
+    void testTenantCannotMutateGlobalRulesAndTenantsVaultIdenticalCustomerWithoutOracle() {
+        // 1. Seed a GLOBAL statutory rule
+        UUID globalVersionId = TenantContext.runAs("GLOBAL", "ADMIN", "global-author", () -> {
+            RuleVersionRecord draft = ruleLifecycleService.submitReviewPendingDraft(new ManualDraftCommand(
+                    "P0_GLOBAL_IMMUTABLE", "RBI", "MH", "CENTRAL_STATUTE", "Global Immutable Rule",
+                    "RBI Master Direction Sec 99", LocalDate.of(2026, 1, 1), null, "ORIGINAL", null,
+                    "Global statutory ceiling 24%", SIMPLE_APP_AST, SIMPLE_RULE_AST, "[]", "{}"
+            ));
+            ruleLifecycleService.approveVersion(draft.ruleVersionId(), "global-approver", "Verified");
+            return ruleLifecycleService.activateVersion(draft.ruleVersionId(), "global-activator", "Active").ruleVersionId();
+        });
+
+        // 2. TENANT_BETA ADMIN can read GLOBAL rule, but CANNOT repeal/update/delete it via service OR SQL RLS!
+        TenantContext.runAs("TENANT_BETA", "ADMIN", "beta-admin", () -> {
+            assertEquals(1, jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM compliance.rule_versions WHERE rule_version_id = ?",
+                    Integer.class, globalVersionId));
+
+            // Service-layer defense-in-depth blocks mutation with AccessDeniedException
+            assertThrows(org.springframework.security.access.AccessDeniedException.class, () ->
+                    ruleLifecycleService.repealVersion(globalVersionId, LocalDate.of(2026, 5, 1), "beta-admin", "tamper"));
+
+            // Direct SQL UPDATE & DELETE under kfs_app_user RLS affect 0 rows (strict tenant_id = app.tenant_id)
+            assertEquals(0, jdbcTemplate.update(
+                    "UPDATE compliance.rule_versions SET status = 'REPEALED' WHERE rule_version_id = ?",
+                    globalVersionId));
+            assertEquals(0, jdbcTemplate.update(
+                    "DELETE FROM compliance.rules WHERE rule_id = 'P0_GLOBAL_IMMUTABLE'"));
+        });
+
+        // Confirm GLOBAL rule is still ACTIVE for TENANT_ALPHA
+        TenantContext.runAs("TENANT_ALPHA", "VIEWER", "alpha-viewer", () -> {
+            String status = jdbcTemplate.queryForObject(
+                    "SELECT status FROM compliance.rule_versions WHERE rule_version_id = ?",
+                    String.class, globalVersionId);
+            assertEquals("ACTIVE", status);
+        });
+
+        // 3. Cross-tenant vaulting of identical (companyId, rawCustomerId) succeeds independently with zero PK collision
+        String alphaToken = TenantContext.runAs("TENANT_ALPHA", "DPO", "dpo-alpha", () ->
+                vaultService.vaultIdentity(
+                        "P0_SHARED_CO", "SHARED-CUST-1", "{\"tenant\":\"ALPHA\",\"pan\":\"ALPHA1111A\"}",
+                        LocalDate.now(ZoneOffset.UTC).plusDays(30), Map.of()
+                ).customerPseudonymToken()
+        );
+        String betaToken = TenantContext.runAs("TENANT_BETA", "DPO", "dpo-beta", () ->
+                vaultService.vaultIdentity(
+                        "P0_SHARED_CO", "SHARED-CUST-1", "{\"tenant\":\"BETA\",\"pan\":\"BETA2222B\"}",
+                        LocalDate.now(ZoneOffset.UTC).plusDays(30), Map.of()
+                ).customerPseudonymToken()
+        );
+        assertEquals(alphaToken, betaToken);
+
+        DecryptedIdentity alphaDec = TenantContext.runAs("TENANT_ALPHA", "DPO", "dpo-alpha", () ->
+                vaultService.resolveIdentity(alphaToken));
+        DecryptedIdentity betaDec = TenantContext.runAs("TENANT_BETA", "DPO", "dpo-beta", () ->
+                vaultService.resolveIdentity(betaToken));
+        assertTrue(alphaDec.piiJson().contains("ALPHA1111A"));
+        assertTrue(betaDec.piiJson().contains("BETA2222B"));
+    }
 }

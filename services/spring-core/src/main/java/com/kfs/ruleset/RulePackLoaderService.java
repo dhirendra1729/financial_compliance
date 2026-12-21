@@ -17,7 +17,9 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
+import org.yaml.snakeyaml.constructor.SafeConstructor;
 import tools.jackson.databind.ObjectMapper;
 
 /**
@@ -56,7 +58,7 @@ public class RulePackLoaderService {
             throw new IllegalArgumentException("approvedBy must be non-blank to approve/activate a rule pack");
         }
 
-        Yaml yaml = new Yaml();
+        Yaml yaml = new Yaml(new SafeConstructor(new LoaderOptions()));
         Map<String, Object> pack;
         try (InputStream in = openPackStream(yamlPath)) {
             pack = yaml.load(in);
@@ -153,6 +155,10 @@ public class RulePackLoaderService {
         }
         if (relUnderRulePacks.isBlank() || relUnderRulePacks.startsWith("/")) {
             throw new IllegalArgumentException("Invalid rule pack path: " + yamlPath);
+        }
+        String lowerRel = relUnderRulePacks.toLowerCase(java.util.Locale.ROOT);
+        if (!lowerRel.endsWith(".yaml") && !lowerRel.endsWith(".yml")) {
+            throw new IllegalArgumentException("Rule pack path must reference a .yaml or .yml file: " + yamlPath);
         }
 
         List<Path> allowedRoots = List.of(

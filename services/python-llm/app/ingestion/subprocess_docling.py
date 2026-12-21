@@ -143,7 +143,7 @@ def extract_document(
 ) -> ExtractedDocument:
     normalized_type = (source_type or "text").strip().lower()
     resolved_file: Path | None = None
-    if file_path is not None and file_path.strip():
+    if file_path is not None and file_path != "":
         ingest_root = (
             allowed_ingest_dir
             if allowed_ingest_dir is not None

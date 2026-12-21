@@ -25,6 +25,7 @@ import com.kfs.engine.ast.Verdict;
 import com.kfs.privacy.AuditLedgerService;
 import com.kfs.ruleset.RuleRepository;
 import com.kfs.ruleset.RuleVersionRecord;
+import com.kfs.security.TenantContext;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -177,6 +178,7 @@ public class ChangeDiffService {
         UUID lastVerdictId = BatchComplianceRepository.ZERO_UUID;
         Semaphore gate = new Semaphore(maxConcurrency);
         String quotedRule = toRec.citationRef() + ": " + truncate(toRec.sourceText(), 220);
+        TenantContext.TenantScope callerScope = TenantContext.current();
 
         try (ExecutorService vt = Executors.newVirtualThreadPerTaskExecutor()) {
             while (true) {
@@ -192,6 +194,15 @@ public class ChangeDiffService {
                     futures.add(vt.submit(() -> {
                         gate.acquire();
                         try {
+                            if (callerScope != null) {
+                                return TenantContext.runAs(
+                                        callerScope.tenantId(),
+                                        callerScope.role(),
+                                        callerScope.subject(),
+                                        () -> evaluatePriorBatchRow(
+                                                prior, toRec, toApplicability, toRuleAst, effectiveDate, quotedRule)
+                                );
+                            }
                             return evaluatePriorBatchRow(prior, toRec, toApplicability, toRuleAst, effectiveDate, quotedRule);
                         } finally {
                             gate.release();

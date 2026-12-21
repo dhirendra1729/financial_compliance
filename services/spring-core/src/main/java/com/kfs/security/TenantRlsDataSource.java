@@ -63,11 +63,28 @@ public class TenantRlsDataSource extends DelegatingDataSource {
                     st.execute("RESET app.tenant_id; RESET app.role;");
                 }
             }
-        } catch (SQLException ex) {
+        } catch (SQLException | RuntimeException ex) {
             try {
-                physical.close();
-            } catch (SQLException closeEx) {
-                ex.addSuppressed(closeEx);
+                if (!physical.isClosed()) {
+                    try (Statement st = physical.createStatement()) {
+                        st.execute("RESET ROLE; RESET app.tenant_id; RESET app.role;");
+                    } catch (SQLException resetEx) {
+                        ex.addSuppressed(resetEx);
+                        try {
+                            physical.abort(Runnable::run);
+                        } catch (Exception abortEx) {
+                            ex.addSuppressed(abortEx);
+                        }
+                    }
+                }
+            } catch (SQLException checkEx) {
+                ex.addSuppressed(checkEx);
+            } finally {
+                try {
+                    physical.close();
+                } catch (SQLException closeEx) {
+                    ex.addSuppressed(closeEx);
+                }
             }
             throw ex;
         }

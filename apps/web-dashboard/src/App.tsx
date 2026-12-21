@@ -149,6 +149,7 @@ function AppShell() {
         setHealth(null);
       }
       setCheckpoint(null);
+      setLlmSettings(null);
       setOverview(INITIAL_OVERVIEW);
       return;
     }
@@ -166,9 +167,7 @@ function AppShell() {
       ]);
       setHealth(h);
       setCheckpoint(cp);
-      if (llm) {
-        setLlmSettings(llm);
-      }
+      setLlmSettings(llm);
       setOverview({
         activeRulesCount: rules.length,
         reviewQueueCount: queue.length,
@@ -182,6 +181,7 @@ function AppShell() {
     } catch {
       setHealth(null);
       setCheckpoint(null);
+      setLlmSettings(null);
       setOverview(INITIAL_OVERVIEW);
     }
   }, [authMode, session]);

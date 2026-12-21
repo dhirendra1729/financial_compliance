@@ -226,7 +226,7 @@ def test_extract_document_rejects_absolute_traversal_and_symlink_escape(tmp_path
     assert "Every lender must hold a licence." in extracted.markdown_text
 
 
-@pytest.mark.parametrize("bad_path", ["/etc/passwd", "../../etc/passwd"])
+@pytest.mark.parametrize("bad_path", ["/etc/passwd", "../../etc/passwd", "   ", "valid.txt\x00.pdf"])
 def test_http_endpoints_reject_traversal_and_arbitrary_file_read_with_400(
     bad_path: str,
     tmp_path: Path,

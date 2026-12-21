@@ -8,6 +8,7 @@ import com.kfs.engine.ast.RuleEvaluator;
 import com.kfs.engine.ast.RuleNode;
 import com.kfs.engine.ast.TraceNode;
 import com.kfs.security.KfsSecurityContext;
+import com.kfs.security.TenantContext;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -17,6 +18,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
@@ -240,6 +242,7 @@ public class RuleLifecycleService {
         }
         RuleVersionRecord rec = ruleRepository.findVersionById(versionId)
                 .orElseThrow(() -> new IllegalArgumentException("Rule version not found: " + versionId));
+        enforceTenantOwnershipForMutation(rec);
         if (!"DRAFT".equals(rec.status()) && !"REVIEW_PENDING".equals(rec.status())) {
             throw new IllegalStateException("Only DRAFT or REVIEW_PENDING can be approved; found " + rec.status());
         }
@@ -262,6 +265,7 @@ public class RuleLifecycleService {
         }
         RuleVersionRecord rec = ruleRepository.findVersionById(versionId)
                 .orElseThrow(() -> new IllegalArgumentException("Rule version not found: " + versionId));
+        enforceTenantOwnershipForMutation(rec);
         if (!"APPROVED".equals(rec.status())) {
             throw new IllegalStateException(
                     "Fail-closed gate: version must be APPROVED before activation (current status=" + rec.status() + ")"
@@ -311,6 +315,7 @@ public class RuleLifecycleService {
         }
         RuleVersionRecord rec = ruleRepository.findVersionById(versionId)
                 .orElseThrow(() -> new IllegalArgumentException("Rule version not found: " + versionId));
+        enforceTenantOwnershipForMutation(rec);
         LocalDate effectiveRepealDate = repealDate != null ? repealDate : LocalDate.now();
         ruleRepository.repealVersion(
                 versionId,
@@ -347,6 +352,22 @@ public class RuleLifecycleService {
             return KfsSecurityContext.requirePrincipal().subject().trim();
         }
         return callerSupplied != null ? callerSupplied.trim() : null;
+    }
+
+    private static void enforceTenantOwnershipForMutation(RuleVersionRecord rec) {
+        if (rec == null || rec.tenantId() == null || rec.tenantId().isBlank()) {
+            return;
+        }
+        String callerTenant = KfsSecurityContext.currentTenantIdOrDefault(null);
+        if (callerTenant == null || callerTenant.isBlank()) {
+            TenantContext.TenantScope scope = TenantContext.current();
+            callerTenant = scope != null ? scope.tenantId() : null;
+        }
+        if (callerTenant != null && !callerTenant.isBlank() && !callerTenant.equals(rec.tenantId())) {
+            throw new AccessDeniedException(
+                    "Tenant '" + callerTenant + "' cannot mutate rule version owned by '" + rec.tenantId() + "'"
+            );
+        }
     }
 
     private static void enforceMakerChecker(String createdBy, String approvingActor) {

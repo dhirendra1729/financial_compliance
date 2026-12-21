@@ -19,6 +19,7 @@ import org.springframework.security.oauth2.jwt.JwtClaimsSet;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
 import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
+import org.springframework.security.oauth2.jwt.JwtValidators;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 import org.springframework.stereotype.Service;
@@ -66,9 +67,11 @@ public class DevJwtService {
             byte[] secretBytes = authProperties.getDevJwtSecret().getBytes(StandardCharsets.UTF_8);
             SecretKey key = new SecretKeySpec(secretBytes, "HmacSHA256");
             this.jwtEncoder = new NimbusJwtEncoder(new ImmutableSecret<>(key));
-            this.jwtDecoder = NimbusJwtDecoder.withSecretKey(key)
+            NimbusJwtDecoder decoder = NimbusJwtDecoder.withSecretKey(key)
                     .macAlgorithm(MacAlgorithm.HS256)
                     .build();
+            decoder.setJwtValidator(JwtValidators.createDefaultWithIssuer(DEV_ISSUER));
+            this.jwtDecoder = decoder;
         } else {
             this.jwtEncoder = null;
             this.jwtDecoder = null;

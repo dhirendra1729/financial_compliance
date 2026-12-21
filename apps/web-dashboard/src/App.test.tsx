@@ -517,6 +517,12 @@ describe("Code-as-Auditor Midnight Transit Enamel Workbench", () => {
           c.auth === "Bearer dev-jwt-officer-alpha"
       )
     ).toBe(true);
+    // Public auth discovery & token endpoints must NEVER attach stale Bearer headers
+    expect(
+      capturedAuthHeaders
+        .filter((c) => c.url.endsWith("/api/v1/auth/mode") || c.url.endsWith("/api/v1/auth/dev-token"))
+        .every((c) => c.auth === null)
+    ).toBe(true);
 
     // Switch persona to Rule Approver (Alpha) -> mints new token, updates identity, clears self-authored note
     fireEvent.change(screen.getByLabelText("Switch demo account"), {

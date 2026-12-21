@@ -30,7 +30,7 @@ public class LlmSettingsController {
     }
 
     @GetMapping
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize("hasAnyRole('VIEWER','ANALYST','COMPLIANCE_OFFICER','APPROVER','ADMIN','AUDITOR','DPO')")
     public LlmSettingsViewDto getSettings() {
         return vaultService.getSettingsView();
     }

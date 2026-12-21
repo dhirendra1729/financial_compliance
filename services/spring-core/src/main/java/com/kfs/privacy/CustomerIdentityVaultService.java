@@ -133,10 +133,10 @@ public class CustomerIdentityVaultService {
                     INSERT INTO privacy.customer_identity_vault (
                         customer_pseudonym_token, company_id, encrypted_pii_blob,
                         customer_salt, wrapped_dek, legal_retention_until,
-                        kek_version, aad_version
+                        kek_version, aad_version, tenant_id
                     )
-                    VALUES (?, ?, ?, ?, ?, ?::date, ?, ?)
-                    ON CONFLICT (customer_pseudonym_token) DO UPDATE
+                    VALUES (?, ?, ?, ?, ?, ?::date, ?, ?, ?)
+                    ON CONFLICT (tenant_id, customer_pseudonym_token) DO UPDATE
                     SET encrypted_pii_blob = EXCLUDED.encrypted_pii_blob,
                         customer_salt = EXCLUDED.customer_salt,
                         wrapped_dek = EXCLUDED.wrapped_dek,
@@ -146,7 +146,7 @@ public class CustomerIdentityVaultService {
                         erased_at = NULL
                     """,
                     token, companyId, encryptedPii, customerSalt, wrappedDek,
-                    java.sql.Date.valueOf(retention), kekVersion, AAD_VERSION_BOUND
+                    java.sql.Date.valueOf(retention), kekVersion, AAD_VERSION_BOUND, tenantId
             );
 
             Map<String, String> hmacs = new LinkedHashMap<>();

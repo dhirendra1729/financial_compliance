@@ -338,12 +338,16 @@ export function getAuthToken(): string | null {
   return activeAuthToken;
 }
 
-function buildRequestHeaders(initHeaders?: HeadersInit, includeJsonContentType = true): Record<string, string> {
+function buildRequestHeaders(
+  initHeaders?: HeadersInit,
+  includeJsonContentType = true,
+  includeAuth = true
+): Record<string, string> {
   const headers: Record<string, string> = {};
   if (includeJsonContentType) {
     headers["Content-Type"] = "application/json";
   }
-  if (activeAuthToken) {
+  if (includeAuth && activeAuthToken) {
     headers.Authorization = `Bearer ${activeAuthToken}`;
   }
   if (initHeaders) {
@@ -405,10 +409,14 @@ function formatApiErrorMessage(
   };
 }
 
-async function apiJson<T>(path: string, init?: RequestInit): Promise<T> {
-  const headers = buildRequestHeaders(init?.headers, true);
+async function apiJson<T>(
+  path: string,
+  init?: RequestInit & { skipAuth?: boolean }
+): Promise<T> {
+  const { skipAuth, ...fetchInit } = init ?? {};
+  const headers = buildRequestHeaders(fetchInit.headers, true, !skipAuth);
   const res = await fetch(`${API_BASE}${path}`, {
-    ...init,
+    ...fetchInit,
     headers,
   });
   if (!res.ok) {
@@ -435,11 +443,12 @@ async function apiJson<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const complianceApi = {
   // Authentication & Session Introspection
-  getAuthMode: () => apiJson<AuthModeResponse>("/api/v1/auth/mode"),
+  getAuthMode: () => apiJson<AuthModeResponse>("/api/v1/auth/mode", { skipAuth: true }),
   issueDevToken: (personaId: string) =>
     apiJson<DevTokenResponse>("/api/v1/auth/dev-token", {
       method: "POST",
       body: JSON.stringify({ personaId }),
+      skipAuth: true,
     }),
   getCurrentUser: (tokenOverride?: string) =>
     apiJson<AuthenticatedUser>(
@@ -447,7 +456,7 @@ export const complianceApi = {
       tokenOverride ? { headers: { Authorization: `Bearer ${tokenOverride}` } } : undefined
     ),
 
-  getHealth: () => apiJson<SystemHealth>("/api/v1/system/health"),
+  getHealth: () => apiJson<SystemHealth>("/api/v1/system/health", { skipAuth: true }),
 
   // Ruleset Lifecycle
   listReviewQueue: () => apiJson<RuleVersion[]>("/api/v1/rules/review-queue"),
