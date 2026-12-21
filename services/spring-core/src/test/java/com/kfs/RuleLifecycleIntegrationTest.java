@@ -12,10 +12,12 @@ import com.kfs.ruleset.RuleLifecycleService;
 import com.kfs.ruleset.RuleLifecycleService.ManualDraftCommand;
 import com.kfs.ruleset.RuleLifecycleService.RuleEvaluationResult;
 import com.kfs.ruleset.RuleVersionRecord;
+import com.kfs.security.TenantContext;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -36,10 +38,27 @@ class RuleLifecycleIntegrationTest {
 
     @BeforeEach
     void cleanupTestRules() {
+        TenantContext.set(new TenantContext.TenantScope("TENANT_ALPHA", "ADMIN", "itest-admin"));
+        jdbcTemplate.update(
+                "DELETE FROM compliance.change_diff_runs WHERE rule_id LIKE 'ITEST_%'");
         jdbcTemplate.update(
                 "DELETE FROM compliance.rule_versions WHERE rule_id LIKE 'ITEST_%'");
         jdbcTemplate.update(
                 "DELETE FROM compliance.rules WHERE rule_id LIKE 'ITEST_%'");
+    }
+
+    @AfterEach
+    void clearTenantContext() {
+        try {
+            jdbcTemplate.update(
+                    "DELETE FROM compliance.change_diff_runs WHERE rule_id LIKE 'ITEST_%'");
+            jdbcTemplate.update(
+                    "DELETE FROM compliance.rule_versions WHERE rule_id LIKE 'ITEST_%'");
+            jdbcTemplate.update(
+                    "DELETE FROM compliance.rules WHERE rule_id LIKE 'ITEST_%'");
+        } finally {
+            TenantContext.clear();
+        }
     }
 
     @Test

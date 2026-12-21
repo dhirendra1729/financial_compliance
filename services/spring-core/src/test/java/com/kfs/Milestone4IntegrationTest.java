@@ -27,7 +27,9 @@ import com.kfs.ruleset.RuleCacheService;
 import com.kfs.ruleset.RuleLifecycleService;
 import com.kfs.ruleset.RuleLifecycleService.ManualDraftCommand;
 import com.kfs.ruleset.RuleVersionRecord;
+import com.kfs.security.TenantContext;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -76,8 +78,22 @@ class Milestone4IntegrationTest {
     private JdbcTemplate jdbcTemplate;
 
     @BeforeEach
+    void setupM4TenantAndCleanup() {
+        TenantContext.set(new TenantContext.TenantScope("TENANT_ALPHA", "ADMIN", "itest-admin"));
+        cleanupM4TestArtifacts();
+    }
+
     @AfterEach
-    void cleanupM4TestArtifacts() {
+    void teardownM4TenantAndCleanup() {
+        try {
+            TenantContext.set(new TenantContext.TenantScope("TENANT_ALPHA", "ADMIN", "itest-admin"));
+            cleanupM4TestArtifacts();
+        } finally {
+            TenantContext.clear();
+        }
+    }
+
+    private void cleanupM4TestArtifacts() {
         jdbcTemplate.update("DELETE FROM compliance.change_diff_runs WHERE rule_id LIKE 'M4_ITEST_%'");
         jdbcTemplate.update("DELETE FROM customers.record_verdicts WHERE rule_id LIKE 'M4_ITEST_%'");
         jdbcTemplate.update(
@@ -102,19 +118,20 @@ class Milestone4IntegrationTest {
         try (ExecutorService vt = Executors.newVirtualThreadPerTaskExecutor()) {
             for (int i = 0; i < 20; i++) {
                 final int idx = i;
-                futures.add(vt.submit(() -> auditLedgerService.appendEvent(
-                        chainId,
-                        "CUSTOMER_EVALUATION",
-                        "ptok_test_" + idx,
-                        "M4_ITEST_CONC",
-                        1,
-                        "MH",
-                        idx % 2 == 0 ? "PASS" : "FAIL",
-                        List.of(),
-                        Map.of("rate_hmac", "h" + idx),
-                        LocalDate.of(2031, 1, 1),
-                        Map.of("idx", idx)
-                )));
+                futures.add(vt.submit(() -> TenantContext.runAs("TENANT_ALPHA", "ADMIN", "itest-admin", () ->
+                        auditLedgerService.appendEvent(
+                                chainId,
+                                "CUSTOMER_EVALUATION",
+                                "ptok_test_" + idx,
+                                "M4_ITEST_CONC",
+                                1,
+                                "MH",
+                                idx % 2 == 0 ? "PASS" : "FAIL",
+                                List.of(),
+                                Map.of("rate_hmac", "h" + idx),
+                                LocalDate.of(2031, 1, 1),
+                                Map.of("idx", idx)
+                        ))));
             }
             for (Future<AuditEventRow> f : futures) {
                 assertNotNull(f.get().entryHash());
@@ -137,13 +154,13 @@ class Milestone4IntegrationTest {
     @Test
     void testP3IdentityVaultSeparationAndPostRetentionCryptoShredding() {
         String chainId = "M4_P3_" + UUID.randomUUID();
-        LocalDate retentionUntil = LocalDate.of(2026, 6, 1);
+        LocalDate futureRetention = LocalDate.now(ZoneOffset.UTC).plusDays(30);
 
         VaultedIdentityReceipt receipt = identityVaultService.vaultIdentity(
                 "M4_CO_P3",
                 "CUST-RAW-991",
                 "{\"fullName\":\"Priya Sharma\",\"pan\":\"ABCDE1234F\",\"accountNo\":\"9988776655\"}",
-                retentionUntil,
+                futureRetention,
                 Map.of("pan", "ABCDE1234F", "accountNo", "9988776655")
         );
         assertTrue(receipt.customerPseudonymToken().startsWith("ptok_"));
@@ -159,7 +176,7 @@ class Milestone4IntegrationTest {
                 "PASS",
                 List.of(),
                 receipt.fieldHmacs(),
-                retentionUntil,
+                futureRetention,
                 Map.of("docSha256", "a".repeat(64))
         );
 
@@ -173,11 +190,19 @@ class Milestone4IntegrationTest {
         DecryptedIdentity decrypted = identityVaultService.resolveIdentity(receipt.customerPseudonymToken());
         assertTrue(decrypted.piiJson().contains("Priya Sharma"));
 
-        // Statutory retention hold prevents premature erasure
+        // Statutory retention hold enforces server UTC clock even if caller passes a far-future date
         assertThrows(IllegalStateException.class, () ->
-                identityVaultService.erasePostRetention(receipt.customerPseudonymToken(), LocalDate.of(2026, 5, 1)));
+                identityVaultService.erasePostRetention(receipt.customerPseudonymToken(), LocalDate.of(2099, 1, 1)));
 
-        // Post-retention erasure permanently crypto-shreds PII while leaving audit hash-chain 100% valid
+        // Once retention expires (in past relative to server UTC clock), erasure crypto-shreds PII while audit hash-chain stays valid
+        LocalDate expiredRetention = LocalDate.now(ZoneOffset.UTC).minusDays(1);
+        identityVaultService.vaultIdentity(
+                "M4_CO_P3",
+                "CUST-RAW-991",
+                "{\"fullName\":\"Priya Sharma\",\"pan\":\"ABCDE1234F\",\"accountNo\":\"9988776655\"}",
+                expiredRetention,
+                Map.of("pan", "ABCDE1234F", "accountNo", "9988776655")
+        );
         identityVaultService.erasePostRetention(receipt.customerPseudonymToken(), LocalDate.of(2026, 6, 2));
         assertThrows(IllegalStateException.class, () ->
                 identityVaultService.resolveIdentity(receipt.customerPseudonymToken()));

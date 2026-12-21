@@ -79,6 +79,7 @@ def test_audit_extract_endpoint_returns_ipi_flags_and_verified_facts(
     monkeypatch.setenv("COMPLIANCE_LLM_MODE", "AIRGAPPED")
     monkeypatch.setenv("LLM_PROVIDER", "ollama")
     monkeypatch.setenv("INTERNAL_SERVICE_TOKEN", "audit-secret")
+    monkeypatch.setenv("ALLOWED_INGEST_DIR", str(tmp_path))
     get_settings.cache_clear()
 
     pdf_path = tmp_path / "kfs_ipi.pdf"

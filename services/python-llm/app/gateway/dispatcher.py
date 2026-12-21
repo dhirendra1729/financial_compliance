@@ -100,6 +100,19 @@ class LlmGatewayError(RuntimeError):
         self.request_id = request_id
 
 
+def assert_byok_permitted(settings: Settings | None) -> None:
+    """Hard-lock outbound BYOK dispatch when running in strict AIRGAPPED mode (GAP-06)."""
+    if settings is not None and not settings.is_byok_permitted():
+        raise LlmGatewayError(
+            status_code=403,
+            error_code="AIRGAP_BYOK_FORBIDDEN",
+            safe_message=(
+                "BYOK_API external LLM dispatch is forbidden while COMPLIANCE_LLM_MODE=AIRGAPPED "
+                "and COMPLIANCE_ALLOW_BYOK_OVERRIDE=false."
+            ),
+        )
+
+
 @dataclass(frozen=True)
 class ConnectionTestResult:
     ok: bool
@@ -264,6 +277,7 @@ def invoke_structured_chat(
                 safe_message=f"Local Ollama request failed: {scrub_secret_text(str(exc))}",
             ) from exc
 
+    assert_byok_permitted(settings)
     canonical_base, model_id, secret_key = _resolve_byok_endpoint(context)
     dialect = context.provider_dialect
     factory = client_factory or _default_byok_client_factory
@@ -428,12 +442,14 @@ def invoke_structured_chat(
 def test_byok_connection(
     context: DispatchContext,
     *,
+    settings: Settings | None = None,
     run_fallback_chat: bool = False,
     timeout_s: float = 8.0,
     client_factory: Callable[[float], httpx.Client] | None = None,
 ) -> ConnectionTestResult:
     """Validate BYOK credentials via GET /models, with optional 1-token chat dry-run fallback."""
     configure_safe_loggers()
+    assert_byok_permitted(settings)
     canonical_base, model_id, secret_key = _resolve_byok_endpoint(context)
     dialect = context.provider_dialect
     factory = client_factory or _default_byok_client_factory
@@ -482,7 +498,7 @@ def test_byok_connection(
                 try:
                     _, model_label = invoke_structured_chat(
                         context=context,
-                        settings=Settings(),
+                        settings=settings or Settings(COMPLIANCE_ALLOW_BYOK_OVERRIDE=True),
                         system_prompt="Reply strictly with JSON {\"ok\": true}.",
                         user_prompt="ping",
                         keep_alive="0",

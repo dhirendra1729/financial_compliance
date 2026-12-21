@@ -9,7 +9,7 @@ from functools import lru_cache
 from typing import Literal
 from urllib.parse import urlparse
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -20,8 +20,10 @@ EXTERNAL_API_KEY_ENVS = (
     "GOOGLE_API_KEY",
 )
 
+DEFAULT_DEV_INTERNAL_TOKEN = "dev-internal-token-change-me"
 
-class AirGapViolationError(RuntimeError):
+
+class AirGapViolationError(RuntimeError, ValueError):
     """Raised when AIRGAPPED startup invariants are violated."""
 
 
@@ -32,9 +34,13 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    compliance_llm_mode: Literal["AIRGAPPED", "HYBRID_BYOK"] = Field(
+    compliance_llm_mode: Literal["AIRGAPPED", "HYBRID_BYOK", "CLOUD"] = Field(
         default="AIRGAPPED",
         alias="COMPLIANCE_LLM_MODE",
+    )
+    compliance_allow_byok_override: bool = Field(
+        default=False,
+        alias="COMPLIANCE_ALLOW_BYOK_OVERRIDE",
     )
     llm_provider: str = Field(default="ollama", alias="LLM_PROVIDER")
     ollama_base_url: str = Field(
@@ -46,8 +52,12 @@ class Settings(BaseSettings):
         default="./models/docling",
         alias="DOCLING_ARTIFACTS_PATH",
     )
+    allowed_ingest_dir: str = Field(
+        default="./ingest-uploads",
+        alias="ALLOWED_INGEST_DIR",
+    )
     internal_service_token: str = Field(
-        default="dev-internal-token-change-me",
+        default=DEFAULT_DEV_INTERNAL_TOKEN,
         alias="INTERNAL_SERVICE_TOKEN",
     )
     compliance_dev_profile: str = Field(
@@ -61,11 +71,34 @@ class Settings(BaseSettings):
     request_timeout_seconds: float = Field(default=60.0, alias="LLM_REQUEST_TIMEOUT_S")
     token_budget_per_call: int = Field(default=6000, alias="LLM_TOKEN_BUDGET")
 
-    def validate_airgap_invariants(self) -> None:
-        """Fail fast at startup if AIRGAPPED mode allows external API env vars or non-dev token."""
+    @model_validator(mode="after")
+    def _validate_internal_service_token(self) -> "Settings":
+        token = (self.internal_service_token or "").strip()
+        if not token:
+            raise ValueError("INTERNAL_SERVICE_TOKEN must not be blank")
         if (
             self.compliance_dev_profile != "LAPTOP_16GB"
-            and self.internal_service_token == "dev-internal-token-change-me"
+            and token == DEFAULT_DEV_INTERNAL_TOKEN
+        ):
+            raise ValueError(
+                "Non-dev profile forbids default INTERNAL_SERVICE_TOKEN placeholder"
+            )
+        return self
+
+    def is_byok_permitted(self) -> bool:
+        """Return True iff outbound BYOK LLM dispatch is allowed by deployment policy."""
+        if self.compliance_llm_mode != "AIRGAPPED":
+            return True
+        return bool(self.compliance_allow_byok_override)
+
+    def validate_airgap_invariants(self) -> None:
+        """Fail fast at startup if AIRGAPPED mode allows external API env vars or non-dev token."""
+        token = (self.internal_service_token or "").strip()
+        if not token:
+            raise AirGapViolationError("INTERNAL_SERVICE_TOKEN must not be blank")
+        if (
+            self.compliance_dev_profile != "LAPTOP_16GB"
+            and token == DEFAULT_DEV_INTERNAL_TOKEN
         ):
             raise AirGapViolationError(
                 "Non-dev profile forbids default INTERNAL_SERVICE_TOKEN placeholder"

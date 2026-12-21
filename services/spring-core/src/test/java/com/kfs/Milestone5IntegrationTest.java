@@ -17,6 +17,7 @@ import com.kfs.ruleset.RuleCacheService;
 import com.kfs.ruleset.RuleLifecycleService;
 import com.kfs.ruleset.RuleLifecycleService.ManualDraftCommand;
 import com.kfs.ruleset.RuleVersionRecord;
+import com.kfs.security.TenantContext;
 import java.io.IOException;
 import java.net.ServerSocket;
 import java.nio.file.Files;
@@ -60,13 +61,20 @@ class Milestone5IntegrationTest {
     @BeforeEach
     @AfterEach
     void cleanupM5Artifacts() {
-        jdbcTemplate.queryForObject("SELECT set_config('app.bypass_rls', 'true', true)", String.class);
-        jdbcTemplate.update("DELETE FROM audit.tessera_anchors WHERE chain_id LIKE 'M5_%'");
-        jdbcTemplate.update("DELETE FROM rag.knowledge_chunks WHERE rule_id LIKE 'M5_ITEST_%'");
-        jdbcTemplate.update("DELETE FROM rag.knowledge_chunks WHERE tenant_id LIKE 'M5_TENANT_%'");
-        jdbcTemplate.update("DELETE FROM compliance.rule_versions WHERE rule_id LIKE 'M5_ITEST_%'");
-        jdbcTemplate.update("DELETE FROM compliance.rules WHERE rule_id LIKE 'M5_ITEST_%'");
-        ruleCacheService.invalidateAll();
+        try {
+            TenantContext.runAs("GLOBAL", "ADMIN", "itest-admin", () -> {
+                jdbcTemplate.update("DELETE FROM rag.knowledge_chunks WHERE rule_id LIKE 'M5_ITEST_%'");
+                jdbcTemplate.update("DELETE FROM compliance.rule_versions WHERE rule_id LIKE 'M5_ITEST_%'");
+                jdbcTemplate.update("DELETE FROM compliance.rules WHERE rule_id LIKE 'M5_ITEST_%'");
+            });
+            TenantContext.runAs("M5_TENANT_A", "ADMIN", "itest-admin", () ->
+                    jdbcTemplate.update("DELETE FROM rag.knowledge_chunks WHERE tenant_id = 'M5_TENANT_A'"));
+            TenantContext.runAs("M5_TENANT_B", "ADMIN", "itest-admin", () ->
+                    jdbcTemplate.update("DELETE FROM rag.knowledge_chunks WHERE tenant_id = 'M5_TENANT_B'"));
+            ruleCacheService.invalidateAll();
+        } finally {
+            TenantContext.clear();
+        }
     }
 
     @Test
@@ -100,142 +108,152 @@ class Milestone5IntegrationTest {
                 """;
 
         // 1. Submit unapproved draft containing unique marker token — MUST NOT leak in Employee Q&A
-        lifecycleService.submitReviewPendingDraft(new ManualDraftCommand(
-                "M5_ITEST_DRAFT_ONLY",
-                "Govt of MH",
-                "MH",
-                "STATE_MONEY_LENDING",
-                "Unreleased Future Amendment Draft",
-                "MH_DRAFT_2029",
-                LocalDate.of(2020, 1, 1),
-                null,
-                "ORIGINAL",
-                null,
-                "SECRET_UNRELEASED_DRAFT_CAP_99_PERCENT must not appear before human approval.",
-                appJson,
-                v1RuleJson,
-                "[]",
-                "{}"
-        ));
+        TenantContext.runAs("GLOBAL", "ADMIN", "itest-admin", () ->
+                lifecycleService.submitReviewPendingDraft(new ManualDraftCommand(
+                        "M5_ITEST_DRAFT_ONLY",
+                        "Govt of MH",
+                        "MH",
+                        "STATE_MONEY_LENDING",
+                        "Unreleased Future Amendment Draft",
+                        "MH_DRAFT_2029",
+                        LocalDate.of(2020, 1, 1),
+                        null,
+                        "ORIGINAL",
+                        null,
+                        "SECRET_UNRELEASED_DRAFT_CAP_99_PERCENT must not appear before human approval.",
+                        appJson,
+                        v1RuleJson,
+                        "[]",
+                        "{}"
+                )));
 
-        AssistantQueryResponse draftProbe = knowledgeBaseService.query(
-                "SECRET_UNRELEASED_DRAFT_CAP_99_PERCENT",
-                "M5_TENANT_A",
-                "ANALYST",
-                LocalDate.now(),
-                false,
-                5
-        );
+        AssistantQueryResponse draftProbe = TenantContext.runAs("M5_TENANT_A", "ANALYST", "analyst-a", () ->
+                knowledgeBaseService.query(
+                        "SECRET_UNRELEASED_DRAFT_CAP_99_PERCENT",
+                        "M5_TENANT_A",
+                        "ANALYST",
+                        LocalDate.now(),
+                        false,
+                        5
+                ));
         assertTrue(draftProbe.retrievedChunks().stream()
                 .noneMatch(c -> "M5_ITEST_DRAFT_ONLY".equals(c.ruleId())));
 
         // 2. Activate v1 (18% valid [2020-01-01, )) then supersede with v2 (15% valid [2024-01-01, ))
-        RuleVersionRecord v1Draft = lifecycleService.submitReviewPendingDraft(new ManualDraftCommand(
-                "M5_ITEST_CAP",
-                "Govt of MH",
-                "MH",
-                "STATE_MONEY_LENDING",
-                "M5 Test Rate Cap v1",
-                "MH_MLA Sec 31 (2020)",
-                LocalDate.of(2020, 1, 1),
-                null,
-                "ORIGINAL",
-                null,
-                "Under the 2020 schedule, maximum simple interest rate is 18 percent per annum.",
-                appJson,
-                v1RuleJson,
-                "[]",
-                "{}"
-        ));
-        lifecycleService.approveVersion(v1Draft.ruleVersionId(), "officer-m5", "approve v1");
-        lifecycleService.activateVersion(v1Draft.ruleVersionId(), "officer-m5", "activate v1");
+        TenantContext.runAs("GLOBAL", "ADMIN", "itest-admin", () -> {
+            RuleVersionRecord v1Draft = lifecycleService.submitReviewPendingDraft(new ManualDraftCommand(
+                    "M5_ITEST_CAP",
+                    "Govt of MH",
+                    "MH",
+                    "STATE_MONEY_LENDING",
+                    "M5 Test Rate Cap v1",
+                    "MH_MLA Sec 31 (2020)",
+                    LocalDate.of(2020, 1, 1),
+                    null,
+                    "ORIGINAL",
+                    null,
+                    "Under the 2020 schedule, maximum simple interest rate is 18 percent per annum.",
+                    appJson,
+                    v1RuleJson,
+                    "[]",
+                    "{}"
+            ));
+            lifecycleService.approveVersion(v1Draft.ruleVersionId(), "officer-m5", "approve v1");
+            lifecycleService.activateVersion(v1Draft.ruleVersionId(), "officer-m5", "activate v1");
 
-        RuleVersionRecord v2Draft = lifecycleService.submitReviewPendingDraft(new ManualDraftCommand(
-                "M5_ITEST_CAP",
-                "Govt of MH",
-                "MH",
-                "STATE_MONEY_LENDING",
-                "M5 Test Rate Cap v2",
-                "MH_MLA Sec 31 (2024 Amendment)",
-                LocalDate.of(2024, 1, 1),
-                null,
-                "SUBSTITUTION",
-                v1Draft.ruleVersionId(),
-                "Amended 2024 schedule: maximum simple interest rate lowered to 15 percent per annum.",
-                appJson,
-                v2RuleJson,
-                "[]",
-                "{}"
-        ));
-        lifecycleService.approveVersion(v2Draft.ruleVersionId(), "officer-m5", "approve v2");
-        lifecycleService.activateVersion(v2Draft.ruleVersionId(), "officer-m5", "activate v2");
+            RuleVersionRecord v2Draft = lifecycleService.submitReviewPendingDraft(new ManualDraftCommand(
+                    "M5_ITEST_CAP",
+                    "Govt of MH",
+                    "MH",
+                    "STATE_MONEY_LENDING",
+                    "M5 Test Rate Cap v2",
+                    "MH_MLA Sec 31 (2024 Amendment)",
+                    LocalDate.of(2024, 1, 1),
+                    null,
+                    "SUBSTITUTION",
+                    v1Draft.ruleVersionId(),
+                    "Amended 2024 schedule: maximum simple interest rate lowered to 15 percent per annum.",
+                    appJson,
+                    v2RuleJson,
+                    "[]",
+                    "{}"
+            ));
+            lifecycleService.approveVersion(v2Draft.ruleVersionId(), "officer-m5", "approve v2");
+            lifecycleService.activateVersion(v2Draft.ruleVersionId(), "officer-m5", "activate v2");
+        });
 
         // Current query (includeHistory = false) retrieves ONLY ACTIVE v2 (15%), NOT SUPERSEDED v1 (18%)
-        AssistantQueryResponse currentRes = knowledgeBaseService.query(
-                "What is the maximum simple interest rate schedule per annum?",
-                "M5_TENANT_A",
-                "ANALYST",
-                LocalDate.of(2025, 6, 1),
-                false,
-                5
-        );
+        AssistantQueryResponse currentRes = TenantContext.runAs("M5_TENANT_A", "ANALYST", "analyst-a", () ->
+                knowledgeBaseService.query(
+                        "What is the maximum simple interest rate schedule per annum?",
+                        "M5_TENANT_A",
+                        "ANALYST",
+                        LocalDate.of(2025, 6, 1),
+                        false,
+                        5
+                ));
         assertTrue(currentRes.grounded());
         assertTrue(currentRes.answer().contains("15 percent"));
         assertFalse(currentRes.answer().contains("18 percent"));
         assertFalse(currentRes.citations().isEmpty());
 
         // Bitemporal historical query on 2021-06-01 retrieves SUPERSEDED v1 (18%)
-        AssistantQueryResponse histRes = knowledgeBaseService.query(
-                "What was the 2020 simple interest rate schedule per annum?",
-                "M5_TENANT_A",
-                "ANALYST",
-                LocalDate.of(2021, 6, 1),
-                null,
-                5
-        );
+        AssistantQueryResponse histRes = TenantContext.runAs("M5_TENANT_A", "ANALYST", "analyst-a", () ->
+                knowledgeBaseService.query(
+                        "What was the 2020 simple interest rate schedule per annum?",
+                        "M5_TENANT_A",
+                        "ANALYST",
+                        LocalDate.of(2021, 6, 1),
+                        null,
+                        5
+                ));
         assertTrue(histRes.grounded());
         assertTrue(histRes.includeHistory());
         assertTrue(histRes.answer().contains("18 percent"));
         assertFalse(histRes.answer().contains("15 percent"));
 
         // 3. FORCE ROW LEVEL SECURITY tenant isolation test
-        knowledgeBaseService.ingestCompanyPolicy(
-                "M5_TENANT_A",
-                List.of("ALL"),
-                LocalDate.of(2024, 1, 1),
-                null,
-                "Tenant A SLA Turnaround Policy",
-                "M5_ALPHA_SECRET_TURNAROUND grievance redressal within 48 hours."
-        );
-        knowledgeBaseService.ingestCompanyPolicy(
-                "M5_TENANT_B",
-                List.of("ALL"),
-                LocalDate.of(2024, 1, 1),
-                null,
-                "Tenant B SLA Turnaround Policy",
-                "M5_BETA_CONFIDENTIAL_POLICY grievance redressal within 90 days."
-        );
+        TenantContext.runAs("M5_TENANT_A", "COMPLIANCE_OFFICER", "officer-a", () ->
+                knowledgeBaseService.ingestCompanyPolicy(
+                        "M5_TENANT_A",
+                        List.of("ALL"),
+                        LocalDate.of(2024, 1, 1),
+                        null,
+                        "Tenant A SLA Turnaround Policy",
+                        "M5_ALPHA_SECRET_TURNAROUND grievance redressal within 48 hours."
+                ));
+        TenantContext.runAs("M5_TENANT_B", "COMPLIANCE_OFFICER", "officer-b", () ->
+                knowledgeBaseService.ingestCompanyPolicy(
+                        "M5_TENANT_B",
+                        List.of("ALL"),
+                        LocalDate.of(2024, 1, 1),
+                        null,
+                        "Tenant B SLA Turnaround Policy",
+                        "M5_BETA_CONFIDENTIAL_POLICY grievance redressal within 90 days."
+                ));
 
-        AssistantQueryResponse tenantARes = knowledgeBaseService.query(
-                "grievance redressal turnaround policy M5_BETA_CONFIDENTIAL_POLICY",
-                "M5_TENANT_A",
-                "ANALYST",
-                LocalDate.of(2025, 6, 1),
-                false,
-                10
-        );
+        AssistantQueryResponse tenantARes = TenantContext.runAs("M5_TENANT_A", "ANALYST", "analyst-a", () ->
+                knowledgeBaseService.query(
+                        "grievance redressal turnaround policy M5_BETA_CONFIDENTIAL_POLICY",
+                        "M5_TENANT_A",
+                        "ANALYST",
+                        LocalDate.of(2025, 6, 1),
+                        false,
+                        10
+                ));
         assertTrue(tenantARes.retrievedChunks().stream()
                 .noneMatch(c -> "M5_TENANT_B".equals(c.tenantId())));
         assertFalse(tenantARes.answer().contains("M5_BETA_CONFIDENTIAL_POLICY"));
 
-        AssistantQueryResponse tenantBRes = knowledgeBaseService.query(
-                "M5_BETA_CONFIDENTIAL_POLICY grievance redressal",
-                "M5_TENANT_B",
-                "ANALYST",
-                LocalDate.of(2025, 6, 1),
-                false,
-                5
-        );
+        AssistantQueryResponse tenantBRes = TenantContext.runAs("M5_TENANT_B", "ANALYST", "analyst-b", () ->
+                knowledgeBaseService.query(
+                        "M5_BETA_CONFIDENTIAL_POLICY grievance redressal",
+                        "M5_TENANT_B",
+                        "ANALYST",
+                        LocalDate.of(2025, 6, 1),
+                        false,
+                        5
+                ));
         assertTrue(tenantBRes.grounded());
         assertTrue(tenantBRes.answer().contains("90 days"));
         assertTrue(tenantBRes.retrievedChunks().stream()
@@ -259,6 +277,7 @@ class Milestone5IntegrationTest {
         Process proc = pb.start();
 
         try {
+            TenantContext.set(new TenantContext.TenantScope("TENANT_ALPHA", "ADMIN", "itest-admin"));
             TesseraClient tesseraClient = new TesseraClient(
                     auditLedgerRepository,
                     jdbcTemplate,
@@ -291,6 +310,7 @@ class Milestone5IntegrationTest {
             assertEquals(p1.leafIndex(), anchors.get(0).leafIndex());
             assertEquals(p2.leafIndex(), anchors.get(1).leafIndex());
         } finally {
+            TenantContext.clear();
             proc.destroy();
             proc.waitFor();
             deleteDirQuietly(dataDir);

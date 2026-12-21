@@ -8,7 +8,34 @@ from typing import Literal
 
 from bs4 import BeautifulSoup
 
+from app.config import get_settings
 from app.ingestion.pdf_security_audit import pre_flatten_pdf_audit
+
+
+class InvalidFilePathError(ValueError):
+    """Raised when a caller supplies a file_path escaping ALLOWED_INGEST_DIR (GAP-07)."""
+
+
+def resolve_allowed_ingest_path(
+    file_path: str,
+    allowed_ingest_dir: str | Path,
+) -> Path:
+    """Resolve file_path and verify it stays strictly within allowed_ingest_dir (no traversal/symlink escape)."""
+    if not file_path or not file_path.strip() or "\x00" in file_path:
+        raise InvalidFilePathError("INVALID_FILE_PATH: file_path must be a non-empty valid path")
+
+    allowed_root = Path(allowed_ingest_dir).expanduser().resolve(strict=False)
+    raw_path = Path(file_path).expanduser()
+    candidate = raw_path if raw_path.is_absolute() else (allowed_root / raw_path)
+    resolved = candidate.resolve(strict=False)
+
+    if not resolved.is_relative_to(allowed_root) or resolved == allowed_root:
+        raise InvalidFilePathError(
+            "INVALID_FILE_PATH: file_path must reside strictly inside ALLOWED_INGEST_DIR"
+        )
+    if resolved.exists() and resolved.is_dir():
+        raise InvalidFilePathError("INVALID_FILE_PATH: directory paths are not permitted")
+    return resolved
 
 
 @dataclass(frozen=True)
@@ -112,26 +139,35 @@ def extract_document(
     raw_content: str | None = None,
     file_path: str | None = None,
     artifacts_path: str = "./models/docling",
+    allowed_ingest_dir: str | Path | None = None,
 ) -> ExtractedDocument:
     normalized_type = (source_type or "text").strip().lower()
+    resolved_file: Path | None = None
+    if file_path is not None and file_path.strip():
+        ingest_root = (
+            allowed_ingest_dir
+            if allowed_ingest_dir is not None
+            else get_settings().allowed_ingest_dir
+        )
+        resolved_file = resolve_allowed_ingest_path(file_path, ingest_root)
+
     if normalized_type == "html":
         html = raw_content
-        if not html and file_path:
-            html = Path(file_path).read_text(encoding="utf-8")
+        if not html and resolved_file is not None:
+            html = resolved_file.read_text(encoding="utf-8")
         return extract_html(html or "")
 
     if normalized_type == "pdf":
-        if not file_path:
+        if resolved_file is None:
             raise ValueError("file_path is required when source_type='pdf'")
-        resolved = Path(file_path).expanduser().resolve()
-        if not resolved.exists():
-            raise FileNotFoundError(f"PDF file not found: {resolved}")
+        if not resolved_file.exists():
+            raise FileNotFoundError(f"PDF file not found: {resolved_file}")
 
-        sec = pre_flatten_pdf_audit(resolved)
+        sec = pre_flatten_pdf_audit(resolved_file)
         with ProcessPoolExecutor(max_workers=1, max_tasks_per_child=1) as pool:
             future = pool.submit(
                 _extract_pdf_in_worker,
-                str(resolved),
+                str(resolved_file),
                 artifacts_path,
                 do_ocr=sec.needs_ocr,
             )
@@ -146,6 +182,6 @@ def extract_document(
         )
 
     text = raw_content
-    if not text and file_path:
-        text = Path(file_path).read_text(encoding="utf-8")
+    if not text and resolved_file is not None:
+        text = resolved_file.read_text(encoding="utf-8")
     return extract_text(text or "")

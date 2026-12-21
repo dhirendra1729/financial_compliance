@@ -11,11 +11,13 @@ import com.kfs.engine.ast.Verdict;
 import com.kfs.ruleset.RuleLifecycleService.RuleEvaluationResult;
 import com.kfs.ruleset.RulePackLoaderService;
 import com.kfs.ruleset.RuleVersionRecord;
+import com.kfs.security.TenantContext;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -38,11 +40,19 @@ class RulePackAndAuditIntegrationTest {
 
     @BeforeEach
     void cleanPackTables() {
+        TenantContext.set(new TenantContext.TenantScope("TENANT_ALPHA", "ADMIN", "itest-admin"));
         jdbcTemplate.update("DELETE FROM cases.document_audits WHERE company_id LIKE 'M2_%'");
+        jdbcTemplate.update(
+                "DELETE FROM compliance.change_diff_runs WHERE rule_id LIKE 'KFS-RULE-%' OR rule_id LIKE 'MH_MLA_%' OR rule_id LIKE 'MH_SHOPS_%'");
         jdbcTemplate.update(
                 "DELETE FROM compliance.rule_versions WHERE rule_id LIKE 'KFS-RULE-%' OR rule_id LIKE 'MH_MLA_%' OR rule_id LIKE 'MH_SHOPS_%'");
         jdbcTemplate.update(
                 "DELETE FROM compliance.rules WHERE rule_id LIKE 'KFS-RULE-%' OR rule_id LIKE 'MH_MLA_%' OR rule_id LIKE 'MH_SHOPS_%'");
+    }
+
+    @AfterEach
+    void clearTenantContext() {
+        TenantContext.clear();
     }
 
     @Test

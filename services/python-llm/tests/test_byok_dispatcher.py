@@ -46,7 +46,7 @@ def test_dispatch_byok_openai_anthropic_gemini_headers_and_payloads() -> None:
     def factory(timeout_s: float) -> httpx.Client:
         return httpx.Client(transport=httpx.MockTransport(handler), follow_redirects=False)
 
-    s = Settings()
+    s = Settings(COMPLIANCE_ALLOW_BYOK_OVERRIDE=True)
 
     raw_o, model_o = invoke_structured_chat(
         context=DispatchContext(
@@ -149,6 +149,7 @@ def test_resolve_dispatch_context_accepts_java_byok_dialect_header() -> None:
         x_kfs_byok_base_url="https://api.anthropic.com",
         x_kfs_byok_model="claude-3-5-sonnet-latest",
         x_kfs_byok_api_key="sk-ant-test-header",
+        settings=Settings(COMPLIANCE_ALLOW_BYOK_OVERRIDE=True),
     )
     assert ctx.mode == "BYOK_API"
     assert ctx.provider_dialect == "anthropic"

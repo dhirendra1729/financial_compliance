@@ -47,6 +47,7 @@ def test_subprocess_docling_extracts_pdf_in_disposable_worker(tmp_path: Path) ->
         source_type="pdf",
         file_path=str(pdf_path),
         artifacts_path=str(repo_models),
+        allowed_ingest_dir=str(tmp_path),
     )
     assert doc.extraction_backend == "docling_subprocess"
     assert "money-lender" in doc.markdown_text.lower()

@@ -24,10 +24,15 @@ from app.gateway.dispatcher import (
     LlmGatewayError,
     LlmMode,
     ProviderDialect,
+    assert_byok_permitted,
     configure_safe_loggers,
     test_byok_connection,
 )
-from app.ingestion.subprocess_docling import extract_document
+from app.ingestion.subprocess_docling import (
+    InvalidFilePathError,
+    extract_document,
+    resolve_allowed_ingest_path,
+)
 from app.rag.qa_synthesizer import RetrievedChunkInput, synthesize_grounded_answer
 from app.solver.z3_verifier import (
     RuleAstSpec,
@@ -130,11 +135,15 @@ def resolve_dispatch_context(
     x_kfs_byok_base_url: str | None = Header(default=None),
     x_kfs_byok_model: str | None = Header(default=None),
     x_kfs_byok_api_key: str | None = Header(default=None),
+    settings: Settings = Depends(get_settings),
 ) -> DispatchContext:
     raw_mode = (x_kfs_llm_mode or "LOCAL_OLLAMA").strip().upper()
     mode: LlmMode = "BYOK_API" if raw_mode == "BYOK_API" else "LOCAL_OLLAMA"
     if mode == "LOCAL_OLLAMA":
         return DispatchContext(mode="LOCAL_OLLAMA")
+
+    effective_settings = settings if isinstance(settings, Settings) else get_settings()
+    assert_byok_permitted(effective_settings)
 
     # Java PythonLlmClientConfig emits X-Kfs-Byok-Dialect; accept X-Kfs-Byok-Provider as fallback.
     raw_dialect = (x_kfs_byok_dialect or x_kfs_byok_provider or "openai_compatible").strip().lower()
@@ -193,6 +202,17 @@ async def _gateway_error_handler(_: Request, exc: LlmGatewayError) -> JSONRespon
     )
 
 
+@app.exception_handler(InvalidFilePathError)
+async def _invalid_file_path_handler(_: Request, exc: InvalidFilePathError) -> JSONResponse:
+    return JSONResponse(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        content={
+            "error_code": "INVALID_FILE_PATH",
+            "detail": str(exc),
+        },
+    )
+
+
 @app.get("/v1/health")
 async def health() -> dict[str, str]:
     settings = get_settings()
@@ -217,6 +237,7 @@ def _compile_clauses_sync(
         raw_content=req.raw_content,
         file_path=req.file_path,
         artifacts_path=settings.docling_artifacts_path,
+        allowed_ingest_dir=settings.allowed_ingest_dir,
     )
     clauses = segment_clauses(extracted.markdown_text, default_citation_ref=req.citation_ref)
     if not clauses:
@@ -297,7 +318,7 @@ def _extract_audit_docs_sync(
 
     for doc in documents:
         if doc.file_path:
-            p = Path(doc.file_path).expanduser().resolve()
+            p = resolve_allowed_ingest_path(doc.file_path, settings.allowed_ingest_dir)
             if p.exists():
                 hasher.update(p.read_bytes())
         elif doc.raw_content:
@@ -308,6 +329,7 @@ def _extract_audit_docs_sync(
             raw_content=doc.raw_content,
             file_path=doc.file_path,
             artifacts_path=settings.docling_artifacts_path,
+            allowed_ingest_dir=settings.allowed_ingest_dir,
         )
         for flag in extracted.ipi_flags:
             ipi_flags.append(f"{doc.doc_kind}:{flag}")
@@ -591,8 +613,10 @@ class TestConnectionResponse(BaseModel):
 )
 async def internal_test_connection(
     req: TestConnectionRequest,
+    settings: Settings = Depends(get_settings),
     dispatch_ctx: DispatchContext = Depends(resolve_dispatch_context),
 ) -> TestConnectionResponse:
+    assert_byok_permitted(settings)
     ctx = DispatchContext(
         mode="BYOK_API",
         provider_dialect=req.provider_dialect,
@@ -603,6 +627,7 @@ async def internal_test_connection(
     res = await asyncio.to_thread(
         test_byok_connection,
         ctx,
+        settings=settings,
         run_fallback_chat=req.run_fallback_chat,
     )
     return TestConnectionResponse(
