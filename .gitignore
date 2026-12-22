@@ -28,3 +28,4 @@ htmlcov/
 .coverage
 .DS_Store
 services/tessera-anchor/tessera-anchor
+.orchestrator/
