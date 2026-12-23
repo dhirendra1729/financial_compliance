@@ -16,7 +16,7 @@ from typing import Any, Literal
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 
 from app.compiler.clause_segmenter import segment_clauses
 from app.compiler.demo_parser import parse_plain_english_demo
@@ -147,6 +147,8 @@ class AuditExtractResponse(BaseModel):
     missingFields: list[str]
     modelUsed: str
     schemaFieldsUsed: list[str] | None = None
+    chunksProcessed: int = 1
+    truncated: bool = False
 
 
 def require_internal_token(
@@ -422,6 +424,8 @@ async def audit_extract(
         missingFields=verified.missing_fields,
         modelUsed=verified.model_used or settings.ollama_model,
         schemaFieldsUsed=verified.schema_fields_used,
+        chunksProcessed=verified.chunks_processed,
+        truncated=verified.truncated,
     )
 
 
@@ -594,7 +598,18 @@ class AssistantSynthesizeRequest(BaseModel):
     use_llm: bool = Field(default=False, alias="useLlm")
     chunks: list[AssistantChunkInput] = Field(default_factory=list)
     history: list[AssistantChatTurn] = Field(default_factory=list)
-    known_rule_ids: list[str] | None = Field(default=None, alias="knownRuleIds")
+    known_rule_ids: list[str] | None = Field(default=None, alias="knownRuleIds", max_length=500)
+
+    @field_validator("known_rule_ids")
+    @classmethod
+    def _sanitize_known_rule_ids(cls, value: list[str] | None) -> list[str] | None:
+        if value is None:
+            return None
+        return [
+            item.strip()
+            for item in value
+            if isinstance(item, str) and 0 < len(item.strip()) <= 128
+        ]
 
 
 class AssistantCitationDto(BaseModel):

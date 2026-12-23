@@ -124,8 +124,12 @@ def chunk_document_sections(
     chunks: list[DatamarkedDocument] = []
     n = len(text)
     start = 0
+    max_iterations = max_chunks * 4
+    max_scanned_chars = max_chunk_chars * max_chunks
+    iterations = 0
 
-    while start < n and len(chunks) < max_chunks:
+    while start < n and len(chunks) < max_chunks and iterations < max_iterations:
+        iterations += 1
         target_end = min(start + max_chunk_chars, n)
         end = n if target_end == n else _find_clean_split_end(text, start, target_end, max_chunk_chars)
         slice_text = text[start:end]
@@ -138,7 +142,7 @@ def chunk_document_sections(
                     char_end=end,
                 )
             )
-        if end >= n:
+        if end >= n or end >= max_scanned_chars:
             break
         start = _find_overlap_start(text, start, end, overlap_chars)
 

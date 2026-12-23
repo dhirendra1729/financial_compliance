@@ -69,7 +69,7 @@ class Z3VerifyResult:
 
 @dataclass(slots=True)
 class MaxSmtRemediationResult:
-    status: str  # OPTIMAL | UNSAT | ALREADY_COMPLIANT
+    status: str  # OPTIMAL | UNSAT | ALREADY_COMPLIANT | ERROR
     recommended_changes: dict[str, dict[str, Any]]
     remediated_facts: dict[str, Any]
     detail: str = ""
@@ -206,6 +206,8 @@ class _AstZ3Compiler:
             return z3.And(
                 self._present(later_fp),
                 self._present(earlier_fp),
+                z3.IsInt(later_var),
+                z3.IsInt(earlier_var),
                 later_var >= z3.RealVal(_MIN_DATE_ORDINAL),
                 later_var <= z3.RealVal(_MAX_DATE_ORDINAL),
                 earlier_var >= z3.RealVal(_MIN_DATE_ORDINAL),
@@ -287,14 +289,12 @@ class _AstZ3Compiler:
                     )
 
                 bound_expr = z3.And(
-                    z3.Implies(
-                        z3.And(net_disbursed > 0, tenure_var > 0, total_cost <= 0),
-                        implied_var == 0,
-                    ),
-                    z3.Implies(
-                        z3.And(net_disbursed > 0, tenure_var > 0, total_cost > 0),
-                        pos_bound,
-                    ),
+                    sanctioned_var > 0,
+                    tenure_var > 0,
+                    net_disbursed > 0,
+                    epi_var >= 0,
+                    z3.Implies(total_cost <= 0, implied_var == 0),
+                    z3.Implies(total_cost > 0, pos_bound),
                 )
                 constraints.append(
                     z3.Implies(
@@ -337,12 +337,16 @@ class _AstZ3Compiler:
             val = model.eval(sym, model_completion=False)
             if z3.is_rational_value(val):
                 frac = Fraction(val.numerator_as_long(), val.denominator_as_long())
+                try:
+                    as_float = float(frac)
+                except OverflowError:
+                    continue
                 if fp in self.date_fields:
-                    iso_val = _ordinal_to_iso_date(float(frac))
+                    iso_val = _ordinal_to_iso_date(as_float)
                     if iso_val is not None:
                         out[fp] = iso_val
                         continue
-                out[fp] = round(float(frac), 4)
+                out[fp] = round(as_float, 4)
         for fp, sym in sorted(self.strings.items()):
             val = model.eval(sym, model_completion=False)
             if z3.is_string_value(val):
@@ -526,7 +530,7 @@ def compute_maxsmt_remediation(
         )
     if res != z3.sat:
         return MaxSmtRemediationResult(
-            status="UNSAT",
+            status="ERROR",
             recommended_changes={},
             remediated_facts=dict(current_facts),
             detail=f"MaxSMT optimizer returned {res}",

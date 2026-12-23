@@ -11,6 +11,9 @@ from app.gateway.dispatcher import DispatchContext, LlmGatewayError, invoke_stru
 
 _CIT_PATTERN = re.compile(r"\[CIT:([A-Za-z0-9_.:-]+)\]")
 _SHORT_CIT_PATTERN = re.compile(r"\[(?:CIT:)?S(\d+)\]", re.IGNORECASE)
+_MULTI_SHORT_CIT_PATTERN = re.compile(r"\[S\d+(?:\s*,\s*S\d+)+\]", re.IGNORECASE)
+_MAX_KNOWN_RULE_IDS = 500
+_MAX_RULE_ID_LEN = 128
 _LEGACY_RULE_PREFIX_PATTERN = re.compile(
     r"(?<![A-Za-z0-9_-])(?:"
     r"RBI_KFS(?:_[A-Z0-9]+)*|"
@@ -28,19 +31,51 @@ _GENERIC_RULE_TOKEN_PATTERN = re.compile(
 _COMPLIANCE_ASSERTION_PATTERN = re.compile(
     r"(?:"
     r"(?:₹|\$|€|£)\s*\d|"
-    r"\b(?:Rs\.?|INR|USD|EUR|GBP)\s*\d|"
-    r"\d+(?:\.\d+)?\s*(?:%|bps\b|basis\s+points?\b|percent\b|days?\b|months?\b|years?\b|hours?\b|"
-    r"APR\b|fee\b|fees\b|penalty\b|penalties\b|cap\b|caps\b|limit\b|limits\b|installments?\b|EMIs?\b|EPIs?\b)|"
-    r"\b(?:APR|fee|fees|penalty|penalties|cap|caps|limit|limits|interest|rate|minimum|maximum|max|min|"
-    r"cooling[- ]off|withdrawal|validity|tenure|threshold)\b[^.!?\n]{0,24}\d"
+    r"\b(?:Rs\.?|INR|USD|EUR|GBP|AED|SAR|SGD|rupees?)\s*\d|"
+    r"\d+(?:[.,]\d+)?\s*(?:₹|\$|€|£|(?:Rs\.?|INR|USD|EUR|GBP|AED|SAR|SGD|rupees?)\b|"
+    r"%|bps\b|basis\s+points?\b|percent\b|days?\b|months?\b|years?\b|hours?\b|"
+    r"APR\b|IRR\b|fee\b|fees\b|penalty\b|penalties\b|cap\b|caps\b|limit\b|limits\b|installments?\b|EMIs?\b|EPIs?\b)|"
+    r"\b(?:APR|IRR|fee|fees|penalty|penalties|cap|caps|limit|limits|interest|rate|minimum|maximum|max|min|"
+    r"cooling[- ]off|withdrawal|validity|tenure|threshold)\b[^.!?\n]{0,24}\d|"
+    r"\b(?:allowed|prohibited|forbidden|permitted|required|mandatory|must|shall|may\s+not|cannot|"
+    r"exempt|waived|cooling[- ]off|prepayment|foreclosure|grievance|retention|erasure|APR|IRR)\b|"
+    r"\b(?:capitali[sz]|consent|disclos|penal)\w*|"
+    r"\b(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|"
+    r"sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)\b"
+    r"(?:[-\s]+(?:one|two|three|four|five|six|seven|eight|nine))?\s+"
+    r"(?:days?|months?|years?|percent|fees?|charges?|rate)\b|"
+    r"ब्याज|जुर्माना|فائدة|غرامة|Zins|Gebühr|Strafe"
     r")",
     re.IGNORECASE,
 )
 
 
+def _compile_known_rule_pattern(known_rule_ids: list[str] | None) -> re.Pattern[str] | None:
+    if not known_rule_ids:
+        return None
+    candidates = sorted(
+        {
+            rid.strip()
+            for rid in known_rule_ids[:_MAX_KNOWN_RULE_IDS]
+            if isinstance(rid, str) and 0 < len(rid.strip()) <= _MAX_RULE_ID_LEN
+        },
+        key=len,
+        reverse=True,
+    )
+    if not candidates:
+        return None
+    return re.compile(
+        r"(?<![A-Za-z0-9_-])(?:"
+        + "|".join(re.escape(c) for c in candidates)
+        + r")(?![A-Za-z0-9_-])"
+    )
+
+
 def _extract_rule_tokens(
     answer_text: str,
     known_rule_ids: list[str] | None = None,
+    *,
+    compiled_rule_pattern: re.Pattern[str] | None = None,
 ) -> list[str]:
     """Detect tenant/catalog rule IDs and structured regulatory code tokens outside [CIT:...] tags."""
     scrubbed = _CIT_PATTERN.sub(" ", answer_text)
@@ -52,20 +87,10 @@ def _extract_rule_tokens(
             seen.add(token)
             found.append(token)
 
-    if known_rule_ids:
-        candidates = sorted(
-            {rid.strip() for rid in known_rule_ids if isinstance(rid, str) and rid.strip()},
-            key=len,
-            reverse=True,
-        )
-        if candidates:
-            pattern = re.compile(
-                r"(?<![A-Za-z0-9_-])(?:"
-                + "|".join(re.escape(c) for c in candidates)
-                + r")(?![A-Za-z0-9_-])"
-            )
-            for match in pattern.findall(scrubbed):
-                _record(match)
+    pattern = compiled_rule_pattern if compiled_rule_pattern is not None else _compile_known_rule_pattern(known_rule_ids)
+    if pattern is not None:
+        for match in pattern.findall(scrubbed):
+            _record(match)
 
     for match in _LEGACY_RULE_PREFIX_PATTERN.findall(scrubbed):
         _record(match)
@@ -77,9 +102,11 @@ def _extract_rule_tokens(
 def _has_compliance_assertion(
     answer_text: str,
     known_rule_ids: list[str] | None = None,
+    *,
+    compiled_rule_pattern: re.Pattern[str] | None = None,
 ) -> bool:
-    """Return True if answer text mentions any rule token or numeric compliance threshold."""
-    if _extract_rule_tokens(answer_text, known_rule_ids):
+    """Return True if answer text mentions any rule token or compliance assertion."""
+    if _extract_rule_tokens(answer_text, known_rule_ids, compiled_rule_pattern=compiled_rule_pattern):
         return True
     scrubbed = _CIT_PATTERN.sub(" ", answer_text)
     return _COMPLIANCE_ASSERTION_PATTERN.search(scrubbed) is not None
@@ -126,17 +153,33 @@ def validate_citations(
     *,
     allow_uncited_followup: bool = False,
     known_rule_ids: list[str] | None = None,
+    compiled_rule_pattern: re.Pattern[str] | None = None,
 ) -> tuple[bool, str | None, list[str]]:
     """Verify every [CIT:<chunkId>] and rule token in answer_text maps strictly to retrieved chunks."""
     if "[UNGROUNDED]" in answer_text:
         return False, "INSUFFICIENT_GROUNDED_EVIDENCE", []
 
+    if _SHORT_CIT_PATTERN.search(answer_text) or _MULTI_SHORT_CIT_PATTERN.search(answer_text):
+        return False, "UNRESOLVED_CITATION_TAG", []
+
+    effective_pattern = (
+        compiled_rule_pattern
+        if compiled_rule_pattern is not None
+        else _compile_known_rule_pattern(known_rule_ids)
+    )
+
     # Never bypass citation checks when new chunks were retrieved or when the reply asserts
-    # any rule token or numeric compliance threshold (e.g. %, currency, days, APR, fee, penalty, cap, limit).
+    # any rule token, numeric threshold, or normative compliance statement.
     effective_allow_uncited = (
         allow_uncited_followup
         and (not chunks)
-        and (not _has_compliance_assertion(answer_text, known_rule_ids))
+        and (
+            not _has_compliance_assertion(
+                answer_text,
+                known_rule_ids,
+                compiled_rule_pattern=effective_pattern,
+            )
+        )
     )
 
     if not chunks and not effective_allow_uncited:
@@ -158,7 +201,11 @@ def validate_citations(
 
     allowed_rule_ids = {c.rule_id for c in chunks if c.rule_id}
     if not effective_allow_uncited:
-        for rule_tok in _extract_rule_tokens(answer_text, known_rule_ids):
+        for rule_tok in _extract_rule_tokens(
+            answer_text,
+            known_rule_ids,
+            compiled_rule_pattern=effective_pattern,
+        ):
             if rule_tok not in allowed_rule_ids:
                 return False, f"UNRETRIEVED_RULE_CITATION:{rule_tok}", []
 
@@ -323,11 +370,13 @@ def synthesize_grounded_answer(
         candidate_answer = _synthesize_extractive(question, as_of_date, chunks)
         model_used = "deterministic-extractive"
 
+    compiled_rule_pattern = _compile_known_rule_pattern(known_rule_ids)
     ok, reason, cited_ids = validate_citations(
         candidate_answer,
         chunks,
         allow_uncited_followup=bool(clean_history) and model_used != "deterministic-extractive",
         known_rule_ids=known_rule_ids,
+        compiled_rule_pattern=compiled_rule_pattern,
     )
     if not ok:
         # Fail closed when LLM hallucinations occur; fall back cleanly to extractive citations when chunks exist.
@@ -337,6 +386,7 @@ def synthesize_grounded_answer(
                 fallback_ans,
                 chunks,
                 known_rule_ids=known_rule_ids,
+                compiled_rule_pattern=compiled_rule_pattern,
             )
             if fb_ok:
                 candidate_answer = fallback_ans

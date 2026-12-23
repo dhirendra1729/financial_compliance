@@ -316,6 +316,8 @@ class Phase1bV15IntegrationTest {
         String sha = "a".repeat(64);
 
         UUID alphaStaleId = UUID.randomUUID();
+        UUID alphaOrphanNullLockId = UUID.randomUUID();
+        UUID alphaExhaustedId = UUID.randomUUID();
         UUID alphaFreshId = UUID.randomUUID();
         UUID betaStaleId = UUID.randomUUID();
 
@@ -324,6 +326,16 @@ class Phase1bV15IntegrationTest {
                     (tenant_id, chain_id, event_id, payload_sha256, status, attempts, locked_at, lock_owner)
                 VALUES (?, ?, ?, ?, 'PROCESSING', 1, now() - interval '10 minutes', 'dead-worker')
                 """, tenantAlpha, chainPrefix + "alpha_stale", alphaStaleId, sha);
+        privileged.update("""
+                INSERT INTO audit.tessera_outbox
+                    (tenant_id, chain_id, event_id, payload_sha256, status, attempts, locked_at, lock_owner)
+                VALUES (?, ?, ?, ?, 'PROCESSING', 1, NULL, NULL)
+                """, tenantAlpha, chainPrefix + "alpha_orphan_null", alphaOrphanNullLockId, sha);
+        privileged.update("""
+                INSERT INTO audit.tessera_outbox
+                    (tenant_id, chain_id, event_id, payload_sha256, status, attempts, max_attempts, locked_at, lock_owner)
+                VALUES (?, ?, ?, ?, 'PROCESSING', 10, 10, now() - interval '10 minutes', 'crash-loop-worker')
+                """, tenantAlpha, chainPrefix + "alpha_exhausted", alphaExhaustedId, sha);
         privileged.update("""
                 INSERT INTO audit.tessera_outbox
                     (tenant_id, chain_id, event_id, payload_sha256, status, attempts, locked_at, lock_owner)
@@ -336,13 +348,26 @@ class Phase1bV15IntegrationTest {
                 """, tenantBeta, chainPrefix + "beta_stale", betaStaleId, sha);
 
         int reclaimed = tesseraOutboxService.reclaimStaleProcessing(tenantAlpha, Duration.ofMinutes(5));
-        assertEquals(1, reclaimed);
+        assertEquals(3, reclaimed);
 
         Map<String, Object> alphaStale = privileged.queryForMap(
                 "SELECT status, locked_at, lock_owner FROM audit.tessera_outbox WHERE event_id = ?", alphaStaleId);
         assertEquals("PENDING", alphaStale.get("status"));
         assertNull(alphaStale.get("locked_at"));
         assertNull(alphaStale.get("lock_owner"));
+
+        Map<String, Object> alphaOrphan = privileged.queryForMap(
+                "SELECT status, locked_at, lock_owner FROM audit.tessera_outbox WHERE event_id = ?", alphaOrphanNullLockId);
+        assertEquals("PENDING", alphaOrphan.get("status"));
+        assertNull(alphaOrphan.get("locked_at"));
+        assertNull(alphaOrphan.get("lock_owner"));
+
+        Map<String, Object> alphaExhausted = privileged.queryForMap(
+                "SELECT status, locked_at, lock_owner, last_error FROM audit.tessera_outbox WHERE event_id = ?", alphaExhaustedId);
+        assertEquals("FAILED", alphaExhausted.get("status"));
+        assertNull(alphaExhausted.get("locked_at"));
+        assertNull(alphaExhausted.get("lock_owner"));
+        assertNotNull(alphaExhausted.get("last_error"));
 
         Map<String, Object> alphaFresh = privileged.queryForMap(
                 "SELECT status, locked_at, lock_owner FROM audit.tessera_outbox WHERE event_id = ?", alphaFreshId);

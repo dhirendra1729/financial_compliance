@@ -912,3 +912,199 @@ def test_z3_apr_high_apr_soundness_nominal_effective_and_frequency() -> None:
     assert sym_ver.solver_coverage == "OVER_APPROXIMATED"
     assert sym_ver.over_approximated_ops == ["APR_IRR_CHECK"]
 
+
+# ---------------------------------------------------------------------------
+# 5. Wave 5b Security Hardening Regressions
+# ---------------------------------------------------------------------------
+
+
+def test_wave5b_qa_normative_spelled_bidirectional_currency_and_dangling_tags() -> None:
+    ch = _us_chunk()
+
+    # Turn-2+ normative / no-digit / spelled-out / bidirectional currency / localized assertions
+    # MUST be rejected when no chunks are retrieved and no [CIT:...] tag is present.
+    blocked_assertions = [
+        "Prepayment charges are prohibited.",
+        "Borrower consent is mandatory before sharing data.",
+        "Late penalties are waived during the grace period.",
+        "The interest capitalization clause is forbidden.",
+        "Foreclosure is allowed with no fee.",
+        "You have three days to cancel.",
+        "The fee is twenty percent.",
+        "Charges cannot exceed 500 INR.",
+        "The minimum balance is AED 500.",
+        "Late payment costs 1000 rupees.",
+        "यह ब्याज दर लागू है।",
+        "يجب الإفصاح عن فائدة القرض.",
+        "Die Gebühr muss ausgewiesen werden.",
+    ]
+    for assertion in blocked_assertions:
+        ok, reason, _ = validate_citations(
+            assertion,
+            [],
+            allow_uncited_followup=True,
+            known_rule_ids=["ACME_POL_X"],
+        )
+        assert ok is False, f"Bypass allowed for: {assertion!r}"
+        assert reason == "NO_APPLICABLE_GROUNDED_CHUNKS"
+
+    # Dangling out-of-range short citation tags must be rejected with UNRESOLVED_CITATION_TAG
+    for dangling in (
+        f"Valid point [CIT:{ch.chunk_id}] and dangling [S9].",
+        "Only dangling [S9].",
+        "Legacy format [CIT:S9].",
+        "Multi dangling [S9, S10].",
+    ):
+        ok_d, reason_d, _ = validate_citations(dangling, [ch], allow_uncited_followup=True)
+        assert ok_d is False, f"Expected rejection for {dangling!r}"
+        assert reason_d == "UNRESOLVED_CITATION_TAG"
+
+
+def test_wave5b_assistant_synthesize_known_rule_ids_bounds() -> None:
+    client = TestClient(app)
+    token = get_settings().internal_service_token
+    too_many = [f"RULE_{i}" for i in range(501)]
+    resp_422 = client.post(
+        "/v1/internal/assistant/synthesize",
+        headers={"X-Internal-Service-Token": token},
+        json={
+            "question": "Hello",
+            "knownRuleIds": too_many,
+            "chunks": [],
+        },
+    )
+    assert resp_422.status_code == 422
+
+    # Blank and >128 char entries are cleanly dropped without failing valid requests
+    ch = _us_chunk()
+    resp_ok = client.post(
+        "/v1/internal/assistant/synthesize",
+        headers={"X-Internal-Service-Token": token},
+        json={
+            "question": "Explain APR",
+            "knownRuleIds": ["", "   ", "X" * 130, "US_CFPB_1026_18"],
+            "chunks": [
+                {
+                    "chunkId": ch.chunk_id,
+                    "sourceKind": ch.source_kind,
+                    "tenantId": ch.tenant_id,
+                    "ruleId": ch.rule_id,
+                    "ruleStatus": ch.rule_status,
+                    "validFrom": ch.valid_from,
+                    "validTo": ch.valid_to,
+                    "sectionTitle": ch.section_title,
+                    "content": ch.content,
+                }
+            ],
+        },
+    )
+    assert resp_ok.status_code == 200
+
+
+def test_wave5b_audit_extract_exposes_chunks_processed_and_truncated(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import app.main as main_mod
+    from app.extractor.span_extractor import VerifiedDocumentFacts
+
+    async def _fake_extract(**kwargs: Any) -> VerifiedDocumentFacts:
+        return VerifiedDocumentFacts(
+            facts={"sanctioned_amount": 50000},
+            verified_quotes={"sanctioned_amount": "50000"},
+            unverified_fields=[],
+            missing_fields=[],
+            model_used="mock-model",
+            chunks_processed=5,
+            truncated=True,
+        )
+
+    monkeypatch.setattr(main_mod, "extract_verified_document_facts", _fake_extract)
+    client = TestClient(app)
+    resp = client.post(
+        "/v1/internal/audit-extract",
+        headers={"X-Internal-Service-Token": get_settings().internal_service_token},
+        json={
+            "companyId": "COMP-1",
+            "documents": [
+                {
+                    "docKind": "KFS",
+                    "sourceType": "text",
+                    "rawContent": "Sanctioned amount: 50000",
+                }
+            ],
+        },
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["chunksProcessed"] == 5
+    assert body["truncated"] is True
+
+
+def test_wave5b_z3_unknown_returns_error_and_integer_date_and_apr_bounds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import z3
+    import app.solver.z3_verifier as zv
+
+    # 1. z3.unknown in compute_maxsmt_remediation must return status="ERROR" (not "UNSAT")
+    class _UnknownOptimize:
+        def set(self, *a: Any, **kw: Any) -> None:
+            pass
+
+        def add(self, *a: Any, **kw: Any) -> None:
+            pass
+
+        def add_soft(self, *a: Any, **kw: Any) -> None:
+            pass
+
+        def minimize(self, *a: Any, **kw: Any) -> None:
+            pass
+
+        def check(self) -> Any:
+            return z3.unknown
+
+    monkeypatch.setattr(z3, "Optimize", _UnknownOptimize)
+    unk_res = compute_maxsmt_remediation([_date_rule()], current_facts={"commencement_date": "2026-01-01"})
+    assert unk_res.status == "ERROR"
+    monkeypatch.undo()
+
+    # 2. DATE_WITHIN_DAYS constrains ordinals to integers (no 101.5 - 100.5 -> banker-rounding trick)
+    compiler = zv._AstZ3Compiler()
+    date_expr = compiler.compile_node(_date_rule().rule_ast)
+    s = z3.Solver()
+    s.add(date_expr)
+    s.add(compiler._real("registration_application_date") == z3.RealVal("739617.5"))
+    s.add(compiler._real("commencement_date") == z3.RealVal("739615.5"))
+    assert s.check() == z3.unsat
+
+    # 3. APR_IRR_CHECK rejects vacuous witnesses (tenure_months=0 or fees > sanctioned_amount)
+    apr_rule = _apr_rule(tol=0.10)
+    c_vac = zv._AstZ3Compiler()
+    s_vac = z3.Solver()
+    s_vac.add(c_vac.compile_rule_obligation(apr_rule))
+    for fp in ("sanctioned_amount", "fees_to_re", "fees_third_party_via_re", "epi_amount", "tenure_months", "stated_apr_pct"):
+        s_vac.add(c_vac._present(fp))
+    s_vac.push()
+    s_vac.add(c_vac._real("tenure_months") == z3.RealVal(0))
+    assert s_vac.check() == z3.unsat
+    s_vac.pop()
+    s_vac.add(c_vac._real("sanctioned_amount") == z3.RealVal(1000))
+    s_vac.add(c_vac._real("fees_to_re") == z3.RealVal(1500))
+    s_vac.add(c_vac._real("fees_third_party_via_re") == z3.RealVal(0))
+    assert s_vac.check() == z3.unsat
+
+    # 4. extract_model skips unrepresentable giant rationals instead of raising OverflowError
+    c_ov = zv._AstZ3Compiler()
+    sym = c_ov._real("giant_val")
+    s_ov = z3.Solver()
+    s_ov.add(sym == z3.RealVal(10**400))
+    assert s_ov.check() == z3.sat
+    extracted = c_ov.extract_model(s_ov.model())
+    assert "giant_val" not in extracted
+
+
+def test_wave5b_datamarker_iteration_cap() -> None:
+    huge_ws = (" " * 50000) + "Token\n" + (" " * 50000)
+    chunks = chunk_document_sections(huge_ws, max_chunk_chars=1000, overlap_chars=100, max_chunks=4)
+    assert len(chunks) <= 4
+

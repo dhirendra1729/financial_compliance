@@ -73,8 +73,23 @@ public interface PythonLlmClient {
             Map<String, String> verifiedQuotes,
             List<String> unverifiedFields,
             List<String> missingFields,
-            String modelUsed
-    ) {}
+            String modelUsed,
+            Integer chunksProcessed,
+            Boolean truncated
+    ) {
+        public AuditExtractResponse(
+                String docSha256,
+                List<String> ipiFlags,
+                String parsedText,
+                Map<String, Object> facts,
+                Map<String, String> verifiedQuotes,
+                List<String> unverifiedFields,
+                List<String> missingFields,
+                String modelUsed
+        ) {
+            this(docSha256, ipiFlags, parsedText, facts, verifiedQuotes, unverifiedFields, missingFields, modelUsed, null, null);
+        }
+    }
 
     record SolverRuleAstInput(
             String ruleId,

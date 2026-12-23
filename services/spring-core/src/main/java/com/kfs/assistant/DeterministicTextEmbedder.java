@@ -21,6 +21,7 @@ public class DeterministicTextEmbedder implements TextEmbeddingProvider {
 
     public static final int DIMENSIONS = DEFAULT_DIMENSIONS;
     public static final String PROVIDER_ID = "local-hash-multilingual-v1";
+    private static final int MAX_INPUT_CHARS = 32_768;
     private static final Pattern TOKEN_PATTERN = Pattern.compile("[\\p{L}\\p{M}\\p{N}_]+");
 
     @Override
@@ -90,7 +91,15 @@ public class DeterministicTextEmbedder implements TextEmbeddingProvider {
     }
 
     private static List<String> tokenize(String text) {
-        String normalized = Normalizer.normalize(text, Normalizer.Form.NFKC).toLowerCase(Locale.ROOT);
+        String bounded = text;
+        if (text.length() > MAX_INPUT_CHARS) {
+            int end = MAX_INPUT_CHARS;
+            if (Character.isHighSurrogate(text.charAt(end - 1))) {
+                end--;
+            }
+            bounded = text.substring(0, end);
+        }
+        String normalized = Normalizer.normalize(bounded, Normalizer.Form.NFKC).toLowerCase(Locale.ROOT);
         Matcher m = TOKEN_PATTERN.matcher(normalized);
         List<String> out = new ArrayList<>();
         while (m.find()) {

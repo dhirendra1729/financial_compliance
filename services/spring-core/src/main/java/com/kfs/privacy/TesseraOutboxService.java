@@ -34,6 +34,7 @@ public class TesseraOutboxService {
     private static final long BASE_BACKOFF_SECONDS = 5L;
     private static final long MAX_BACKOFF_SECONDS = 3600L;
     private static final long DEFAULT_STALE_LOCK_SECONDS = 300L;
+    private static final long MIN_STALE_LOCK_SECONDS = 30L;
     private static final int MAX_ERROR_LEN = 512;
 
     public record OutboxEntry(
@@ -97,7 +98,7 @@ public class TesseraOutboxService {
         }
         this.outboxEnabled = outboxEnabled;
         this.pollTenants = parseTenants(pollTenantsCsv);
-        this.staleLockSeconds = Math.max(1L, staleLockSeconds);
+        this.staleLockSeconds = Math.max(MIN_STALE_LOCK_SECONDS, staleLockSeconds);
         this.lockOwner = resolveLockOwner();
     }
 
@@ -166,13 +167,16 @@ public class TesseraOutboxService {
         return TenantContext.runAs(cleanTenant, "ADMIN", "tessera-outbox-reaper", () ->
                 inTransaction(() -> jdbc.update("""
                         UPDATE audit.tessera_outbox
-                        SET status = 'PENDING',
-                            next_attempt_at = now(),
+                        SET status = CASE WHEN attempts >= max_attempts THEN 'FAILED' ELSE 'PENDING' END,
+                            next_attempt_at = CASE WHEN attempts >= max_attempts THEN next_attempt_at ELSE now() END,
                             locked_at = NULL,
                             lock_owner = NULL,
+                            last_error = CASE WHEN attempts >= max_attempts AND last_error IS NULL
+                                              THEN 'STALE_LEASE_MAX_ATTEMPTS_EXCEEDED'
+                                              ELSE last_error END,
                             updated_at = now()
                         WHERE status = 'PROCESSING'
-                          AND locked_at < now() - (? * interval '1 second')
+                          AND (locked_at IS NULL OR locked_at < now() - (? * interval '1 second'))
                         """, staleSeconds)));
     }
 
@@ -198,19 +202,18 @@ public class TesseraOutboxService {
                             .filter(ev -> entry.eventId().equals(ev.eventId()))
                             .findFirst();
                     if (evOpt.isEmpty()) {
-                        inTransaction(() -> {
-                            markTerminalFailure(entry.outboxId(), "AUDIT_EVENT_NOT_FOUND");
-                            return null;
-                        });
-                        failed++;
+                        boolean updated = inTransaction(() ->
+                                markTerminalFailure(entry.outboxId(), lockOwner, "AUDIT_EVENT_NOT_FOUND"));
+                        if (updated) {
+                            failed++;
+                        }
                         continue;
                     }
                     tesseraClient.anchorEvent(evOpt.get());
-                    inTransaction(() -> {
-                        markAnchored(entry.outboxId());
-                        return null;
-                    });
-                    anchored++;
+                    boolean updated = inTransaction(() -> markAnchored(entry.outboxId(), lockOwner));
+                    if (updated) {
+                        anchored++;
+                    }
                 } catch (Exception ex) {
                     String sanitizedError = truncateError(ex);
                     log.warn(
@@ -219,19 +222,19 @@ public class TesseraOutboxService {
                             entry.attempts(), entry.maxAttempts(), sanitizedError
                     );
                     if (entry.attempts() >= entry.maxAttempts()) {
-                        inTransaction(() -> {
-                            markTerminalFailure(entry.outboxId(), sanitizedError);
-                            return null;
-                        });
-                        failed++;
+                        boolean updated = inTransaction(() ->
+                                markTerminalFailure(entry.outboxId(), lockOwner, sanitizedError));
+                        if (updated) {
+                            failed++;
+                        }
                     } else {
                         long backoffSeconds = computeBackoffSeconds(entry.attempts());
                         Instant nextAttempt = Instant.now().plusSeconds(backoffSeconds);
-                        inTransaction(() -> {
-                            scheduleRetry(entry.outboxId(), nextAttempt, sanitizedError);
-                            return null;
-                        });
-                        retried++;
+                        boolean updated = inTransaction(() ->
+                                scheduleRetry(entry.outboxId(), lockOwner, nextAttempt, sanitizedError));
+                        if (updated) {
+                            retried++;
+                        }
                     }
                 }
             }
@@ -272,8 +275,8 @@ public class TesseraOutboxService {
         );
     }
 
-    private void markAnchored(UUID outboxId) {
-        jdbc.update("""
+    private boolean markAnchored(UUID outboxId, String expectedOwner) {
+        int updated = jdbc.update("""
                 UPDATE audit.tessera_outbox
                 SET status = 'ANCHORED',
                     anchored_at = now(),
@@ -282,13 +285,22 @@ public class TesseraOutboxService {
                     last_error = NULL,
                     updated_at = now()
                 WHERE outbox_id = ?
+                  AND status = 'PROCESSING'
+                  AND lock_owner = ?
                 """,
-                outboxId
+                outboxId,
+                expectedOwner
         );
+        if (updated == 0) {
+            log.warn("tessera_outbox skipped markAnchored; lease reclaimed or lost outboxId={} lockOwner={}",
+                    outboxId, expectedOwner);
+            return false;
+        }
+        return true;
     }
 
-    private void scheduleRetry(UUID outboxId, Instant nextAttemptAt, String error) {
-        jdbc.update("""
+    private boolean scheduleRetry(UUID outboxId, String expectedOwner, Instant nextAttemptAt, String error) {
+        int updated = jdbc.update("""
                 UPDATE audit.tessera_outbox
                 SET status = 'PENDING',
                     next_attempt_at = ?,
@@ -297,15 +309,24 @@ public class TesseraOutboxService {
                     last_error = ?,
                     updated_at = now()
                 WHERE outbox_id = ?
+                  AND status = 'PROCESSING'
+                  AND lock_owner = ?
                 """,
                 java.sql.Timestamp.from(nextAttemptAt),
                 error,
-                outboxId
+                outboxId,
+                expectedOwner
         );
+        if (updated == 0) {
+            log.warn("tessera_outbox skipped scheduleRetry; lease reclaimed or lost outboxId={} lockOwner={}",
+                    outboxId, expectedOwner);
+            return false;
+        }
+        return true;
     }
 
-    private void markTerminalFailure(UUID outboxId, String error) {
-        jdbc.update("""
+    private boolean markTerminalFailure(UUID outboxId, String expectedOwner, String error) {
+        int updated = jdbc.update("""
                 UPDATE audit.tessera_outbox
                 SET status = 'FAILED',
                     locked_at = NULL,
@@ -313,10 +334,19 @@ public class TesseraOutboxService {
                     last_error = ?,
                     updated_at = now()
                 WHERE outbox_id = ?
+                  AND status = 'PROCESSING'
+                  AND lock_owner = ?
                 """,
                 error,
-                outboxId
+                outboxId,
+                expectedOwner
         );
+        if (updated == 0) {
+            log.warn("tessera_outbox skipped markTerminalFailure; lease reclaimed or lost outboxId={} lockOwner={}",
+                    outboxId, expectedOwner);
+            return false;
+        }
+        return true;
     }
 
     private OutboxEntry mapEntry(ResultSet rs, int rowNum) throws SQLException {
