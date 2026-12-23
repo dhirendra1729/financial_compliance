@@ -6,6 +6,8 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.sql.Timestamp;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -227,6 +229,20 @@ public class CustomerMappingRepository {
                 WHERE batch_id = ?
                 ORDER BY row_number
                 """, batchId);
+    }
+
+    /**
+     * Deletes expired quarantine rows for the active tenant under FORCE ROW LEVEL SECURITY.
+     */
+    public int deleteExpiredQuarantineRows(String tenantId, Instant nowUtc) {
+        if (tenantId == null || tenantId.isBlank()) {
+            throw new IllegalArgumentException("tenantId is required");
+        }
+        Instant cutoff = nowUtc != null ? nowUtc : Instant.now();
+        return jdbc.update("""
+                DELETE FROM customers.mapping_quarantine_rows
+                WHERE expires_at <= ?
+                """, Timestamp.from(cutoff));
     }
 
     private CustomerMappingRecord mapMappingRow(ResultSet rs, int rowNum) throws SQLException {

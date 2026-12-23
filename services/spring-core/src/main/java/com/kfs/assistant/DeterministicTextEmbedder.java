@@ -1,23 +1,39 @@
 package com.kfs.assistant;
 
 import java.nio.charset.StandardCharsets;
+import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Component;
 
 /**
- * Zero-download deterministic 768-dimension signed feature-hashing embedder (pgvector compatible).
- * Preserves local VRAM exclusively for qwen2.5:7b while supporting HNSW + hnsw.iterative_scan + RRF.
+ * Zero-download deterministic 768-dimension multilingual signed feature-hashing embedder
+ * (pgvector compatible). Applies NFKC normalization and Unicode-aware tokenization so
+ * Devanagari/Hindi combining marks, Arabic, and accented European scripts embed alongside ASCII.
  */
 @Component
-public class DeterministicTextEmbedder {
+@Primary
+public class DeterministicTextEmbedder implements TextEmbeddingProvider {
 
-    public static final int DIMENSIONS = 768;
-    private static final Pattern TOKEN_PATTERN = Pattern.compile("[a-z0-9_]+");
+    public static final int DIMENSIONS = DEFAULT_DIMENSIONS;
+    public static final String PROVIDER_ID = "local-hash-multilingual-v1";
+    private static final Pattern TOKEN_PATTERN = Pattern.compile("[\\p{L}\\p{M}\\p{N}_]+");
 
+    @Override
+    public String providerId() {
+        return PROVIDER_ID;
+    }
+
+    @Override
+    public int dimensions() {
+        return DIMENSIONS;
+    }
+
+    @Override
     public float[] embed(String text) {
         float[] vec = new float[DIMENSIONS];
         if (text == null || text.isBlank()) {
@@ -37,9 +53,10 @@ public class DeterministicTextEmbedder {
             if (i + 1 < tokens.size()) {
                 addFeature(vec, "b:" + tok + "_" + tokens.get(i + 1), 1.2f);
             }
-            if (tok.length() >= 3) {
-                for (int c = 0; c <= tok.length() - 3; c++) {
-                    addFeature(vec, "c:" + tok.substring(c, c + 3), 0.35f);
+            int[] codePoints = tok.codePoints().toArray();
+            if (codePoints.length >= 3) {
+                for (int c = 0; c <= codePoints.length - 3; c++) {
+                    addFeature(vec, "c:" + new String(codePoints, c, 3), 0.35f);
                 }
             }
         }
@@ -59,6 +76,7 @@ public class DeterministicTextEmbedder {
         return vec;
     }
 
+    @Override
     public String toPgVectorLiteral(String text) {
         float[] vec = embed(text);
         StringBuilder sb = new StringBuilder(DIMENSIONS * 9 + 2);
@@ -72,7 +90,8 @@ public class DeterministicTextEmbedder {
     }
 
     private static List<String> tokenize(String text) {
-        Matcher m = TOKEN_PATTERN.matcher(text.toLowerCase(Locale.ROOT));
+        String normalized = Normalizer.normalize(text, Normalizer.Form.NFKC).toLowerCase(Locale.ROOT);
+        Matcher m = TOKEN_PATTERN.matcher(normalized);
         List<String> out = new ArrayList<>();
         while (m.find()) {
             out.add(m.group());

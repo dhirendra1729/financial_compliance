@@ -148,16 +148,31 @@ public class JurisdictionPackRegistryService {
     public PackSigningKeyRecord revokeSigningKey(String keyId) {
         String tenantId = requireWritableTenantId();
         String cleanKeyId = requireNonBlank(keyId, "keyId");
-        PackSigningKeyRecord existing = repository.findVisibleSigningKey(cleanKeyId)
+        PackSigningKeyRecord existing = repository.findVisibleSigningKeyByKeyId(cleanKeyId)
                 .orElseThrow(() -> new IllegalArgumentException("Signing key not found"));
+        return revokeExistingTenantKey(existing, tenantId);
+    }
+
+    @Transactional
+    public PackSigningKeyRecord revokeSigningKeyByRowId(UUID keyRowId) {
+        String tenantId = requireWritableTenantId();
+        if (keyRowId == null) {
+            throw new IllegalArgumentException("keyRowId is required");
+        }
+        PackSigningKeyRecord existing = repository.findVisibleSigningKeyByRowId(keyRowId)
+                .orElseThrow(() -> new IllegalArgumentException("Signing key not found"));
+        return revokeExistingTenantKey(existing, tenantId);
+    }
+
+    private PackSigningKeyRecord revokeExistingTenantKey(PackSigningKeyRecord existing, String tenantId) {
         if (!"TENANT".equals(existing.scope()) || !tenantId.equals(existing.tenantId())) {
             throw new AccessDeniedException("Cannot revoke a global or foreign-tenant signing key");
         }
         if ("REVOKED".equals(existing.status())) {
             return existing;
         }
-        repository.revokeTenantSigningKey(cleanKeyId, tenantId);
-        return repository.findVisibleSigningKey(cleanKeyId).orElseThrow();
+        repository.revokeTenantSigningKeyByRowId(existing.keyRowId(), tenantId);
+        return repository.findVisibleSigningKeyByRowId(existing.keyRowId()).orElseThrow();
     }
 
     @Transactional
@@ -230,7 +245,7 @@ public class JurisdictionPackRegistryService {
         String signingKeyId = requireNonBlank(cmd.signingKeyId(), "signingKeyId");
 
         // Explicit FK visibility check (PostgreSQL FK RI checks bypass RLS)
-        PackSigningKeyRecord key = repository.findVisibleSigningKey(signingKeyId)
+        PackSigningKeyRecord key = repository.findVisibleSigningKeyByKeyId(signingKeyId)
                 .orElseThrow(() -> new IllegalArgumentException("Signing key is not visible or does not exist"));
         assertSigningKeyActiveNow(key);
 
@@ -286,6 +301,7 @@ public class JurisdictionPackRegistryService {
                     verified.canonicalManifestJson(),
                     verified.manifestSha256(),
                     verified.canonicalSignatureBase64(),
+                    key.keyRowId(),
                     key.keyId(),
                     cmd.rulesCount()
             );
@@ -346,7 +362,7 @@ public class JurisdictionPackRegistryService {
             if (!"VERIFIED".equals(pack.packStatus())) {
                 throw new IllegalStateException("Only VERIFIED jurisdiction packs can be enabled");
             }
-            PackSigningKeyRecord key = repository.findVisibleSigningKey(pack.signingKeyId())
+            PackSigningKeyRecord key = repository.findVisibleSigningKeyByRowId(pack.signingKeyRowId())
                     .orElseThrow(() -> new IllegalStateException("Pack signing key is not visible or does not exist"));
             assertSigningKeyActiveNow(key);
         }

@@ -395,8 +395,8 @@ class Ed25519PackVerifierAndSchemaTest {
         String tenant = "TENANT_UNIT";
 
         JurisdictionPackRepository repo = Mockito.mock(JurisdictionPackRepository.class);
-        Mockito.when(repo.findVisibleSigningKey(keyId)).thenReturn(Optional.of(new PackSigningKeyRecord(
-                keyId, "Ed25519", pubB64, fp, "Unit CA", "TENANT", tenant, "ACTIVE",
+        Mockito.when(repo.findVisibleSigningKeyByKeyId(keyId)).thenReturn(Optional.of(new PackSigningKeyRecord(
+                UUID.randomUUID(), keyId, "Ed25519", pubB64, fp, "Unit CA", "TENANT", tenant, "ACTIVE",
                 Instant.now().minus(1, ChronoUnit.HOURS), Instant.now().plus(1, ChronoUnit.DAYS),
                 Instant.now(), null
         )));

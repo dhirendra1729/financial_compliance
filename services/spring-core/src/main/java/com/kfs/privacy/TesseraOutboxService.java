@@ -2,8 +2,10 @@ package com.kfs.privacy;
 
 import com.kfs.privacy.AuditLedgerRepository.AuditEventRow;
 import com.kfs.security.TenantContext;
+import java.net.InetAddress;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
@@ -31,6 +33,7 @@ public class TesseraOutboxService {
     private static final Logger log = LoggerFactory.getLogger(TesseraOutboxService.class);
     private static final long BASE_BACKOFF_SECONDS = 5L;
     private static final long MAX_BACKOFF_SECONDS = 3600L;
+    private static final long DEFAULT_STALE_LOCK_SECONDS = 300L;
     private static final int MAX_ERROR_LEN = 512;
 
     public record OutboxEntry(
@@ -58,6 +61,19 @@ public class TesseraOutboxService {
     private final TransactionTemplate txTemplate;
     private final boolean outboxEnabled;
     private final List<String> pollTenants;
+    private final long staleLockSeconds;
+    private final String lockOwner;
+
+    public TesseraOutboxService(
+            JdbcTemplate jdbc,
+            AuditLedgerRepository ledgerRepository,
+            TesseraClient tesseraClient,
+            ObjectProvider<PlatformTransactionManager> txManagerProvider,
+            boolean outboxEnabled,
+            String pollTenantsCsv
+    ) {
+        this(jdbc, ledgerRepository, tesseraClient, txManagerProvider, outboxEnabled, pollTenantsCsv, DEFAULT_STALE_LOCK_SECONDS);
+    }
 
     @Autowired
     public TesseraOutboxService(
@@ -66,7 +82,8 @@ public class TesseraOutboxService {
             TesseraClient tesseraClient,
             ObjectProvider<PlatformTransactionManager> txManagerProvider,
             @Value("${kfs.tessera.outbox.enabled:false}") boolean outboxEnabled,
-            @Value("${kfs.tessera.outbox.poll-tenants:}") String pollTenantsCsv
+            @Value("${kfs.tessera.outbox.poll-tenants:}") String pollTenantsCsv,
+            @Value("${kfs.tessera.outbox.stale-lock-seconds:300}") long staleLockSeconds
     ) {
         this.jdbc = jdbc;
         this.ledgerRepository = ledgerRepository;
@@ -80,6 +97,8 @@ public class TesseraOutboxService {
         }
         this.outboxEnabled = outboxEnabled;
         this.pollTenants = parseTenants(pollTenantsCsv);
+        this.staleLockSeconds = Math.max(1L, staleLockSeconds);
+        this.lockOwner = resolveLockOwner();
     }
 
     /**
@@ -113,6 +132,11 @@ public class TesseraOutboxService {
         }
         for (String tenantId : pollTenants) {
             try {
+                int reclaimed = reclaimStaleProcessing(tenantId, Duration.ofSeconds(staleLockSeconds));
+                if (reclaimed > 0) {
+                    log.warn("tessera_outbox reclaimed stale PROCESSING leases tenant={} count={} staleAfterSec={}",
+                            tenantId, reclaimed, staleLockSeconds);
+                }
                 OutboxProcessSummary summary = processPendingForTenant(tenantId, 25);
                 if (summary.claimed() > 0) {
                     log.info(
@@ -124,6 +148,32 @@ public class TesseraOutboxService {
                 log.warn("tessera_outbox poll failed for tenant={}: {}", tenantId, ex.getMessage());
             }
         }
+    }
+
+    /**
+     * Reclaims PROCESSING leases whose {@code locked_at} is older than {@code staleAfter} back to PENDING.
+     * Executed strictly inside {@link TenantContext} + {@code PROPAGATION_REQUIRES_NEW} for FORCE RLS isolation.
+     */
+    public int reclaimStaleProcessing(String tenantId, Duration staleAfter) {
+        if (tenantId == null || tenantId.isBlank()) {
+            throw new IllegalArgumentException("tenantId is required");
+        }
+        if (staleAfter == null || staleAfter.isZero() || staleAfter.isNegative()) {
+            throw new IllegalArgumentException("staleAfter must be a positive duration");
+        }
+        double staleSeconds = staleAfter.toMillis() / 1000.0;
+        String cleanTenant = tenantId.trim();
+        return TenantContext.runAs(cleanTenant, "ADMIN", "tessera-outbox-reaper", () ->
+                inTransaction(() -> jdbc.update("""
+                        UPDATE audit.tessera_outbox
+                        SET status = 'PENDING',
+                            next_attempt_at = now(),
+                            locked_at = NULL,
+                            lock_owner = NULL,
+                            updated_at = now()
+                        WHERE status = 'PROCESSING'
+                          AND locked_at < now() - (? * interval '1 second')
+                        """, staleSeconds)));
     }
 
     /**
@@ -208,6 +258,8 @@ public class TesseraOutboxService {
                 UPDATE audit.tessera_outbox o
                 SET status = 'PROCESSING',
                     attempts = o.attempts + 1,
+                    locked_at = now(),
+                    lock_owner = ?,
                     updated_at = now()
                 FROM due
                 WHERE o.outbox_id = due.outbox_id
@@ -215,7 +267,8 @@ public class TesseraOutboxService {
                           o.payload_sha256, o.status, o.attempts, o.max_attempts
                 """,
                 this::mapEntry,
-                limit
+                limit,
+                lockOwner
         );
     }
 
@@ -224,6 +277,8 @@ public class TesseraOutboxService {
                 UPDATE audit.tessera_outbox
                 SET status = 'ANCHORED',
                     anchored_at = now(),
+                    locked_at = NULL,
+                    lock_owner = NULL,
                     last_error = NULL,
                     updated_at = now()
                 WHERE outbox_id = ?
@@ -237,6 +292,8 @@ public class TesseraOutboxService {
                 UPDATE audit.tessera_outbox
                 SET status = 'PENDING',
                     next_attempt_at = ?,
+                    locked_at = NULL,
+                    lock_owner = NULL,
                     last_error = ?,
                     updated_at = now()
                 WHERE outbox_id = ?
@@ -251,6 +308,8 @@ public class TesseraOutboxService {
         jdbc.update("""
                 UPDATE audit.tessera_outbox
                 SET status = 'FAILED',
+                    locked_at = NULL,
+                    lock_owner = NULL,
                     last_error = ?,
                     updated_at = now()
                 WHERE outbox_id = ?
@@ -289,6 +348,16 @@ public class TesseraOutboxService {
                 .filter(s -> !s.isEmpty())
                 .distinct()
                 .toList();
+    }
+
+    private static String resolveLockOwner() {
+        String host;
+        try {
+            host = InetAddress.getLocalHost().getHostName();
+        } catch (Exception ignored) {
+            host = "kfs-node";
+        }
+        return host + ":" + UUID.randomUUID().toString().substring(0, 8);
     }
 
     private static String truncateError(Exception ex) {

@@ -2,6 +2,7 @@ package com.kfs;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -150,6 +151,7 @@ class Phase1PacksIntegrationTest {
                     Instant.now().minus(1, ChronoUnit.HOURS),
                     Instant.now().plus(30, ChronoUnit.DAYS)
             ));
+            assertNotNull(keyRec.keyRowId());
             assertEquals("ACTIVE", keyRec.status());
             assertEquals("TENANT", keyRec.scope());
 
@@ -193,6 +195,7 @@ class Phase1PacksIntegrationTest {
                             m.get("rules_count").asInt()
                     ));
                     assertEquals("VERIFIED", packRec.packStatus());
+                    assertEquals(keyRec.keyRowId(), packRec.signingKeyRowId());
                     assertEquals(manifestJcs, packRec.manifestJcsJson());
                     packsByPrefix.put(prefix, packRec);
 

@@ -57,8 +57,14 @@ kfs:
       enabled: ${KFS_TESSERA_OUTBOX_ENABLED:false}
       poll-interval-ms: ${KFS_TESSERA_OUTBOX_POLL_INTERVAL_MS:15000}
       poll-tenants: ${KFS_TESSERA_OUTBOX_POLL_TENANTS:}
+      stale-lock-seconds: ${KFS_TESSERA_OUTBOX_STALE_LOCK_SECONDS:300}
+  quarantine:
+    purge-enabled: ${KFS_QUARANTINE_PURGE_ENABLED:false}
+    purge-interval-ms: ${KFS_QUARANTINE_PURGE_INTERVAL_MS:3600000}
+    purge-tenants: ${KFS_QUARANTINE_PURGE_TENANTS:}
   assistant:
     use-ollama-synthesis: ${KFS_ASSISTANT_USE_OLLAMA:true}
+    embedding-provider: ${KFS_EMBEDDING_PROVIDER:local-hash-multilingual-v1}
   rate-limit:
     enabled: ${KFS_RATE_LIMIT_ENABLED:true}
     requests-per-minute: ${KFS_RATE_LIMIT_RPM:120}

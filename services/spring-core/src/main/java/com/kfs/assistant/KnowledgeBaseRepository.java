@@ -180,16 +180,30 @@ public class KnowledgeBaseRepository {
                         ORDER BY embedding <=> ?::vector
                         LIMIT 40
                     ),
-                    fts_ranked AS (
+                    fts_en_ranked AS (
                         SELECT chunk_id,
                                ROW_NUMBER() OVER (
-                                   ORDER BY ts_rank_cd(fts, websearch_to_tsquery('english', ?)) DESC
-                               ) AS f_rank
+                                   ORDER BY ts_rank_cd(fts, plainto_tsquery('english', ?)) DESC
+                               ) AS fe_rank
                         FROM rag.knowledge_chunks
                         WHERE valid_period @> ?::date
                           AND rule_status = ANY(?)
                           AND (? IN ('ADMIN', 'COMPLIANCE_OFFICER') OR 'ALL' = ANY(role_acl) OR ? = ANY(role_acl))
-                          AND fts @@ websearch_to_tsquery('english', ?)
+                          AND fts @@ plainto_tsquery('english', ?)
+                        ORDER BY ts_rank_cd(fts, plainto_tsquery('english', ?)) DESC
+                        LIMIT 40
+                    ),
+                    fts_multi_ranked AS (
+                        SELECT chunk_id,
+                               ROW_NUMBER() OVER (
+                                   ORDER BY ts_rank_cd(fts_multilingual, plainto_tsquery('simple', ?)) DESC
+                               ) AS fm_rank
+                        FROM rag.knowledge_chunks
+                        WHERE valid_period @> ?::date
+                          AND rule_status = ANY(?)
+                          AND (? IN ('ADMIN', 'COMPLIANCE_OFFICER') OR 'ALL' = ANY(role_acl) OR ? = ANY(role_acl))
+                          AND fts_multilingual @@ plainto_tsquery('simple', ?)
+                        ORDER BY ts_rank_cd(fts_multilingual, plainto_tsquery('simple', ?)) DESC
                         LIMIT 40
                     )
                     SELECT kc.chunk_id,
@@ -203,11 +217,14 @@ public class KnowledgeBaseRepository {
                            kc.section_title,
                            kc.content,
                            kc.metadata::text AS metadata_json,
-                           (COALESCE(1.0 / (60.0 + v.v_rank), 0.0) + COALESCE(1.0 / (60.0 + f.f_rank), 0.0)) AS rrf_score
+                           (COALESCE(1.0 / (60.0 + v.v_rank), 0.0)
+                            + COALESCE(1.0 / (60.0 + fe.fe_rank), 0.0)
+                            + COALESCE(1.0 / (60.0 + fm.fm_rank), 0.0)) AS rrf_score
                     FROM rag.knowledge_chunks kc
                     LEFT JOIN vec_ranked v ON v.chunk_id = kc.chunk_id
-                    LEFT JOIN fts_ranked f ON f.chunk_id = kc.chunk_id
-                    WHERE v.chunk_id IS NOT NULL OR f.chunk_id IS NOT NULL
+                    LEFT JOIN fts_en_ranked fe ON fe.chunk_id = kc.chunk_id
+                    LEFT JOIN fts_multi_ranked fm ON fm.chunk_id = kc.chunk_id
+                    WHERE v.chunk_id IS NOT NULL OR fe.chunk_id IS NOT NULL OR fm.chunk_id IS NOT NULL
                     ORDER BY rrf_score DESC, kc.chunk_id ASC
                     LIMIT ?
                     """);
@@ -225,10 +242,37 @@ public class KnowledgeBaseRepository {
             ps.setString(10, effectiveRole);
             ps.setString(11, effectiveRole);
             ps.setString(12, queryText);
+            ps.setString(13, queryText);
 
-            ps.setInt(13, topK);
+            ps.setString(14, queryText);
+            ps.setDate(15, sqlDate);
+            ps.setArray(16, statusArray);
+            ps.setString(17, effectiveRole);
+            ps.setString(18, effectiveRole);
+            ps.setString(19, queryText);
+            ps.setString(20, queryText);
+
+            ps.setInt(21, topK);
             return ps;
         }, this::mapRow);
+    }
+
+    /**
+     * Lists distinct active rule IDs visible to the active tenant/role under FORCE RLS,
+     * bounded to prevent oversized sidecar payloads.
+     */
+    @Transactional(readOnly = true)
+    public List<String> findActiveRuleIds(int limit) {
+        int bounded = Math.max(1, Math.min(limit, 500));
+        return jdbc.queryForList("""
+                SELECT DISTINCT rule_id
+                FROM rag.knowledge_chunks
+                WHERE rule_id IS NOT NULL
+                  AND btrim(rule_id) <> ''
+                  AND rule_status = 'ACTIVE'
+                ORDER BY rule_id ASC
+                LIMIT ?
+                """, String.class, bounded);
     }
 
     @Transactional(readOnly = true)

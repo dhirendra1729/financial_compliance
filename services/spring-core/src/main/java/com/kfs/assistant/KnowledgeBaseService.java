@@ -43,8 +43,10 @@ public class KnowledgeBaseService {
             List<KnowledgeChunkRow> retrievedChunks
     ) {}
 
+    private static final int MAX_KNOWN_RULE_IDS = 200;
+
     private final KnowledgeBaseRepository repository;
-    private final DeterministicTextEmbedder embedder;
+    private final TextEmbeddingProvider embedder;
     private final PythonLlmClient pythonLlmClient;
     private final AuditLedgerService auditLedgerService;
     private final ObjectMapper objectMapper;
@@ -52,14 +54,14 @@ public class KnowledgeBaseService {
 
     public KnowledgeBaseService(
             KnowledgeBaseRepository repository,
-            DeterministicTextEmbedder embedder,
+            EmbeddingProviderSelector embeddingProviderSelector,
             PythonLlmClient pythonLlmClient,
             AuditLedgerService auditLedgerService,
             ObjectMapper objectMapper,
             @Value("${kfs.assistant.use-ollama-synthesis:false}") boolean useOllamaSynthesis
     ) {
         this.repository = repository;
-        this.embedder = embedder;
+        this.embedder = embeddingProviderSelector.select();
         this.pythonLlmClient = pythonLlmClient;
         this.auditLedgerService = auditLedgerService;
         this.objectMapper = objectMapper;
@@ -179,8 +181,10 @@ public class KnowledgeBaseService {
                 ))
                 .toList();
 
+        List<String> knownRuleIds = repository.findActiveRuleIds(MAX_KNOWN_RULE_IDS);
         AssistantSynthesizeResponse synth = synthesizeWithOptionalSidecar(
-                question, effectiveDate, dtoChunks, retrieved, safeHistory);
+                question, effectiveDate, dtoChunks, retrieved, safeHistory,
+                knownRuleIds != null ? knownRuleIds : List.of());
 
         auditLedgerService.appendEvent(
                 "QA:" + effectiveTenant,
@@ -241,11 +245,12 @@ public class KnowledgeBaseService {
             LocalDate effectiveDate,
             List<AssistantChunkInput> dtoChunks,
             List<KnowledgeChunkRow> retrieved,
-            List<AssistantChatTurn> history
+            List<AssistantChatTurn> history,
+            List<String> knownRuleIds
     ) {
         try {
             return pythonLlmClient.synthesizeAssistantAnswer(new AssistantSynthesizeRequest(
-                    question, effectiveDate.toString(), useOllamaSynthesis, dtoChunks, history));
+                    question, effectiveDate.toString(), useOllamaSynthesis, dtoChunks, history, knownRuleIds));
         } catch (HttpStatusCodeException downstreamHttpError) {
             throw downstreamHttpError;
         } catch (ResourceAccessException offlineOrUnavailable) {

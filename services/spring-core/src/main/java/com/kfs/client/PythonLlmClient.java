@@ -96,8 +96,21 @@ public interface PythonLlmClient {
             List<String> conflictingRuleIds,
             Map<String, Object> witnessModel,
             Map<String, Object> regressionWitness,
-            String detail
-    ) {}
+            String detail,
+            String solverCoverage,
+            List<String> overApproximatedOps
+    ) {
+        public SolverVerifyResponse(
+                String status,
+                boolean satisfiable,
+                List<String> conflictingRuleIds,
+                Map<String, Object> witnessModel,
+                Map<String, Object> regressionWitness,
+                String detail
+        ) {
+            this(status, satisfiable, conflictingRuleIds, witnessModel, regressionWitness, detail, null, null);
+        }
+    }
 
     record SolverRemediateRequest(
             List<SolverRuleAstInput> rules,
@@ -109,8 +122,19 @@ public interface PythonLlmClient {
             String status,
             Map<String, Map<String, Object>> recommendedChanges,
             Map<String, Object> remediatedFacts,
-            String detail
-    ) {}
+            String detail,
+            String solverCoverage,
+            List<String> overApproximatedOps
+    ) {
+        public SolverRemediateResponse(
+                String status,
+                Map<String, Map<String, Object>> recommendedChanges,
+                Map<String, Object> remediatedFacts,
+                String detail
+        ) {
+            this(status, recommendedChanges, remediatedFacts, detail, null, null);
+        }
+    }
 
     record AssistantChunkInput(
             String chunkId,
@@ -135,7 +159,8 @@ public interface PythonLlmClient {
             String asOfDate,
             boolean useLlm,
             List<AssistantChunkInput> chunks,
-            List<AssistantChatTurn> history
+            List<AssistantChatTurn> history,
+            List<String> knownRuleIds
     ) {
         public AssistantSynthesizeRequest(
                 String question,
@@ -143,7 +168,17 @@ public interface PythonLlmClient {
                 boolean useLlm,
                 List<AssistantChunkInput> chunks
         ) {
-            this(question, asOfDate, useLlm, chunks, List.of());
+            this(question, asOfDate, useLlm, chunks, List.of(), List.of());
+        }
+
+        public AssistantSynthesizeRequest(
+                String question,
+                String asOfDate,
+                boolean useLlm,
+                List<AssistantChunkInput> chunks,
+                List<AssistantChatTurn> history
+        ) {
+            this(question, asOfDate, useLlm, chunks, history, List.of());
         }
     }
 

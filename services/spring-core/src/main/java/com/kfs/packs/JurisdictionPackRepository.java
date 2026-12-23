@@ -26,6 +26,7 @@ import org.springframework.stereotype.Repository;
 public class JurisdictionPackRepository {
 
     public record PackSigningKeyRecord(
+            UUID keyRowId,
             String keyId,
             String algorithm,
             String publicKeyBase64,
@@ -71,6 +72,7 @@ public class JurisdictionPackRepository {
             String manifestJcsJson,
             String manifestSha256,
             String signatureBase64,
+            UUID signingKeyRowId,
             String signingKeyId,
             String packStatus,
             int rulesCount,
@@ -134,15 +136,36 @@ public class JurisdictionPackRepository {
                 """, this::mapSigningKey, limit, offset);
     }
 
-    public Optional<PackSigningKeyRecord> findVisibleSigningKey(String keyId) {
-        List<PackSigningKeyRecord> rows = jdbc.query(
-                "SELECT * FROM compliance.pack_signing_keys WHERE key_id = ?",
-                this::mapSigningKey, keyId);
+    public Optional<PackSigningKeyRecord> findVisibleSigningKeyByKeyId(String keyId) {
+        List<PackSigningKeyRecord> rows = jdbc.query("""
+                SELECT * FROM compliance.pack_signing_keys
+                WHERE key_id = ?
+                ORDER BY (tenant_id IS NULL) ASC, created_at DESC
+                LIMIT 1
+                """, this::mapSigningKey, keyId);
         return rows.stream().findFirst();
     }
 
+    public Optional<PackSigningKeyRecord> findVisibleSigningKeyByRowId(UUID keyRowId) {
+        List<PackSigningKeyRecord> rows = jdbc.query("""
+                SELECT * FROM compliance.pack_signing_keys
+                WHERE key_row_id = ?
+                LIMIT 1
+                """, this::mapSigningKey, keyRowId);
+        return rows.stream().findFirst();
+    }
+
+    public int revokeTenantSigningKeyByRowId(UUID keyRowId, String tenantId) {
+        // Respects V14/V15 column-level GRANT UPDATE (status, valid_until, revoked_at)
+        return jdbc.update("""
+                UPDATE compliance.pack_signing_keys
+                SET status = 'REVOKED', revoked_at = now()
+                WHERE key_row_id = ? AND scope = 'TENANT' AND tenant_id = ? AND status = 'ACTIVE'
+                """, keyRowId, tenantId);
+    }
+
     public int revokeTenantSigningKey(String keyId, String tenantId) {
-        // Respects V14 column-level GRANT UPDATE (status, valid_until, revoked_at)
+        // Respects V14/V15 column-level GRANT UPDATE (status, valid_until, revoked_at)
         return jdbc.update("""
                 UPDATE compliance.pack_signing_keys
                 SET status = 'REVOKED', revoked_at = now()
@@ -206,6 +229,7 @@ public class JurisdictionPackRepository {
             String manifestJcsJson,
             String manifestSha256,
             String signatureBase64,
+            UUID signingKeyRowId,
             String signingKeyId,
             int rulesCount
     ) {
@@ -216,9 +240,9 @@ public class JurisdictionPackRepository {
                     regulator_code, currency_code, locale_profile, math_kernel_id,
                     day_count_convention, effective_date, fact_schema_id,
                     manifest_jcs_json, manifest_sha256, signature_base64,
-                    signing_key_id, pack_status, rules_count
+                    signing_key_row_id, signing_key_id, pack_status, rules_count
                 )
-                VALUES (?, ?, 'TENANT', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'VERIFIED', ?)
+                VALUES (?, ?, 'TENANT', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'VERIFIED', ?)
                 RETURNING *
                 """,
                 this::mapPack,
@@ -237,6 +261,7 @@ public class JurisdictionPackRepository {
                 manifestJcsJson,
                 manifestSha256,
                 signatureBase64,
+                signingKeyRowId,
                 signingKeyId,
                 rulesCount);
     }
@@ -310,6 +335,7 @@ public class JurisdictionPackRepository {
 
     private PackSigningKeyRecord mapSigningKey(ResultSet rs, int rowNum) throws SQLException {
         return new PackSigningKeyRecord(
+                rs.getObject("key_row_id", UUID.class),
                 rs.getString("key_id"),
                 rs.getString("algorithm"),
                 rs.getString("public_key_base64"),
@@ -360,6 +386,7 @@ public class JurisdictionPackRepository {
                 rs.getString("manifest_jcs_json"),
                 rs.getString("manifest_sha256").trim(),
                 rs.getString("signature_base64"),
+                rs.getObject("signing_key_row_id", UUID.class),
                 rs.getString("signing_key_id"),
                 rs.getString("pack_status"),
                 rs.getInt("rules_count"),
