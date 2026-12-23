@@ -13,6 +13,18 @@ import z3
 _ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _MIN_DATE_ORDINAL = date.min.toordinal()
 _MAX_DATE_ORDINAL = date.max.toordinal()
+_EFFECTIVE_APR_KERNELS = frozenset({"EU_CCD_EFFECTIVE_APR", "SHARIA_PROFIT_RATE"})
+_PERIODS_PER_YEAR: dict[str, int] = {
+    "MONTHLY": 12,
+    "SEMI_MONTHLY": 24,
+    "BI_WEEKLY": 26,
+    "WEEKLY": 52,
+    "DAILY": 365,
+    "QUARTERLY": 4,
+    "ANNUALLY": 1,
+    "IRREGULAR": 12,
+}
+_MAX_COMPOUND_DEGREE = 26
 
 
 def _parse_iso_date_ordinal(raw: Any) -> int | None:
@@ -241,8 +253,39 @@ class _AstZ3Compiler:
                 denom = net_disbursed * tenure_var
 
                 # Sound over-approximation for equal-installment amortizing APR:
-                # flat_rate = 1200 * total_cost / (net_disbursed * tenure)
-                # Always satisfies: flat_rate <= APR <= 2 * flat_rate (2n/(n+1) < 2 for all n >= 1, r > 0).
+                # For periodic rate r (total_cost = epi * n - net_disbursed, denom = net_disbursed * n):
+                #   total_cost / denom <= r < min(2 * total_cost / denom, epi / net_disbursed)
+                # (1) Nominal kernels (RBI_NOMINAL_IRR, US_REG_Z_ACTUARIAL): APR = p * 100 * r.
+                # (2) Effective compound kernels (EU_CCD_EFFECTIVE_APR, SHARIA_PROFIT_RATE):
+                #     APR = ((1 + r)^p - 1) * 100, which can exceed 2 * flat_rate even at ~20% nominal APR.
+                kernel_id = str(node.get("kernelId") or "RBI_NOMINAL_IRR").strip().upper()
+                freq_code = str(node.get("paymentFrequency") or "MONTHLY").strip().upper()
+                periods_per_year = _PERIODS_PER_YEAR.get(freq_code, 12)
+                is_effective = kernel_id in _EFFECTIVE_APR_KERNELS
+
+                if is_effective:
+                    if periods_per_year <= _MAX_COMPOUND_DEGREE:
+                        r_var = self._real(f"__periodic_r::{node_id}")
+                        pos_bound = z3.And(
+                            r_var >= 0,
+                            r_var * denom >= total_cost,
+                            r_var * denom <= z3.RealVal(2) * total_cost,
+                            r_var * net_disbursed <= epi_var,
+                            implied_var == ((z3.RealVal(1) + r_var) ** periods_per_year - z3.RealVal(1))
+                            * z3.RealVal(100),
+                        )
+                    else:
+                        # Sound Bernoulli lower bound avoiding high-degree polynomial blowup for DAILY compounding.
+                        pos_bound = (
+                            implied_var * denom >= z3.RealVal(periods_per_year * 100) * total_cost
+                        )
+                else:
+                    pos_bound = z3.And(
+                        implied_var * denom >= z3.RealVal(periods_per_year * 100) * total_cost,
+                        implied_var * denom <= z3.RealVal(periods_per_year * 200) * total_cost,
+                        implied_var * net_disbursed <= z3.RealVal(periods_per_year * 100) * epi_var,
+                    )
+
                 bound_expr = z3.And(
                     z3.Implies(
                         z3.And(net_disbursed > 0, tenure_var > 0, total_cost <= 0),
@@ -250,10 +293,7 @@ class _AstZ3Compiler:
                     ),
                     z3.Implies(
                         z3.And(net_disbursed > 0, tenure_var > 0, total_cost > 0),
-                        z3.And(
-                            implied_var * denom >= z3.RealVal(1200) * total_cost,
-                            implied_var * denom <= z3.RealVal(2400) * total_cost,
-                        ),
+                        pos_bound,
                     ),
                 )
                 constraints.append(
@@ -292,7 +332,7 @@ class _AstZ3Compiler:
     def extract_model(self, model: z3.ModelRef) -> dict[str, Any]:
         out: dict[str, Any] = {}
         for fp, sym in sorted(self.reals.items()):
-            if fp.startswith("__implied_apr::"):
+            if fp.startswith("__implied_apr::") or fp.startswith("__periodic_r::"):
                 continue
             val = model.eval(sym, model_completion=False)
             if z3.is_rational_value(val):

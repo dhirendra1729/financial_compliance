@@ -694,3 +694,221 @@ def test_z3_apr_bounds_rbi_annex_b_and_coverage_reporting() -> None:
     assert body["solverCoverage"] == "EXACT"
     assert body["overApproximatedOps"] == []
     assert body["recommendedChanges"]["registration_application_date"]["to"] == "2026-03-02"
+
+
+def test_span_extractor_50k_char_document_zero_dropped_content(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A >= 50,000-char document processes >= 5 overlapping chunks with zero dropped text and truncated=False."""
+    target_chars = 52_000
+    head = "## Section 1\nSanctioned Loan Amount: Rs. 50,000.00.\n\n"
+    middle = "\n\n## Section 2\nCooling-off period: 5 days.\n\n"
+    tail = "\n\n## Section 3\nKFS validity period: 7 days.\n"
+    filler_half = ("clause text word " * 1600)  # ~27,200 chars each
+    doc = head + filler_half + middle + filler_half + tail
+    assert len(doc) >= 50_000
+    assert len(doc) >= target_chars
+
+    raw_chunks = chunk_document_sections(doc, max_chunk_chars=10_000, overlap_chars=600, max_chunks=24)
+    assert len(raw_chunks) >= 5
+    assert raw_chunks[0].char_start == 0
+    assert raw_chunks[-1].char_end == len(doc)
+    for idx in range(1, len(raw_chunks)):
+        assert raw_chunks[idx].char_start < raw_chunks[idx - 1].char_end
+        assert raw_chunks[idx - 1].char_end - raw_chunks[idx].char_start >= 600
+
+    # Verify reconstruction covers every single character index with zero gaps.
+    covered_end = raw_chunks[0].char_end
+    for ch in raw_chunks[1:]:
+        assert ch.char_start <= covered_end
+        covered_end = max(covered_end, ch.char_end)
+    assert covered_end == len(doc)
+
+    # Mock extraction returning each fact only when its verbatim quote is present in the chunk slice.
+    call_idx = {"i": 0}
+
+    def _post(*args: Any, **kwargs: Any) -> Any:
+        i = call_idx["i"]
+        call_idx["i"] += 1
+        ch = raw_chunks[i]
+        ch_slice = doc[ch.char_start : ch.char_end]
+        payload: dict[str, Any] = {}
+        if "Sanctioned Loan Amount: Rs. 50,000.00" in ch_slice:
+            payload["sanctioned_amount"] = {
+                "reasoning_trace": "Found head principal",
+                "verbatim_quote": "Sanctioned Loan Amount: Rs. 50,000.00",
+                "source_doc": "KFS",
+                "is_present": "FOUND",
+                "normalized_value": 50000.0,
+            }
+        if "Cooling-off period: 5 days" in ch_slice:
+            payload["cooling_off_days"] = {
+                "reasoning_trace": "Found middle cooling off",
+                "verbatim_quote": "Cooling-off period: 5 days",
+                "source_doc": "KFS",
+                "is_present": "FOUND",
+                "normalized_value": 5,
+            }
+        if "KFS validity period: 7 days" in ch_slice:
+            payload["kfs_validity_days"] = {
+                "reasoning_trace": "Found tail validity",
+                "verbatim_quote": "KFS validity period: 7 days",
+                "source_doc": "KFS",
+                "is_present": "FOUND",
+                "normalized_value": 7,
+            }
+        return _fake_ollama_resp(payload)
+
+    monkeypatch.setattr(httpx, "post", _post)
+    settings = Settings(compliance_llm_mode="AIRGAPPED", llm_provider="ollama", ollama_keep_alive="2m")
+    res = _ollama_extract_sync(raw_document_text=doc, settings=settings, unload_after=False)
+    assert res.chunks_processed >= 5
+    assert res.truncated is False
+    assert res.facts["sanctioned_amount"] == 50000.0
+    assert res.facts["cooling_off_days"] == 5
+    assert res.facts["kfs_validity_days"] == 7
+    assert res.unverified_fields == []
+
+
+def _exact_periodic_rate(net: float, epi: float, n: int) -> float:
+    lo, hi = 0.0, 100.0
+    for _ in range(200):
+        mid = (lo + hi) / 2.0
+        pv = epi * n if mid == 0.0 else epi * (1.0 - (1.0 + mid) ** (-n)) / mid
+        if pv > net:
+            lo = mid
+        else:
+            hi = mid
+    return (lo + hi) / 2.0
+
+
+def _apr_rule_for_kernel(
+    kernel_id: str,
+    *,
+    tol: float = 0.10,
+    payment_frequency: str = "MONTHLY",
+) -> RuleAstSpec:
+    return RuleAstSpec(
+        rule_id=f"APR_{kernel_id}_{payment_frequency}",
+        version_num=1,
+        jurisdiction="TEST",
+        rule_ast={
+            "op": "APR_IRR_CHECK",
+            "nodeId": f"apr_{kernel_id.lower()}",
+            "sanctionedAmountField": "sanctioned_amount",
+            "feesToReField": "fees_to_re",
+            "feesThirdPartyViaReField": "fees_third_party_via_re",
+            "epiAmountField": "epi_amount",
+            "tenureMonthsField": "tenure_months",
+            "statedAprField": "stated_apr_pct",
+            "tolerancePercent": tol,
+            "kernelId": kernel_id,
+            "paymentFrequency": payment_frequency,
+        },
+    )
+
+
+def test_z3_apr_high_apr_soundness_nominal_effective_and_frequency() -> None:
+    """Valid nominal and effective (EU CCD2 / Sharia) high-APR loans must never be falsely rejected."""
+    cases = [
+        (10000, 0, 12, 1000),  # ~35.07% nominal, ~41.30% effective (> 2*flat = 40.00%!)
+        (10000, 0, 24, 600),   # ~37.79% nominal, ~45.07% effective (> 2*flat = 44.00%!)
+        (10000, 0, 24, 1000),  # ~103.53% nominal, ~169.96% effective (> 2*flat = 140.00%!)
+        (10000, 0, 36, 1000),  # ~115.63% nominal, ~201.59% effective (> 2*flat = 173.33%!)
+        (10000, 0, 60, 1000),  # ~119.60% nominal, ~212.70% effective (> 2*flat = 200.00%!)
+    ]
+    imm = [
+        "sanctioned_amount",
+        "fees_to_re",
+        "fees_third_party_via_re",
+        "epi_amount",
+        "tenure_months",
+    ]
+
+    for sanctioned, fees, tenure, epi in cases:
+        r = _exact_periodic_rate(sanctioned - fees, epi, tenure)
+        nom_apr = round(1200.0 * r, 2)
+        eff_apr = round(((1.0 + r) ** 12 - 1.0) * 100.0, 2)
+
+        for kernel_id, apr_val in (
+            ("RBI_NOMINAL_IRR", nom_apr),
+            ("US_REG_Z_ACTUARIAL", nom_apr),
+            ("EU_CCD_EFFECTIVE_APR", eff_apr),
+            ("SHARIA_PROFIT_RATE", eff_apr),
+        ):
+            rule = _apr_rule_for_kernel(kernel_id, tol=0.10)
+            res = compute_maxsmt_remediation(
+                [rule],
+                current_facts={
+                    "sanctioned_amount": sanctioned,
+                    "fees_to_re": fees,
+                    "fees_third_party_via_re": 0,
+                    "epi_amount": epi,
+                    "tenure_months": tenure,
+                    "stated_apr_pct": apr_val,
+                },
+                immutable_fields=imm,
+            )
+            assert res.status == "ALREADY_COMPLIANT", (
+                f"{kernel_id} falsely rejected valid loan net={sanctioned - fees} n={tenure} "
+                f"epi={epi} apr={apr_val}%: status={res.status} changes={res.recommended_changes}"
+            )
+            assert res.recommended_changes == {}
+
+    # Overstated EU CCD2 APR above the sound upper bound is still caught and lowered.
+    eu_rule = _apr_rule_for_kernel("EU_CCD_EFFECTIVE_APR", tol=0.10)
+    over_eu = compute_maxsmt_remediation(
+        [eu_rule],
+        current_facts={
+            "sanctioned_amount": 10000,
+            "fees_to_re": 0,
+            "fees_third_party_via_re": 0,
+            "epi_amount": 1000,
+            "tenure_months": 24,
+            "stated_apr_pct": 350.0,
+        },
+        immutable_fields=imm,
+    )
+    assert over_eu.status == "OPTIMAL"
+    assert over_eu.recommended_changes["stated_apr_pct"]["to"] < 350.0
+
+    # Understated EU CCD2 APR below Bernoulli/lower bound is caught and raised.
+    under_eu = compute_maxsmt_remediation(
+        [eu_rule],
+        current_facts={
+            "sanctioned_amount": 10000,
+            "fees_to_re": 0,
+            "fees_third_party_via_re": 0,
+            "epi_amount": 1000,
+            "tenure_months": 12,
+            "stated_apr_pct": 5.0,
+        },
+        immutable_fields=imm,
+    )
+    assert under_eu.status == "OPTIMAL"
+    assert under_eu.recommended_changes["stated_apr_pct"]["to"] > 20.0
+
+    # Non-MONTHLY paymentFrequency honors periodsPerYear (QUARTERLY: 4, not 12).
+    q_r = _exact_periodic_rate(10000, 3000, 4)
+    q_apr = round(400.0 * q_r, 2)
+    q_rule = _apr_rule_for_kernel("US_REG_Z_ACTUARIAL", tol=0.125, payment_frequency="QUARTERLY")
+    q_res = compute_maxsmt_remediation(
+        [q_rule],
+        current_facts={
+            "sanctioned_amount": 10000,
+            "fees_to_re": 0,
+            "fees_third_party_via_re": 0,
+            "epi_amount": 3000,
+            "tenure_months": 4,
+            "stated_apr_pct": q_apr,
+        },
+        immutable_fields=imm,
+    )
+    assert q_res.status == "ALREADY_COMPLIANT"
+
+    # Symbolic consistency verification for EU_CCD_EFFECTIVE_APR returns SAT cleanly.
+    sym_ver = verify_rules_consistency([eu_rule])
+    assert sym_ver.status == "SAT"
+    assert sym_ver.solver_coverage == "OVER_APPROXIMATED"
+    assert sym_ver.over_approximated_ops == ["APR_IRR_CHECK"]
+
