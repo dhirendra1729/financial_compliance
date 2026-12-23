@@ -1,5 +1,7 @@
 name: CI
 
+# TODO: pin all third-party GitHub Actions (uses: ...@<tag>) to full commit SHAs once verified online.
+
 on:
   pull_request:
     branches: [main]
@@ -25,10 +27,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Python 3.12
+      - name: Set up Python 3.14
         uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
+          python-version: '3.14'
           cache: 'pip'
           cache-dependency-path: services/python-llm/pyproject.toml
 
@@ -175,14 +177,14 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Python 3.12 for Semgrep
+      - name: Set up Python 3.14 for Semgrep
         uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
+          python-version: '3.14'
 
       - name: Run Semgrep OSS scan
         run: |
-          # TODO: pin exact semgrep==X.Y.Z once verified online
+          # TODO: pin exact semgrep==X.Y.Z (and verify Python 3.14 compatibility) once verified online
           python -m pip install --no-cache-dir semgrep
           semgrep scan --config p/default --config p/security-audit --config p/secrets --metrics=off --error \
             --exclude .venv \
