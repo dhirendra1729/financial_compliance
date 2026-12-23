@@ -47,7 +47,8 @@ public class Ed25519PackVerifier {
     public record VerificationResult(
             String keyFingerprintSha256,
             String manifestSha256,
-            String canonicalManifestJson
+            String canonicalManifestJson,
+            String canonicalSignatureBase64
     ) {}
 
     /**
@@ -69,6 +70,10 @@ public class Ed25519PackVerifier {
         if (spkiDer.length == 0) {
             throw new IllegalArgumentException("Decoded Ed25519 public key is empty");
         }
+        String canonicalPubB64 = Base64.getEncoder().encodeToString(spkiDer);
+        if (!canonicalPubB64.equals(trimmed)) {
+            throw new IllegalArgumentException("Non-canonical Base64 encoding for Ed25519 public key");
+        }
         PublicKey publicKey;
         try {
             KeyFactory kf = KeyFactory.getInstance(ALGORITHM_ED25519);
@@ -81,7 +86,7 @@ public class Ed25519PackVerifier {
             throw new IllegalArgumentException("Public key algorithm must be Ed25519");
         }
         String fingerprint = sha256Hex(spkiDer);
-        return new VerifiedKey(publicKey, Base64.getEncoder().encodeToString(spkiDer), fingerprint);
+        return new VerifiedKey(publicKey, canonicalPubB64, fingerprint);
     }
 
     /**
@@ -130,14 +135,19 @@ public class Ed25519PackVerifier {
             throw new IllegalArgumentException("manifest_sha256 digest mismatch");
         }
 
+        String trimmedSig = signatureBase64.trim();
         byte[] signatureBytes;
         try {
-            signatureBytes = Base64.getDecoder().decode(signatureBase64.trim());
+            signatureBytes = Base64.getDecoder().decode(trimmedSig);
         } catch (IllegalArgumentException ex) {
             throw new IllegalArgumentException("Invalid Base64 encoding for signature_base64");
         }
         if (signatureBytes.length != 64) {
             throw new IllegalArgumentException("Invalid Ed25519 signature length (expected 64 bytes)");
+        }
+        String canonicalSigB64 = Base64.getEncoder().encodeToString(signatureBytes);
+        if (!canonicalSigB64.equals(trimmedSig)) {
+            throw new IllegalArgumentException("Non-canonical Base64 encoding for signature_base64");
         }
 
         boolean valid;
@@ -153,7 +163,12 @@ public class Ed25519PackVerifier {
             throw new IllegalArgumentException("Ed25519 signature verification failed");
         }
 
-        return new VerificationResult(verifiedKey.keyFingerprintSha256(), actualManifestSha256, canonicalJson);
+        return new VerificationResult(
+                verifiedKey.keyFingerprintSha256(),
+                actualManifestSha256,
+                canonicalJson,
+                canonicalSigB64
+        );
     }
 
     public static void requireEd25519Algorithm(String algorithm) {

@@ -4,6 +4,7 @@ import asyncio
 import json
 import math
 import re
+import unicodedata
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -140,11 +141,29 @@ Fields to extract when present:
 """
 
 
+def _safe_error_token(raw: Any, max_len: int = 64) -> str:
+    """Sanitize and truncate untrusted tokens echoed in validation error messages."""
+    text = raw if isinstance(raw, str) else repr(raw)
+    normalized = unicodedata.normalize("NFKC", text)
+    cleaned = "".join(
+        " " if cat == "Cc" else ("" if cat == "Cf" else ch)
+        for ch in normalized
+        for cat in (unicodedata.category(ch),)
+    )
+    cleaned = " ".join(cleaned.split())
+    return cleaned[:max_len]
+
+
 def _sanitize_prompt_text(raw: Any, max_len: int = MAX_SCHEMA_DESCRIPTION_LEN) -> str:
-    """Strip control characters and datamarker boundary tokens before prompt interpolation."""
+    """Normalize Unicode, strip control/format characters, and remove datamarker boundary tokens."""
     if not isinstance(raw, str):
         return ""
-    cleaned = "".join(" " if (ord(ch) < 0x20 or 0x7F <= ord(ch) <= 0x9F) else ch for ch in raw)
+    normalized = unicodedata.normalize("NFKC", raw)
+    cleaned = "".join(
+        " " if cat == "Cc" else ("" if cat == "Cf" else ch)
+        for ch in normalized
+        for cat in (unicodedata.category(ch),)
+    )
     cleaned = cleaned.replace("<<<", " ").replace(">>>", " ").replace("\u2021", " ")
     cleaned = _DATAMARKER_TOKEN_RE.sub(" ", cleaned)
     cleaned = " ".join(cleaned.split())
@@ -178,6 +197,7 @@ def _assert_no_external_refs(node: Any, depth: int = 0) -> None:
 
 
 def _resolve_schema_type(field_name: str, field_def: dict[str, Any]) -> tuple[str, str | None]:
+    safe_field = _safe_error_token(field_name)
     raw_type = field_def.get("type")
     if raw_type is None:
         return "any", None
@@ -188,12 +208,12 @@ def _resolve_schema_type(field_name: str, field_def: dict[str, Any]) -> tuple[st
             raw_type = non_null[0]
         else:
             raise InvalidFactSchemaError(
-                f"Unsupported type union for field '{field_name}' in fact_schema"
+                f"Unsupported type union for field '{safe_field}' in fact_schema"
             )
 
     if not isinstance(raw_type, str) or raw_type not in _ALLOWED_SCHEMA_TYPES:
         raise InvalidFactSchemaError(
-            f"Unsupported type '{raw_type}' for field '{field_name}' in fact_schema"
+            f"Unsupported type '{_safe_error_token(raw_type)}' for field '{safe_field}' in fact_schema"
         )
 
     item_type: str | None = None
@@ -203,7 +223,7 @@ def _resolve_schema_type(field_name: str, field_def: dict[str, Any]) -> tuple[st
             raw_item_type = items.get("type")
             if raw_item_type != "string":
                 raise InvalidFactSchemaError(
-                    f"Unsupported array item type '{raw_item_type}' for field '{field_name}'; only 'string' is supported"
+                    f"Unsupported array item type '{_safe_error_token(raw_item_type)}' for field '{safe_field}'; only 'string' is supported"
                 )
             item_type = "string"
         else:
@@ -216,10 +236,11 @@ def _resolve_enum_values(
 ) -> tuple[str | int | float | bool, ...] | None:
     if "enum" not in field_def:
         return None
+    safe_field = _safe_error_token(field_name)
     raw_enum = field_def.get("enum")
     if not isinstance(raw_enum, list) or not raw_enum:
         raise InvalidFactSchemaError(
-            f"Field '{field_name}' enum must be a non-empty array in fact_schema"
+            f"Field '{safe_field}' enum must be a non-empty array in fact_schema"
         )
     allowed: list[str | int | float | bool] = []
     for item in raw_enum:
@@ -230,14 +251,14 @@ def _resolve_enum_values(
         elif isinstance(item, (int, float)):
             if not math.isfinite(item):
                 raise InvalidFactSchemaError(
-                    f"Field '{field_name}' enum contains a non-finite number"
+                    f"Field '{safe_field}' enum contains a non-finite number"
                 )
             allowed.append(item)
         elif isinstance(item, str):
             allowed.append(item)
         else:
             raise InvalidFactSchemaError(
-                f"Field '{field_name}' enum values must be primitive JSON scalars"
+                f"Field '{safe_field}' enum values must be primitive JSON scalars"
             )
     return tuple(allowed) if allowed else None
 
@@ -282,11 +303,11 @@ def parse_and_validate_fact_schema(fact_schema: dict[str, Any]) -> list[DynamicF
     for field_name, field_def in props.items():
         if not isinstance(field_name, str) or not _FIELD_NAME_RE.fullmatch(field_name):
             raise InvalidFactSchemaError(
-                f"Invalid field name '{field_name}' in fact_schema; must match ^[a-z][a-z0-9_]{{1,63}}$"
+                f"Invalid field name '{_safe_error_token(field_name)}' in fact_schema; must match ^[a-z][a-z0-9_]{{1,63}}$"
             )
         if not isinstance(field_def, dict):
             raise InvalidFactSchemaError(
-                f"Schema definition for field '{field_name}' must be an object"
+                f"Schema definition for field '{_safe_error_token(field_name)}' must be an object"
             )
         json_type, item_type = _resolve_schema_type(field_name, field_def)
         enum_values = _resolve_enum_values(field_name, field_def)
@@ -329,6 +350,8 @@ def _build_dynamic_extract_system_prompt(specs: list[DynamicFieldSpec]) -> str:
 
 
 def _value_matches_schema_type(value: Any, spec: DynamicFieldSpec) -> bool:
+    if isinstance(value, float) and not math.isfinite(value):
+        return False
     if spec.json_type == "number":
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
             return False

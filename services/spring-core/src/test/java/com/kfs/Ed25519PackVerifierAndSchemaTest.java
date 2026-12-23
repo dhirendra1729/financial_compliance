@@ -13,20 +13,31 @@ import com.kfs.engine.ast.TraceNode;
 import com.kfs.engine.ast.Verdict;
 import com.kfs.packs.Ed25519PackVerifier;
 import com.kfs.packs.FactSchemaValidator;
+import com.kfs.packs.JurisdictionPackRegistryService;
+import com.kfs.packs.JurisdictionPackRegistryService.RegisterPackCommand;
+import com.kfs.packs.JurisdictionPackRepository;
+import com.kfs.packs.JurisdictionPackRepository.FactSchemaRecord;
+import com.kfs.packs.JurisdictionPackRepository.PackSigningKeyRecord;
+import com.kfs.engine.math.MathKernelRegistry;
 import com.kfs.privacy.JcsCanonicalizer;
 import com.kfs.ruleset.RulePackLoaderService;
+import com.kfs.security.TenantContext;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.Signature;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 import org.yaml.snakeyaml.error.YAMLException;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.JsonNode;
@@ -267,17 +278,16 @@ class Ed25519PackVerifierAndSchemaTest {
         Path rulePacksDir = Path.of("../../rule-packs").toRealPath();
         String suffix = UUID.randomUUID().toString().substring(0, 8);
 
-        // 1. Billion-laughs alias expansion bomb (exceeds maxAliasesForCollections=50)
+        // 1. Minimal alias expansion (2 aliases rejected with maxAliasesForCollections=0)
         Path aliasBomb = rulePacksDir.resolve(".tmp_alias_bomb_" + suffix + ".yaml");
-        String manyAliases = "[" + String.join(", ", java.util.Collections.nCopies(55, "*a")) + "]";
         String aliasYaml = """
                 issuer: RBI
                 jurisdiction: IN
                 domainPack: TEST
                 effectiveDate: "2026-01-01"
                 a: &a ["x", "x"]
-                rules: %s
-                """.formatted(manyAliases);
+                rules: [*a, *a]
+                """;
         // 2. Duplicate key (allowDuplicateKeys=false)
         Path dupKey = rulePacksDir.resolve(".tmp_dup_key_" + suffix + ".yaml");
         String dupYaml = """
@@ -306,5 +316,150 @@ class Ed25519PackVerifierAndSchemaTest {
             Files.deleteIfExists(dupKey);
             Files.deleteIfExists(deepNest);
         }
+    }
+
+    @Test
+    void testNonCanonicalBase64Rejected() throws Exception {
+        KeyPair kp = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
+        String pubB64 = Base64.getEncoder().encodeToString(kp.getPublic().getEncoded());
+        String unpaddedPub = pubB64.replace("=", "");
+        String fingerprint = verifier.computeSpkiFingerprintSha256(pubB64);
+
+        String manifestJcs = jcs.canonicalizeJson("""
+                {"pack_id":"TEST_PACK","pack_version":"1.0.0","rules_count":0}
+                """);
+        String manifestSha = Ed25519PackVerifier.sha256Hex(manifestJcs);
+        Signature sig = Signature.getInstance("Ed25519");
+        sig.initSign(kp.getPrivate());
+        sig.update(manifestJcs.getBytes(StandardCharsets.UTF_8));
+        String sigB64 = Base64.getEncoder().encodeToString(sig.sign());
+
+        // Unpadded public key rejected
+        assertThrows(IllegalArgumentException.class, () -> verifier.parseAndValidatePublicKey("Ed25519", unpaddedPub));
+        // Unpadded signature rejected (64-byte Base64 ends with "==")
+        assertTrue(sigB64.endsWith("=="));
+        String unpaddedSig = sigB64.substring(0, sigB64.length() - 2);
+        assertThrows(IllegalArgumentException.class, () ->
+                verifier.verify("Ed25519", pubB64, fingerprint, manifestJcs, manifestSha, unpaddedSig));
+        // Non-zero trailing padding bit in signature rejected
+        char[] badPadChars = sigB64.toCharArray();
+        badPadChars[badPadChars.length - 3] = badPadChars[badPadChars.length - 3] == 'A' ? 'B' : 'A';
+        String malleatedSig = new String(badPadChars);
+        if (!malleatedSig.equals(sigB64)) {
+            assertThrows(IllegalArgumentException.class, () ->
+                    verifier.verify("Ed25519", pubB64, fingerprint, manifestJcs, manifestSha, malleatedSig));
+        }
+    }
+
+    @Test
+    void testFactSchemaValidatorDupKeyOversizeAndReDoSRejected() {
+        String dupKeySchema = """
+                {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": { "x": { "type": "string" }, "x": { "type": "number" } }
+                }
+                """;
+        assertThrows(IllegalArgumentException.class, () -> schemaValidator.validateSchemaDefinition(dupKeySchema));
+
+        String hugeSchema = "{\"type\":\"object\",\"description\":\"" + "a".repeat(65 * 1024) + "\"}";
+        assertThrows(IllegalArgumentException.class, () -> schemaValidator.validateSchemaDefinition(hugeSchema));
+
+        String redosPattern = """
+                {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": { "code": { "type": "string", "pattern": "^(a+)+$" } }
+                }
+                """;
+        assertThrows(IllegalArgumentException.class, () -> schemaValidator.validateSchemaDefinition(redosPattern));
+
+        String redosPatternProps = """
+                {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "patternProperties": { "(?:foo*)*": { "type": "string" } }
+                }
+                """;
+        assertThrows(IllegalArgumentException.class, () -> schemaValidator.validateSchemaDefinition(redosPatternProps));
+    }
+
+    @Test
+    void testRegistryRejectsMissingSchemaShaAndScopeOrTenantDrift() throws Exception {
+        KeyPair kp = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
+        String pubB64 = Base64.getEncoder().encodeToString(kp.getPublic().getEncoded());
+        String fp = verifier.computeSpkiFingerprintSha256(pubB64);
+        String keyId = "unit-key-1";
+        UUID schemaId = UUID.randomUUID();
+        String schemaSha = "a".repeat(64);
+        String tenant = "TENANT_UNIT";
+
+        JurisdictionPackRepository repo = Mockito.mock(JurisdictionPackRepository.class);
+        Mockito.when(repo.findVisibleSigningKey(keyId)).thenReturn(Optional.of(new PackSigningKeyRecord(
+                keyId, "Ed25519", pubB64, fp, "Unit CA", "TENANT", tenant, "ACTIVE",
+                Instant.now().minus(1, ChronoUnit.HOURS), Instant.now().plus(1, ChronoUnit.DAYS),
+                Instant.now(), null
+        )));
+        Mockito.when(repo.findVisibleFactSchema(schemaId)).thenReturn(Optional.of(new FactSchemaRecord(
+                schemaId, "TENANT", tenant, "unit_schema", "1.0.0",
+                "{\"type\":\"object\"}", "LOCALE-US", "USD", schemaSha, Instant.now()
+        )));
+
+        JurisdictionPackRegistryService svc = new JurisdictionPackRegistryService(
+                repo, verifier, schemaValidator, new MathKernelRegistry(), objectMapper);
+
+        java.util.function.Function<String, RegisterPackCommand> makeCmd = rawJson -> {
+            try {
+                String mJcs = jcs.canonicalizeJson(rawJson);
+                String mSha = Ed25519PackVerifier.sha256Hex(mJcs);
+                Signature s = Signature.getInstance("Ed25519");
+                s.initSign(kp.getPrivate());
+                s.update(mJcs.getBytes(StandardCharsets.UTF_8));
+                String sigB64 = Base64.getEncoder().encodeToString(s.sign());
+                return new RegisterPackCommand(
+                        "US_TEST", "1.0.0", "US", null, "CFPB", "USD", "LOCALE-US",
+                        "US_REG_Z_ACTUARIAL", "ACT_365", LocalDate.of(2026, 1, 1),
+                        schemaId, mJcs, mSha, sigB64, keyId, 0
+                );
+            } catch (Exception e) {
+                throw new RuntimeException(e);
+            }
+        };
+
+        TenantContext.runAs(tenant, "ADMIN", "unit-admin", () -> {
+            // Missing fact_schema_sha256 rejected
+            assertThrows(IllegalArgumentException.class, () -> svc.registerPack(makeCmd.apply("""
+                    {"pack_id":"US_TEST","pack_version":"1.0.0","country_code":"US","subdivision_code":null,
+                     "regulator_code":"CFPB","currency_code":"USD","locale_profile":"LOCALE-US",
+                     "math_kernel_id":"US_REG_Z_ACTUARIAL","day_count_convention":"ACT_365",
+                     "effective_date":"2026-01-01","rules_count":0}
+                    """)));
+
+            // Null fact_schema_sha256 rejected
+            assertThrows(IllegalArgumentException.class, () -> svc.registerPack(makeCmd.apply("""
+                    {"pack_id":"US_TEST","pack_version":"1.0.0","country_code":"US","subdivision_code":null,
+                     "regulator_code":"CFPB","currency_code":"USD","locale_profile":"LOCALE-US",
+                     "math_kernel_id":"US_REG_Z_ACTUARIAL","day_count_convention":"ACT_365",
+                     "effective_date":"2026-01-01","fact_schema_sha256":null,"rules_count":0}
+                    """)));
+
+            // scope drift (GLOBAL instead of TENANT) rejected
+            assertThrows(IllegalArgumentException.class, () -> svc.registerPack(makeCmd.apply("""
+                    {"pack_id":"US_TEST","pack_version":"1.0.0","scope":"GLOBAL","country_code":"US",
+                     "subdivision_code":null,"regulator_code":"CFPB","currency_code":"USD",
+                     "locale_profile":"LOCALE-US","math_kernel_id":"US_REG_Z_ACTUARIAL",
+                     "day_count_convention":"ACT_365","effective_date":"2026-01-01",
+                     "fact_schema_sha256":"%s","rules_count":0}
+                    """.formatted(schemaSha))));
+
+            // tenant_id drift rejected
+            assertThrows(IllegalArgumentException.class, () -> svc.registerPack(makeCmd.apply("""
+                    {"pack_id":"US_TEST","pack_version":"1.0.0","tenant_id":"OTHER_TENANT","country_code":"US",
+                     "subdivision_code":null,"regulator_code":"CFPB","currency_code":"USD",
+                     "locale_profile":"LOCALE-US","math_kernel_id":"US_REG_Z_ACTUARIAL",
+                     "day_count_convention":"ACT_365","effective_date":"2026-01-01",
+                     "fact_schema_sha256":"%s","rules_count":0}
+                    """.formatted(schemaSha))));
+        });
     }
 }

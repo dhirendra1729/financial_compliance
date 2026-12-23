@@ -264,22 +264,42 @@ public class RuleEvaluator {
             return new TraceNode(node.nodeId(), "APR_IRR_CHECK", Verdict.INDETERMINATE,
                     "Missing APR input field(s)", miss, Map.of(), List.of());
         }
+        int tenureMonths;
+        try {
+            tenureMonths = tenure.intValueExact();
+        } catch (ArithmeticException ex) {
+            return new TraceNode(node.nodeId(), "APR_IRR_CHECK", Verdict.INDETERMINATE,
+                    "Tenure must be an exact whole number of periods",
+                    List.of(node.tenureMonthsField()), Map.of(), List.of());
+        }
+        if (tenureMonths < 1 || tenureMonths > MathKernelRegistry.MAX_NUMBER_OF_PAYMENTS) {
+            return new TraceNode(node.nodeId(), "APR_IRR_CHECK", Verdict.INDETERMINATE,
+                    "Tenure out of supported range",
+                    List.of(node.tenureMonthsField()), Map.of(), List.of());
+        }
+
         String kernelId = (node.kernelId() == null || node.kernelId().isBlank())
                 ? MathKernelRegistry.RBI_NOMINAL_IRR
                 : node.kernelId().trim().toUpperCase(java.util.Locale.ROOT);
-        DayCountConvention dcc = DayCountConvention.fromCode(node.dayCountConvention());
-        PaymentFrequency freq = PaymentFrequency.fromCode(node.paymentFrequency());
-
-        MathKernelResult result = mathKernelRegistry.compute(MathKernelRequest.regularSchedule(
-                kernelId,
-                sanctioned,
-                feesRe,
-                fees3p,
-                epi,
-                tenure.intValue(),
-                freq,
-                dcc
-        ));
+        MathKernelResult result;
+        try {
+            DayCountConvention dcc = DayCountConvention.fromCode(node.dayCountConvention());
+            PaymentFrequency freq = PaymentFrequency.fromCode(node.paymentFrequency());
+            result = mathKernelRegistry.compute(MathKernelRequest.regularSchedule(
+                    kernelId,
+                    sanctioned,
+                    feesRe,
+                    fees3p,
+                    epi,
+                    tenureMonths,
+                    freq,
+                    dcc
+            ));
+        } catch (IllegalArgumentException | ArithmeticException ex) {
+            return new TraceNode(node.nodeId(), "APR_IRR_CHECK", Verdict.INDETERMINATE,
+                    "APR calculation failed due to invalid or out-of-range inputs",
+                    List.of(), Map.of(), List.of());
+        }
         BigDecimal recomputed = result.annualizedRatePercent();
         BigDecimal tol = node.tolerancePercent() != null ? node.tolerancePercent() : new BigDecimal("0.05");
         BigDecimal diff = recomputed.subtract(statedApr, MC).abs();
@@ -334,7 +354,7 @@ public class RuleEvaluator {
                     "CEL evaluated: " + node.expression(), List.of(), Map.of(), List.of());
         } catch (Exception ex) {
             return new TraceNode(node.nodeId(), "CEL_LEAF", Verdict.INDETERMINATE,
-                    "CEL missing key or eval error: " + ex.getMessage(), List.of(), Map.of(), List.of());
+                    "CEL evaluation failed or missing field", List.of(), Map.of(), List.of());
         }
     }
 
@@ -367,19 +387,28 @@ public class RuleEvaluator {
 
     private static BigDecimal toBigDecimal(Object val) {
         if (val == null) return null;
-        if (val instanceof BigDecimal bd) return bd;
-        if (val instanceof Number n) return new BigDecimal(n.toString());
+        if (val instanceof BigDecimal bd) return checkBigDecimalBounds(bd);
+        if (val instanceof Number n) {
+            try {
+                return checkBigDecimalBounds(new BigDecimal(n.toString()));
+            } catch (NumberFormatException ex) {
+                return null;
+            }
+        }
         String s = val.toString().replace(",", "").replace("Rs.", "").replace("₹", "").trim();
         if (s.isEmpty()) return null;
         try {
-            BigDecimal bd = new BigDecimal(s);
-            if (Math.abs(bd.scale()) > 20 || bd.precision() > 38) {
-                throw new IllegalArgumentException("Extreme BigDecimal scale/precision rejected");
-            }
-            return bd;
+            return checkBigDecimalBounds(new BigDecimal(s));
         } catch (NumberFormatException ex) {
             return null;
         }
+    }
+
+    private static BigDecimal checkBigDecimalBounds(BigDecimal bd) {
+        if (bd.scale() < -20 || bd.scale() > 20 || bd.precision() > 38) {
+            throw new IllegalArgumentException("Extreme BigDecimal scale/precision rejected");
+        }
+        return bd;
     }
 
     private static LocalDate toLocalDate(Object val) {

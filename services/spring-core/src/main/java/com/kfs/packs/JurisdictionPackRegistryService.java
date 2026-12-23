@@ -11,6 +11,8 @@ import com.kfs.packs.JurisdictionPackRepository.PackSigningKeyRecord;
 import com.kfs.packs.JurisdictionPackRepository.TenantPackSubscriptionRecord;
 import com.kfs.security.KfsSecurityContext;
 import com.kfs.security.TenantContext;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
@@ -147,7 +149,7 @@ public class JurisdictionPackRegistryService {
         String tenantId = requireWritableTenantId();
         String cleanKeyId = requireNonBlank(keyId, "keyId");
         PackSigningKeyRecord existing = repository.findVisibleSigningKey(cleanKeyId)
-                .orElseThrow(() -> new IllegalArgumentException("Signing key not found: " + cleanKeyId));
+                .orElseThrow(() -> new IllegalArgumentException("Signing key not found"));
         if (!"TENANT".equals(existing.scope()) || !tenantId.equals(existing.tenantId())) {
             throw new AccessDeniedException("Cannot revoke a global or foreign-tenant signing key");
         }
@@ -230,20 +232,14 @@ public class JurisdictionPackRegistryService {
         // Explicit FK visibility check (PostgreSQL FK RI checks bypass RLS)
         PackSigningKeyRecord key = repository.findVisibleSigningKey(signingKeyId)
                 .orElseThrow(() -> new IllegalArgumentException("Signing key is not visible or does not exist"));
-        if (!"ACTIVE".equals(key.status())) {
-            throw new IllegalStateException("Signing key is not ACTIVE");
-        }
-        Instant now = Instant.now();
-        if (key.validFrom() != null && now.isBefore(key.validFrom())) {
-            throw new IllegalStateException("Signing key is not yet valid");
-        }
-        if (key.validUntil() != null && !now.isBefore(key.validUntil())) {
-            throw new IllegalStateException("Signing key has expired");
-        }
+        assertSigningKeyActiveNow(key);
 
         // Explicit FK visibility check for fact_schema_id
         FactSchemaRecord schema = repository.findVisibleFactSchema(cmd.factSchemaId())
                 .orElseThrow(() -> new IllegalArgumentException("FactSchema is not visible or does not exist"));
+        if (!localeProfile.equals(schema.localeProfile()) || !currencyCode.equals(schema.currencyCode())) {
+            throw new IllegalArgumentException("FactSchema locale_profile/currency_code does not match pack metadata");
+        }
 
         // Cryptographic JCS + SHA-256 + Ed25519 verification
         VerificationResult verified = packVerifier.verify(
@@ -258,6 +254,7 @@ public class JurisdictionPackRegistryService {
         // Enforce zero drift between signed manifest JSON and indexed DB columns
         verifyManifestMatchesColumns(
                 verified.canonicalManifestJson(),
+                tenantId,
                 packId,
                 packVersion,
                 countryCode,
@@ -288,7 +285,7 @@ public class JurisdictionPackRegistryService {
                     schema.factSchemaId(),
                     verified.canonicalManifestJson(),
                     verified.manifestSha256(),
-                    cmd.signatureBase64().trim(),
+                    verified.canonicalSignatureBase64(),
                     key.keyId(),
                     cmd.rulesCount()
             );
@@ -345,8 +342,13 @@ public class JurisdictionPackRegistryService {
         }
         JurisdictionPackRecord pack = repository.findVisiblePack(packRowId)
                 .orElseThrow(() -> new IllegalArgumentException("Jurisdiction pack is not visible or does not exist"));
-        if (enabled && !"VERIFIED".equals(pack.packStatus())) {
-            throw new IllegalStateException("Only VERIFIED jurisdiction packs can be enabled");
+        if (enabled) {
+            if (!"VERIFIED".equals(pack.packStatus())) {
+                throw new IllegalStateException("Only VERIFIED jurisdiction packs can be enabled");
+            }
+            PackSigningKeyRecord key = repository.findVisibleSigningKey(pack.signingKeyId())
+                    .orElseThrow(() -> new IllegalStateException("Pack signing key is not visible or does not exist"));
+            assertSigningKeyActiveNow(key);
         }
         String actor = KfsSecurityContext.currentSubjectOrFallback("system");
         return repository.upsertSubscription(
@@ -368,8 +370,22 @@ public class JurisdictionPackRegistryService {
         return repository.deleteSubscription(subscriptionId, tenantId) > 0;
     }
 
+    private static void assertSigningKeyActiveNow(PackSigningKeyRecord key) {
+        if (!"ACTIVE".equals(key.status())) {
+            throw new IllegalStateException("Signing key is not ACTIVE");
+        }
+        Instant now = Instant.now();
+        if (key.validFrom() != null && now.isBefore(key.validFrom())) {
+            throw new IllegalStateException("Signing key is not yet valid");
+        }
+        if (key.validUntil() != null && !now.isBefore(key.validUntil())) {
+            throw new IllegalStateException("Signing key has expired");
+        }
+    }
+
     private void verifyManifestMatchesColumns(
             String canonicalManifestJson,
+            String tenantId,
             String packId,
             String packVersion,
             String countryCode,
@@ -393,6 +409,19 @@ public class JurisdictionPackRegistryService {
             throw new IllegalArgumentException("Manifest JSON root must be an object");
         }
 
+        JsonNode scopeNode = root.get("scope");
+        if (scopeNode != null) {
+            if (!scopeNode.isTextual() || !"TENANT".equals(scopeNode.asText())) {
+                throw new IllegalArgumentException("Manifest field 'scope' does not match TENANT scope");
+            }
+        }
+        JsonNode tenantIdNode = root.get("tenant_id");
+        if (tenantIdNode != null) {
+            if (!tenantIdNode.isTextual() || !tenantId.equals(tenantIdNode.asText())) {
+                throw new IllegalArgumentException("Manifest field 'tenant_id' does not match active tenant");
+            }
+        }
+
         assertManifestEquals(root, "pack_id", packId);
         assertManifestEquals(root, "pack_version", packVersion);
         assertManifestEquals(root, "country_code", countryCode);
@@ -404,9 +433,15 @@ public class JurisdictionPackRegistryService {
         assertManifestEquals(root, "effective_date", effectiveDate.toString());
 
         JsonNode subNode = root.get("subdivision_code");
-        String manifestSub = (subNode == null || subNode.isNull()) ? null : subNode.asText();
-        if (manifestSub != null && manifestSub.isBlank()) {
-            manifestSub = null;
+        String manifestSub = null;
+        if (subNode != null && !subNode.isNull()) {
+            if (!subNode.isTextual()) {
+                throw new IllegalArgumentException("Manifest field 'subdivision_code' must be a string or null");
+            }
+            manifestSub = subNode.asText();
+            if (manifestSub.isBlank()) {
+                manifestSub = null;
+            }
         }
         if (subdivisionCode == null ? manifestSub != null : !subdivisionCode.equals(manifestSub)) {
             throw new IllegalArgumentException("Manifest field 'subdivision_code' does not match request column");
@@ -417,22 +452,31 @@ public class JurisdictionPackRegistryService {
             throw new IllegalArgumentException("Manifest field 'rules_count' does not match request column");
         }
         JsonNode rulesArray = root.get("rules");
-        if (rulesArray != null && (!rulesArray.isArray() || rulesArray.size() != rulesCount)) {
+        if (rulesCount > 0) {
+            if (rulesArray == null || !rulesArray.isArray() || rulesArray.size() != rulesCount) {
+                throw new IllegalArgumentException("Manifest 'rules' array must be present and match 'rules_count'");
+            }
+        } else if (rulesArray != null && (!rulesArray.isArray() || rulesArray.size() != 0)) {
             throw new IllegalArgumentException("Manifest 'rules' array length does not match 'rules_count'");
         }
 
         JsonNode schemaShaNode = root.get("fact_schema_sha256");
-        if (schemaShaNode != null && !schemaShaNode.isNull()) {
-            String manifestSchemaSha = schemaShaNode.asText();
-            if (!expectedSchemaSha256.equals(manifestSchemaSha)) {
-                throw new IllegalArgumentException("Manifest 'fact_schema_sha256' does not match referenced FactSchema");
-            }
+        if (schemaShaNode == null || !schemaShaNode.isTextual()) {
+            throw new IllegalArgumentException("Manifest field 'fact_schema_sha256' is required and must be a string");
+        }
+        String manifestSchemaSha = schemaShaNode.asText();
+        boolean matches = MessageDigest.isEqual(
+                expectedSchemaSha256.getBytes(StandardCharsets.UTF_8),
+                manifestSchemaSha.getBytes(StandardCharsets.UTF_8)
+        );
+        if (!matches) {
+            throw new IllegalArgumentException("Manifest 'fact_schema_sha256' does not match referenced FactSchema");
         }
     }
 
     private static void assertManifestEquals(JsonNode root, String fieldName, String expectedValue) {
         JsonNode node = root.get(fieldName);
-        if (node == null || node.isNull() || !expectedValue.equals(node.asText())) {
+        if (node == null || !node.isTextual() || !expectedValue.equals(node.asText())) {
             throw new IllegalArgumentException("Manifest field '" + fieldName + "' does not match request column");
         }
     }

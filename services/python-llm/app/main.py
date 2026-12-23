@@ -839,6 +839,8 @@ def _parse_multipart_upload_with_schema(
     max_chars_raw: str | None = None
     fact_schema_raw: str | None = None
     seen_file_part = False
+    seen_document_id_part = False
+    seen_max_chars_part = False
     seen_schema_part = False
 
     for part in msg.iter_parts():
@@ -857,8 +859,14 @@ def _parse_multipart_upload_with_schema(
             filename = _sanitize_upload_filename(raw_fname)
             file_bytes = payload
         elif name == "document_id":
+            if seen_document_id_part:
+                raise ValueError("Duplicate multipart field 'document_id' is not allowed")
+            seen_document_id_part = True
             document_id = payload.decode("utf-8", errors="replace").strip() or None
         elif name == "max_chars":
+            if seen_max_chars_part:
+                raise ValueError("Duplicate multipart field 'max_chars' is not allowed")
+            seen_max_chars_part = True
             max_chars_raw = payload.decode("utf-8", errors="replace").strip() or None
         elif name == "fact_schema":
             if seen_schema_part:
@@ -875,6 +883,15 @@ def _parse_multipart_upload_with_schema(
             fact_schema_raw = decoded or None
 
     return filename, file_bytes, document_id, max_chars_raw, fact_schema_raw
+
+
+def _reject_duplicate_json_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    obj: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in obj:
+            raise InvalidFactSchemaError("Duplicate JSON key in fact_schema is not allowed")
+        obj[key] = value
+    return obj
 
 
 def _parse_multipart_upload(
@@ -979,10 +996,10 @@ async def extract_uploaded_document(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 content={"error_code": "INVALID_FACT_SCHEMA", "detail": str(exc)},
             )
-        except (ValueError, UnicodeEncodeError) as exc:
+        except (ValueError, UnicodeEncodeError):
             return JSONResponse(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                content={"error_code": "INVALID_MULTIPART", "detail": str(exc)},
+                content={"error_code": "INVALID_MULTIPART", "detail": "Malformed multipart/form-data payload"},
             )
         finally:
             del raw_body
@@ -990,13 +1007,18 @@ async def extract_uploaded_document(
     schema_fields_used: list[str] | None = None
     if fact_schema_raw is not None:
         try:
-            parsed_schema = json.loads(fact_schema_raw)
+            parsed_schema = json.loads(fact_schema_raw, object_pairs_hook=_reject_duplicate_json_keys)
             specs = parse_and_validate_fact_schema(parsed_schema)
             schema_fields_used = [spec.name for spec in specs]
-        except (InvalidFactSchemaError, ValueError) as exc:
+        except InvalidFactSchemaError as exc:
             return JSONResponse(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 content={"error_code": "INVALID_FACT_SCHEMA", "detail": str(exc)},
+            )
+        except (ValueError, RecursionError):
+            return JSONResponse(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                content={"error_code": "INVALID_FACT_SCHEMA", "detail": "Invalid JSON in fact_schema"},
             )
 
     if not filename or file_bytes is None:

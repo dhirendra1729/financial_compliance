@@ -39,9 +39,14 @@ public class MathKernelRegistry {
             SHARIA_PROFIT_RATE
     );
 
+    public static final int MAX_NUMBER_OF_PAYMENTS = 1200;
+    public static final int MAX_CASH_FLOWS = 2000;
+
     private static final MathContext MC = MathContext.DECIMAL128;
     private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
     private static final BigDecimal RATE_TOLERANCE = new BigDecimal("1e-22");
+    private static final BigDecimal REL_RESIDUAL_TOL = new BigDecimal("1e-16");
+    private static final BigDecimal MIN_RESIDUAL_TOL = new BigDecimal("1e-30");
     private static final BigDecimal HALF = new BigDecimal("0.5");
     private static final BigDecimal INITIAL_LO = BigDecimal.ZERO;
     private static final BigDecimal INITIAL_HI = BigDecimal.ONE;
@@ -150,9 +155,7 @@ public class MathKernelRegistry {
         BigDecimal netDisbursed = resolveNetDisbursed(req);
         BigDecimal pmt = requirePositive(req.paymentAmount(), "paymentAmount");
         int n = requirePositiveInt(req.numberOfPayments(), "numberOfPayments");
-        BigDecimal firstPeriod = (req.firstPeriodFraction() != null && req.firstPeriodFraction().compareTo(BigDecimal.ZERO) > 0)
-                ? req.firstPeriodFraction()
-                : BigDecimal.ONE;
+        BigDecimal firstPeriod = requirePositiveOrDefault(req.firstPeriodFraction(), "firstPeriodFraction");
         BigDecimal totalPayments = pmt.multiply(BigDecimal.valueOf(n), MC);
         BigDecimal financeCharge = totalPayments.subtract(netDisbursed, MC);
 
@@ -185,9 +188,7 @@ public class MathKernelRegistry {
         BigDecimal netDisbursed = resolveNetDisbursed(req);
         BigDecimal pmt = requirePositive(req.paymentAmount(), "paymentAmount");
         int n = requirePositiveInt(req.numberOfPayments(), "numberOfPayments");
-        BigDecimal firstPeriod = (req.firstPeriodFraction() != null && req.firstPeriodFraction().compareTo(BigDecimal.ZERO) > 0)
-                ? req.firstPeriodFraction()
-                : BigDecimal.ONE;
+        BigDecimal firstPeriod = requirePositiveOrDefault(req.firstPeriodFraction(), "firstPeriodFraction");
         BigDecimal totalPayments = pmt.multiply(BigDecimal.valueOf(n), MC);
         BigDecimal financeCharge = totalPayments.subtract(netDisbursed, MC);
 
@@ -263,6 +264,9 @@ public class MathKernelRegistry {
             PaymentFrequency freq,
             DayCountConvention dcc
     ) {
+        if (rawFlows.size() > MAX_CASH_FLOWS) {
+            throw new IllegalArgumentException("cashFlows exceeds maximum allowed size of " + MAX_CASH_FLOWS);
+        }
         boolean allDated = rawFlows.stream().allMatch(cf -> cf.date() != null);
         boolean allIndexed = rawFlows.stream().allMatch(cf -> cf.periodIndex() != null);
         if (!allDated && !allIndexed) {
@@ -307,7 +311,7 @@ public class MathKernelRegistry {
             return zeroResult(US_REG_Z_ACTUARIAL, netDisbursed, totalPayments, financeCharge, dcc, freq);
         }
 
-        SolveOutput solved = solveNpvZeroPureBigDecimal(flows);
+        SolveOutput solved = solveNpvZeroPureBigDecimal(flows, netDisbursed);
         BigDecimal annualizedExact = solved.rate()
                 .multiply(BigDecimal.valueOf(freq.periodsPerYear()), MC)
                 .multiply(HUNDRED, MC);
@@ -321,6 +325,9 @@ public class MathKernelRegistry {
             PaymentFrequency freq,
             DayCountConvention dcc
     ) {
+        if (rawFlows.size() > MAX_CASH_FLOWS) {
+            throw new IllegalArgumentException("cashFlows exceeds maximum allowed size of " + MAX_CASH_FLOWS);
+        }
         if (rawFlows.stream().anyMatch(cf -> cf.date() == null)) {
             throw new IllegalArgumentException(kernelId + " cash-flow mode requires dates on every cash flow");
         }
@@ -351,7 +358,7 @@ public class MathKernelRegistry {
             return zeroResult(kernelId, netDisbursed, totalPayments, financeCharge, dcc, freq);
         }
 
-        SolveOutput solved = solveNpvZeroPureBigDecimal(flows);
+        SolveOutput solved = solveNpvZeroPureBigDecimal(flows, netDisbursed);
         BigDecimal annualizedExact = solved.rate().multiply(HUNDRED, MC);
         BigDecimal periodicRate = BigDecimalMath.pow(
                 BigDecimal.ONE.add(solved.rate(), MC),
@@ -387,6 +394,7 @@ public class MathKernelRegistry {
             }
         }
 
+        BigDecimal residualTol = scaledResidualTolerance(pvTarget);
         BigDecimal mid = lo;
         BigDecimal residual = BigDecimal.ZERO;
         int iter = 0;
@@ -395,7 +403,7 @@ public class MathKernelRegistry {
             BigDecimal pv = presentValue(pmt, mid, n, firstPeriodFraction, regularFirst);
             residual = pv.subtract(pvTarget, MC);
             if (hi.subtract(lo, MC).compareTo(RATE_TOLERANCE) <= 0
-                    || residual.abs().compareTo(new BigDecimal("1e-12")) <= 0) {
+                    || residual.abs().compareTo(residualTol) <= 0) {
                 break;
             }
             if (residual.compareTo(BigDecimal.ZERO) > 0) {
@@ -431,9 +439,10 @@ public class MathKernelRegistry {
      * Pure BigDecimal bisection solver for arbitrary exponent NPV(r) = sum CF_k * (1 + r)^(-t_k) = 0.
      * Note: NPV(r) is monotonically decreasing for standard lending schedules (negative disbursement followed by positive repayments).
      */
-    private static SolveOutput solveNpvZeroPureBigDecimal(List<IndexedFlow> flows) {
+    private static SolveOutput solveNpvZeroPureBigDecimal(List<IndexedFlow> flows, BigDecimal scaleRef) {
         BigDecimal lo = INITIAL_LO;
         BigDecimal hi = INITIAL_HI;
+        BigDecimal residualTol = scaledResidualTolerance(scaleRef);
 
         while (npv(flows, hi).compareTo(BigDecimal.ZERO) > 0) {
             hi = hi.multiply(BigDecimal.TWO, MC);
@@ -449,7 +458,7 @@ public class MathKernelRegistry {
             mid = lo.add(hi, MC).multiply(HALF, MC);
             residual = npv(flows, mid);
             if (hi.subtract(lo, MC).compareTo(RATE_TOLERANCE) <= 0
-                    || residual.abs().compareTo(new BigDecimal("1e-12")) <= 0) {
+                    || residual.abs().compareTo(residualTol) <= 0) {
                 break;
             }
             if (residual.compareTo(BigDecimal.ZERO) > 0) {
@@ -475,15 +484,36 @@ public class MathKernelRegistry {
         return sum;
     }
 
+    private static BigDecimal scaledResidualTolerance(BigDecimal target) {
+        BigDecimal rel = target.abs().multiply(REL_RESIDUAL_TOL, MC);
+        return rel.compareTo(MIN_RESIDUAL_TOL) < 0 ? MIN_RESIDUAL_TOL : rel;
+    }
+
     private static BigDecimal resolveNetDisbursed(MathKernelRequest req) {
         BigDecimal sanctioned = requirePositive(req.sanctionedAmount(), "sanctionedAmount");
         BigDecimal feesLender = req.feesToLender() != null ? req.feesToLender() : BigDecimal.ZERO;
         BigDecimal fees3p = req.feesThirdPartyViaLender() != null ? req.feesThirdPartyViaLender() : BigDecimal.ZERO;
+        if (feesLender.compareTo(BigDecimal.ZERO) < 0) {
+            throw new IllegalArgumentException("feesToLender must not be negative");
+        }
+        if (fees3p.compareTo(BigDecimal.ZERO) < 0) {
+            throw new IllegalArgumentException("feesThirdPartyViaLender must not be negative");
+        }
         BigDecimal net = sanctioned.subtract(feesLender, MC).subtract(fees3p, MC);
         if (net.compareTo(BigDecimal.ZERO) <= 0) {
             throw new IllegalArgumentException("Net disbursed amount must be strictly positive");
         }
         return net;
+    }
+
+    private static BigDecimal requirePositiveOrDefault(BigDecimal val, String name) {
+        if (val == null) {
+            return BigDecimal.ONE;
+        }
+        if (val.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new IllegalArgumentException(name + " must be strictly positive");
+        }
+        return val;
     }
 
     private static BigDecimal requirePositive(BigDecimal val, String name) {
@@ -496,6 +526,9 @@ public class MathKernelRegistry {
     private static int requirePositiveInt(Integer val, String name) {
         if (val == null || val <= 0) {
             throw new IllegalArgumentException(name + " must be a positive integer");
+        }
+        if (val > MAX_NUMBER_OF_PAYMENTS) {
+            throw new IllegalArgumentException(name + " exceeds maximum allowed value of " + MAX_NUMBER_OF_PAYMENTS);
         }
         return val;
     }

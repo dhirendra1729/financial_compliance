@@ -19,7 +19,9 @@ public final class BigDecimalMath {
     private static final BigDecimal SQRT_2 = sqrt(TWO, WORK_MC);
     private static final BigDecimal INV_SQRT_2 = BigDecimal.ONE.divide(SQRT_2, WORK_MC);
     private static final BigDecimal LN_2 = computeLn2();
+    private static final BigDecimal LN_10 = computeLn10();
     private static final int MAX_SERIES_TERMS = 400;
+    private static final long MAX_EXP10 = 10_000L;
 
     private BigDecimalMath() {}
 
@@ -32,8 +34,12 @@ public final class BigDecimalMath {
         if (x == null || x.compareTo(BigDecimal.ZERO) <= 0) {
             throw new IllegalArgumentException("ln domain error: argument must be strictly positive");
         }
-        BigDecimal m = x.round(WORK_MC);
-        if (m.compareTo(BigDecimal.ONE) == 0) {
+        long exp10 = (long) x.precision() - (long) x.scale() - 1L;
+        if (Math.abs(exp10) > MAX_EXP10) {
+            throw new ArithmeticException("ln argument magnitude out of supported bounds");
+        }
+        BigDecimal m = (exp10 == 0 ? x : x.scaleByPowerOfTen((int) -exp10)).round(WORK_MC);
+        if (exp10 == 0 && m.compareTo(BigDecimal.ONE) == 0) {
             return BigDecimal.ZERO;
         }
 
@@ -47,11 +53,14 @@ public final class BigDecimalMath {
             k--;
         }
 
-        BigDecimal lnM = lnNearOne(m);
-        if (k == 0) {
-            return lnM.round(OUT_MC);
+        BigDecimal result = lnNearOne(m);
+        if (k != 0) {
+            result = result.add(LN_2.multiply(BigDecimal.valueOf(k), WORK_MC), WORK_MC);
         }
-        return lnM.add(LN_2.multiply(BigDecimal.valueOf(k), WORK_MC), WORK_MC).round(OUT_MC);
+        if (exp10 != 0) {
+            result = result.add(LN_10.multiply(BigDecimal.valueOf(exp10), WORK_MC), WORK_MC);
+        }
+        return result.round(OUT_MC);
     }
 
     /**
@@ -137,6 +146,9 @@ public final class BigDecimalMath {
      * Exact integer exponentiation (supports negative exponents) using pure BigDecimal.
      */
     public static BigDecimal powInt(BigDecimal base, int exponent) {
+        if (exponent == Integer.MIN_VALUE || Math.abs(exponent) > 999_999) {
+            throw new IllegalArgumentException("powInt exponent out of supported bounds");
+        }
         if (exponent == 0) {
             return BigDecimal.ONE;
         }
@@ -150,6 +162,12 @@ public final class BigDecimalMath {
     private static BigDecimal computeLn2() {
         // ln(2) = 2 * atanh(1/3)
         return lnNearOne(TWO);
+    }
+
+    private static BigDecimal computeLn10() {
+        // ln(10) = 3 * ln(2) + ln(1.25)
+        return LN_2.multiply(BigDecimal.valueOf(3), WORK_MC)
+                .add(lnNearOne(new BigDecimal("1.25")), WORK_MC);
     }
 
     private static BigDecimal lnNearOne(BigDecimal m) {

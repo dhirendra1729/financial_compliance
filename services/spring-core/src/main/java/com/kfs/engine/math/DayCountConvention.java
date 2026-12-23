@@ -84,25 +84,32 @@ public enum DayCountConvention {
         return dayCount.divide(BD_360, MC);
     }
 
+    private static final int MAX_YEAR_SPAN = 200;
+
     /**
-     * Actual/Actual (ISDA) convention splitting across calendar years.
+     * Actual/Actual (ISDA) convention splitting across calendar years in O(1).
      */
     private static BigDecimal actActFraction(LocalDate start, LocalDate end) {
-        if (start.getYear() == end.getYear()) {
+        int yearSpan = end.getYear() - start.getYear();
+        if (yearSpan > MAX_YEAR_SPAN) {
+            throw new IllegalArgumentException("Date span exceeds maximum supported limit of " + MAX_YEAR_SPAN + " years");
+        }
+        if (yearSpan == 0) {
             BigDecimal denom = start.isLeapYear() ? BD_366 : BD_365;
             return BigDecimal.valueOf(ChronoUnit.DAYS.between(start, end)).divide(denom, MC);
         }
 
-        BigDecimal total = BigDecimal.ZERO;
-        LocalDate cursor = start;
-        while (cursor.getYear() < end.getYear()) {
-            LocalDate nextYearStart = LocalDate.of(cursor.getYear() + 1, 1, 1);
-            BigDecimal denom = cursor.isLeapYear() ? BD_366 : BD_365;
-            total = total.add(BigDecimal.valueOf(ChronoUnit.DAYS.between(cursor, nextYearStart)).divide(denom, MC), MC);
-            cursor = nextYearStart;
+        LocalDate firstYearEnd = LocalDate.of(start.getYear() + 1, 1, 1);
+        BigDecimal startDenom = start.isLeapYear() ? BD_366 : BD_365;
+        BigDecimal total = BigDecimal.valueOf(ChronoUnit.DAYS.between(start, firstYearEnd)).divide(startDenom, MC);
+
+        if (yearSpan > 1) {
+            total = total.add(BigDecimal.valueOf(yearSpan - 1), MC);
         }
+
+        LocalDate lastYearStart = LocalDate.of(end.getYear(), 1, 1);
         BigDecimal endDenom = end.isLeapYear() ? BD_366 : BD_365;
-        total = total.add(BigDecimal.valueOf(ChronoUnit.DAYS.between(cursor, end)).divide(endDenom, MC), MC);
+        total = total.add(BigDecimal.valueOf(ChronoUnit.DAYS.between(lastYearStart, end)).divide(endDenom, MC), MC);
         return total;
     }
 }

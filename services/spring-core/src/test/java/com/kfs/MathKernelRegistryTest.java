@@ -364,4 +364,61 @@ class MathKernelRegistryTest {
         assertEquals(Verdict.INDETERMINATE, indetTrace.verdict());
         assertTrue(indetTrace.missingFields().contains("stated_apr_pct"));
     }
+
+    @Test
+    void testSecurityBoundsAndFractionalTenureFailClosed() {
+        // BigDecimalMath.ln(1e10000) finishes in O(1) and matches 10000 * ln(10)
+        BigDecimal lnHuge = BigDecimalMath.ln(new BigDecimal("1e10000"));
+        BigDecimal expected = BigDecimalMath.ln(BigDecimal.TEN).multiply(BigDecimal.valueOf(10_000), MathContext.DECIMAL128);
+        assertTrue(lnHuge.subtract(expected, MathContext.DECIMAL128).abs().compareTo(new BigDecimal("1e-25")) < 0);
+
+        // BigDecimalMath.ln(1e20000) rejected
+        assertThrows(ArithmeticException.class, () -> BigDecimalMath.ln(new BigDecimal("1e20000")));
+        assertThrows(IllegalArgumentException.class, () -> BigDecimalMath.powInt(BigDecimal.TEN, Integer.MIN_VALUE));
+
+        // DayCountConvention.ACT_ACT extreme span (>200 years) rejected
+        assertThrows(IllegalArgumentException.class, () -> DayCountConvention.ACT_ACT.yearFraction(
+                LocalDate.of(1900, 1, 1), LocalDate.of(2200, 1, 1)));
+
+        // numberOfPayments > 1200 rejected
+        assertThrows(IllegalArgumentException.class, () -> registry.compute(MathKernelRequest.regularSchedule(
+                MathKernelRegistry.RBI_NOMINAL_IRR, new BigDecimal("10000"), BigDecimal.ZERO, BigDecimal.ZERO,
+                new BigDecimal("100"), 1201, PaymentFrequency.MONTHLY, DayCountConvention.ACT_365)));
+
+        // Negative fees rejected
+        assertThrows(IllegalArgumentException.class, () -> registry.compute(MathKernelRequest.regularSchedule(
+                MathKernelRegistry.RBI_NOMINAL_IRR, new BigDecimal("10000"), new BigDecimal("-10"), BigDecimal.ZERO,
+                new BigDecimal("900"), 12, PaymentFrequency.MONTHLY, DayCountConvention.ACT_365)));
+        assertThrows(IllegalArgumentException.class, () -> registry.compute(MathKernelRequest.regularSchedule(
+                MathKernelRegistry.RBI_NOMINAL_IRR, new BigDecimal("10000"), BigDecimal.ZERO, new BigDecimal("-1"),
+                new BigDecimal("900"), 12, PaymentFrequency.MONTHLY, DayCountConvention.ACT_365)));
+
+        // Non-positive firstPeriodFraction rejected
+        assertThrows(IllegalArgumentException.class, () -> registry.compute(MathKernelRequest.irregularFirstPeriod(
+                MathKernelRegistry.US_REG_Z_ACTUARIAL, new BigDecimal("10000"), BigDecimal.ZERO, BigDecimal.ZERO,
+                new BigDecimal("888.49"), 12, PaymentFrequency.MONTHLY, DayCountConvention.ACT_365, BigDecimal.ZERO)));
+        assertThrows(IllegalArgumentException.class, () -> registry.compute(MathKernelRequest.irregularFirstPeriod(
+                MathKernelRegistry.EU_CCD_EFFECTIVE_APR, new BigDecimal("10000"), BigDecimal.ZERO, BigDecimal.ZERO,
+                new BigDecimal("888.49"), 12, PaymentFrequency.MONTHLY, DayCountConvention.ACT_ACT, new BigDecimal("-0.5"))));
+
+        // RuleEvaluator.evalAprIrr with fractional tenure 12.5 returns INDETERMINATE
+        RuleEvaluator evaluator = new RuleEvaluator(new CelLeafEvaluator(), registry, 32, true);
+        RuleNode.AprIrrCheck node = new RuleNode.AprIrrCheck(
+                "frac-tenure", "sanctioned_amount", "fees_to_re", "fees_third_party_via_re",
+                "epi_amount", "tenure_months", "stated_apr_pct", new BigDecimal("0.05"),
+                "RBI_NOMINAL_IRR", "ACT_365", "MONTHLY"
+        );
+        EvaluationContext fracCtx = new EvaluationContext(
+                "CO-1", "NBFC", List.of("MH"), "MH", LocalDate.of(2026, 4, 1),
+                Map.of(
+                        "sanctioned_amount", 10000,
+                        "fees_to_re", 0,
+                        "fees_third_party_via_re", 0,
+                        "epi_amount", 888.49,
+                        "tenure_months", new BigDecimal("12.5"),
+                        "stated_apr_pct", 12.00
+                )
+        );
+        assertEquals(Verdict.INDETERMINATE, evaluator.evaluate(node, fracCtx).verdict());
+    }
 }

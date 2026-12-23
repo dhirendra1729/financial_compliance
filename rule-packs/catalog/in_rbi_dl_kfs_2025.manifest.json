@@ -9,6 +9,7 @@
   "math_kernel_id": "RBI_NOMINAL_IRR",
   "day_count_convention": "ACT_365",
   "effective_date": "2025-11-28",
+  "fact_schema_sha256": "5040303867fb81933476e19412894972288b0a93df44dd5269cd8d03d7853642",
   "rules_count": 2,
   "rules": [
     {

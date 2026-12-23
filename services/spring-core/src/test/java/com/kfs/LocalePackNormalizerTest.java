@@ -32,6 +32,7 @@ class LocalePackNormalizerTest {
         assertEquals(new BigDecimal("1234.56"), LocalePackNormalizer.normalizeDecimal("LOCALE-EU", "€1.234,56"));
         assertEquals(new BigDecimal("1234.56"), LocalePackNormalizer.normalizeDecimal("LOCALE-EU", "1 234,56 EUR"));
         assertEquals(new BigDecimal("1234"), LocalePackNormalizer.normalizeDecimal("LOCALE-EU", "1.234"));
+        assertEquals(new BigDecimal("0.125"), LocalePackNormalizer.normalizeDecimal("LOCALE-EU", "0.125"));
         assertEquals(new BigDecimal("9876.54"), LocalePackNormalizer.normalizeDecimal("LOCALE-GB", "£9,876.54"));
 
         assertNull(LocalePackNormalizer.normalizeDecimal("LOCALE-IN", ""));
@@ -61,6 +62,8 @@ class LocalePackNormalizerTest {
         assertNull(LocalePackNormalizer.normalizeDate("LOCALE-EU", "N/A", null));
         assertThrows(IllegalArgumentException.class, () -> LocalePackNormalizer.normalizeDate("LOCALE-US", "02/30/2026", null));
         assertThrows(IllegalArgumentException.class, () -> LocalePackNormalizer.normalizeDate("LOCALE-EU", "31.02.2026", null));
+        assertThrows(IllegalArgumentException.class, () -> LocalePackNormalizer.normalizeDate("LOCALE-EU", "04.12.2026", "dd.MM.uuuu".repeat(5)));
+        assertThrows(IllegalArgumentException.class, () -> LocalePackNormalizer.normalizeDate("LOCALE-US", "12/04/2026", "MM/dd/uuuu'BAD'"));
     }
 
     @Test

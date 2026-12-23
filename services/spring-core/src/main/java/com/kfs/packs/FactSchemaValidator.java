@@ -1,5 +1,7 @@
 package com.kfs.packs;
 
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.benmanes.caffeine.cache.Cache;
@@ -10,13 +12,18 @@ import com.networknt.schema.JsonSchemaFactory;
 import com.networknt.schema.SpecVersion;
 import com.networknt.schema.ValidationMessage;
 import com.networknt.schema.resource.DisallowSchemaLoader;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
+import java.util.regex.PatternSyntaxException;
 import org.springframework.stereotype.Component;
 
 /**
@@ -35,8 +42,13 @@ public class FactSchemaValidator {
     private static final String DRAFT_2020_12_META = "https://json-schema.org/draft/2020-12/schema";
     private static final Set<String> REF_KEYWORDS = Set.of("$ref", "$dynamicRef", "$recursiveRef");
     private static final int MAX_SCHEMA_DEPTH = 32;
+    private static final int MAX_SCHEMA_BYTES = 64 * 1024;
+    private static final int MAX_SCHEMA_NODES = 1024;
+    private static final int MAX_PATTERN_LENGTH = 256;
 
-    private final ObjectMapper jackson2Mapper = new ObjectMapper();
+    private final ObjectMapper jackson2Mapper = new ObjectMapper()
+            .enable(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY)
+            .enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
     private final JsonSchemaFactory schemaFactory;
     private final JcsCanonicalizer jcsCanonicalizer;
     private final Cache<String, JsonSchema> schemaCache;
@@ -117,11 +129,14 @@ public class FactSchemaValidator {
         if (schemaJson == null || schemaJson.isBlank()) {
             throw new IllegalArgumentException("JSON Schema definition must not be blank");
         }
+        if (schemaJson.getBytes(StandardCharsets.UTF_8).length > MAX_SCHEMA_BYTES) {
+            throw new IllegalArgumentException("FactSchema exceeds maximum allowed size of " + MAX_SCHEMA_BYTES + " bytes");
+        }
         JsonNode root;
         try {
             root = jackson2Mapper.readTree(schemaJson);
         } catch (Exception ex) {
-            throw new IllegalArgumentException("Invalid JSON syntax in FactSchema definition");
+            throw new IllegalArgumentException("Invalid JSON syntax or duplicate key in FactSchema definition");
         }
         if (root == null || !root.isObject()) {
             throw new IllegalArgumentException("FactSchema definition must be a JSON object");
@@ -132,16 +147,19 @@ public class FactSchemaValidator {
                 throw new IllegalArgumentException("FactSchema $schema must target JSON Schema Draft 2020-12");
             }
         }
-        assertNoExternalRefs(root, 0);
+        assertSchemaSafe(root, 0, new int[] {0});
         return root;
     }
 
-    private static void assertNoExternalRefs(JsonNode node, int depth) {
+    private static void assertSchemaSafe(JsonNode node, int depth, int[] nodeCount) {
         if (depth > MAX_SCHEMA_DEPTH) {
             throw new IllegalArgumentException("FactSchema nesting depth exceeds maximum allowed limit of " + MAX_SCHEMA_DEPTH);
         }
         if (node == null) {
             return;
+        }
+        if (++nodeCount[0] > MAX_SCHEMA_NODES) {
+            throw new IllegalArgumentException("FactSchema total node count exceeds maximum allowed limit of " + MAX_SCHEMA_NODES);
         }
         if (node.isObject()) {
             Iterator<Map.Entry<String, JsonNode>> fields = node.fields();
@@ -159,15 +177,96 @@ public class FactSchemaValidator {
                                 "External or remote " + key + " references are forbidden in FactSchema definitions"
                         );
                     }
+                } else if ("pattern".equals(key)) {
+                    if (!val.isTextual()) {
+                        throw new IllegalArgumentException("FactSchema 'pattern' must be a string");
+                    }
+                    assertSafeRegex(val.asText(), "pattern");
+                    assertSchemaSafe(val, depth + 1, nodeCount);
+                } else if ("patternProperties".equals(key)) {
+                    if (!val.isObject()) {
+                        throw new IllegalArgumentException("FactSchema 'patternProperties' must be an object");
+                    }
+                    Iterator<Map.Entry<String, JsonNode>> ppFields = val.fields();
+                    while (ppFields.hasNext()) {
+                        Map.Entry<String, JsonNode> pp = ppFields.next();
+                        assertSafeRegex(pp.getKey(), "patternProperties key");
+                        assertSchemaSafe(pp.getValue(), depth + 2, nodeCount);
+                    }
                 } else {
-                    assertNoExternalRefs(val, depth + 1);
+                    assertSchemaSafe(val, depth + 1, nodeCount);
                 }
             }
         } else if (node.isArray()) {
             for (JsonNode child : node) {
-                assertNoExternalRefs(child, depth + 1);
+                assertSchemaSafe(child, depth + 1, nodeCount);
             }
         }
+    }
+
+    private static void assertSafeRegex(String regex, String label) {
+        if (regex == null || regex.length() > MAX_PATTERN_LENGTH) {
+            throw new IllegalArgumentException("FactSchema " + label + " exceeds max length of " + MAX_PATTERN_LENGTH);
+        }
+        if (hasNestedQuantifiers(regex)) {
+            throw new IllegalArgumentException("FactSchema " + label + " contains unsafe nested quantifiers");
+        }
+        try {
+            Pattern.compile(regex);
+        } catch (PatternSyntaxException ex) {
+            throw new IllegalArgumentException("Invalid regex syntax in FactSchema " + label);
+        }
+    }
+
+    private static boolean hasNestedQuantifiers(String regex) {
+        Deque<Boolean> groupQuantified = new ArrayDeque<>();
+        boolean inCharClass = false;
+        boolean escaped = false;
+        for (int i = 0; i < regex.length(); i++) {
+            char ch = regex.charAt(i);
+            if (escaped) {
+                escaped = false;
+                continue;
+            }
+            if (ch == '\\') {
+                escaped = true;
+                continue;
+            }
+            if (inCharClass) {
+                if (ch == ']') {
+                    inCharClass = false;
+                }
+                continue;
+            }
+            if (ch == '[') {
+                inCharClass = true;
+            } else if (ch == '(') {
+                groupQuantified.push(false);
+            } else if (ch == ')') {
+                boolean innerQuant = !groupQuantified.isEmpty() && groupQuantified.pop();
+                if (i + 1 < regex.length()) {
+                    char next = regex.charAt(i + 1);
+                    boolean outerQuant = next == '+' || next == '*' || next == '{';
+                    if (innerQuant && outerQuant) {
+                        return true;
+                    }
+                    if (outerQuant && !groupQuantified.isEmpty()) {
+                        groupQuantified.pop();
+                        groupQuantified.push(true);
+                    }
+                }
+                if (innerQuant && !groupQuantified.isEmpty()) {
+                    groupQuantified.pop();
+                    groupQuantified.push(true);
+                }
+            } else if (ch == '+' || ch == '*' || ch == '{') {
+                if (!groupQuantified.isEmpty()) {
+                    groupQuantified.pop();
+                    groupQuantified.push(true);
+                }
+            }
+        }
+        return false;
     }
 
     private static Set<String> extractAllowedFields(JsonNode root) {

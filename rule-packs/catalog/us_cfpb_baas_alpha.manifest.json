@@ -9,6 +9,7 @@
   "math_kernel_id": "US_REG_Z_ACTUARIAL",
   "day_count_convention": "ACT_365",
   "effective_date": "2026-01-01",
+  "fact_schema_sha256": "aab2a4a3b5e5d4932e412d847907b1b718663d6859aa7ac48d283bedf9c22a24",
   "rules_count": 2,
   "rules": [
     {

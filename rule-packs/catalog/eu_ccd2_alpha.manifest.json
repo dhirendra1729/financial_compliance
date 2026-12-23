@@ -9,6 +9,7 @@
   "math_kernel_id": "EU_CCD_EFFECTIVE_APR",
   "day_count_convention": "ACT_ACT",
   "effective_date": "2026-11-20",
+  "fact_schema_sha256": "9cf83e9e44f2e4592bdf4471fa5e5f6f9a27155094bb19887c03fb6d2ce64191",
   "rules_count": 2,
   "rules": [
     {

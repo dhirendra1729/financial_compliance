@@ -32,7 +32,9 @@ public final class LocalePackNormalizer {
     public static final String LOCALE_GB = "LOCALE-GB";
 
     private static final Set<String> SUPPORTED_PROFILES = Set.of(LOCALE_IN, LOCALE_US, LOCALE_EU, LOCALE_GB);
-    private static final Pattern EU_GROUPED_DOTS_ONLY = Pattern.compile("^[+-]?\\d{1,3}(\\.\\d{3})+$");
+    private static final Pattern EU_GROUPED_DOTS_ONLY = Pattern.compile("^[+-]?[1-9]\\d{0,2}(\\.\\d{3})+$");
+    private static final Pattern SAFE_DATE_FORMAT = Pattern.compile("^[A-Za-z0-9/\\-., ]+$");
+    private static final int MAX_DATE_FORMAT_LEN = 32;
 
     private static final List<String> US_DATE_PATTERNS = List.of(
             "MM/dd/uuuu",
@@ -88,7 +90,7 @@ public final class LocalePackNormalizer {
         } catch (NumberFormatException ex) {
             throw new IllegalArgumentException("Invalid decimal for " + profile, ex);
         }
-        if (Math.abs(bd.scale()) > 20 || bd.precision() > 38) {
+        if (bd.scale() < -20 || bd.scale() > 20 || bd.precision() > 38) {
             throw new IllegalArgumentException("Extreme BigDecimal scale/precision rejected");
         }
         if (bd.scale() > 4) {
@@ -99,8 +101,9 @@ public final class LocalePackNormalizer {
 
     public static LocalDate normalizeDate(String localeProfile, String raw, String preferredFormat) {
         String profile = normalizeProfile(localeProfile);
+        String validatedPreferredFormat = validatePreferredFormat(preferredFormat);
         if (LOCALE_IN.equals(profile)) {
-            return IndianDataNormalizer.normalizeDate(raw, preferredFormat);
+            return IndianDataNormalizer.normalizeDate(raw, validatedPreferredFormat);
         }
         String trimmed = stripNullMarker(raw);
         if (trimmed == null) {
@@ -115,8 +118,8 @@ public final class LocalePackNormalizer {
         };
 
         List<String> candidates = new ArrayList<>();
-        if (preferredFormat != null && !preferredFormat.isBlank()) {
-            candidates.add(preferredFormat.trim().replace('y', 'u'));
+        if (validatedPreferredFormat != null) {
+            candidates.add(validatedPreferredFormat.replace('y', 'u'));
         }
         for (String pattern : defaults) {
             if (!candidates.contains(pattern)) {
@@ -137,6 +140,17 @@ public final class LocalePackNormalizer {
             }
         }
         throw new IllegalArgumentException("Unparseable date for " + profile);
+    }
+
+    private static String validatePreferredFormat(String preferredFormat) {
+        if (preferredFormat == null || preferredFormat.isBlank()) {
+            return null;
+        }
+        String trimmed = preferredFormat.trim();
+        if (trimmed.length() > MAX_DATE_FORMAT_LEN || !SAFE_DATE_FORMAT.matcher(trimmed).matches()) {
+            throw new IllegalArgumentException("Invalid preferredFormat");
+        }
+        return trimmed;
     }
 
     private static String normalizeProfile(String localeProfile) {

@@ -363,7 +363,25 @@ class Phase1PacksIntegrationTest {
                     expSig, expKeyId, 2
             )));
 
-            // Revoked signing key rejected
+            // Substituting another visible fact_schema_id (same locale/currency, different SHA-256) with valid signature on original schema fails
+            String altSchemaJson = """
+                    {
+                      "$schema": "https://json-schema.org/draft/2020-12/schema",
+                      "type": "object",
+                      "properties": { "other_field": { "type": "string" } }
+                    }
+                    """;
+            FactSchemaRecord altInSchema = registryService.registerFactSchema(new RegisterFactSchemaCommand(
+                    "alt_in_schema_" + runTag, "1.0.0", altSchemaJson, "LOCALE-IN", "INR"
+            ));
+            assertThrows(IllegalArgumentException.class, () -> registryService.registerPack(new RegisterPackCommand(
+                    "IN_RBI_DL_KFS_2025", "1.0.9", "IN", null, "RBI", "INR", "LOCALE-IN",
+                    "RBI_NOMINAL_IRR", "ACT_365", LocalDate.of(2025, 11, 28),
+                    altInSchema.factSchemaId(), inManifestJcs, inManifestSha,
+                    alphaInPack.signatureBase64(), alphaKeyId, 2
+            )));
+
+            // Revoked signing key rejected on registration AND blocks enabling a NEW subscription to a VERIFIED pack
             PackSigningKeyRecord revokedKey = registryService.revokeSigningKey(alphaKeyId);
             assertEquals("REVOKED", revokedKey.status());
             assertThrows(IllegalStateException.class, () -> registryService.registerPack(new RegisterPackCommand(
@@ -372,6 +390,13 @@ class Phase1PacksIntegrationTest {
                     alphaInSchema.factSchemaId(), inManifestJcs, inManifestSha,
                     alphaInPack.signatureBase64(), alphaKeyId, 2
             )));
+            // Delete existing US pack subscription so upsert creates a NEW subscription while pack is still VERIFIED
+            TenantPackSubscriptionRecord existingUsSub = registryService.listSubscriptions(50, 0).stream()
+                    .filter(s -> usPack.packRowId().equals(s.packRowId()))
+                    .findFirst().orElseThrow();
+            assertTrue(registryService.deleteSubscription(existingUsSub.subscriptionId()));
+            assertThrows(IllegalStateException.class,
+                    () -> registryService.upsertSubscription(usPack.packRowId(), true));
 
             // Pack status transition: VERIFIED -> REVOKED blocks reactivation and new enabled subscription
             JurisdictionPackRecord revokedPack = registryService.updatePackStatus(alphaInPack.packRowId(), "REVOKED");

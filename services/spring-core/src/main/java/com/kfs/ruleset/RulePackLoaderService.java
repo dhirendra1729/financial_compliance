@@ -29,6 +29,8 @@ import tools.jackson.databind.ObjectMapper;
 @Service
 public class RulePackLoaderService {
 
+    private static final long MAX_PACK_BYTES = 2L * 1024 * 1024;
+
     private final RuleLifecycleService lifecycleService;
     private final RuleRepository ruleRepository;
     private final ObjectMapper objectMapper;
@@ -59,32 +61,39 @@ public class RulePackLoaderService {
         }
 
         LoaderOptions loaderOptions = new LoaderOptions();
-        loaderOptions.setMaxAliasesForCollections(50);
-        loaderOptions.setCodePointLimit(2 * 1024 * 1024);
+        loaderOptions.setMaxAliasesForCollections(0);
+        loaderOptions.setCodePointLimit((int) MAX_PACK_BYTES);
         loaderOptions.setNestingDepthLimit(32);
         loaderOptions.setAllowDuplicateKeys(false);
         loaderOptions.setAllowRecursiveKeys(false);
         Yaml yaml = new Yaml(new SafeConstructor(loaderOptions));
-        Map<String, Object> pack;
+        Object raw;
         try (InputStream in = openPackStream(yamlPath)) {
-            pack = yaml.load(in);
+            raw = yaml.load(in);
         }
-        if (pack == null || !pack.containsKey("rules")) {
-            throw new IllegalArgumentException("Invalid rule pack YAML: missing 'rules'");
+        if (!(raw instanceof Map<?, ?> pack) || !pack.containsKey("rules")) {
+            throw new IllegalArgumentException("Invalid rule pack YAML: expected mapping with 'rules'");
+        }
+        Object rulesObj = pack.get("rules");
+        if (!(rulesObj instanceof List<?> rawRules)) {
+            throw new IllegalArgumentException("Invalid rule pack YAML: 'rules' must be a list");
         }
 
         String issuer = String.valueOf(pack.get("issuer"));
         String jurisdiction = String.valueOf(pack.get("jurisdiction"));
         String domainPack = String.valueOf(pack.get("domainPack"));
         LocalDate effectiveDate = LocalDate.parse(String.valueOf(pack.get("effectiveDate")));
-        List<Map<String, Object>> rules = (List<Map<String, Object>>) pack.get("rules");
 
         List<RuleVersionRecord> results = new ArrayList<>();
-        for (Map<String, Object> rule : rules) {
+        for (Object ruleObj : rawRules) {
+            if (!(ruleObj instanceof Map<?, ?> rule)) {
+                throw new IllegalArgumentException("Invalid rule pack YAML: each rule entry must be a mapping");
+            }
             String ruleId = String.valueOf(rule.get("ruleId"));
             String title = String.valueOf(rule.get("title"));
             String citationRef = String.valueOf(rule.get("citationRef"));
-            String amendmentType = String.valueOf(rule.getOrDefault("amendmentType", "ORIGINAL"));
+            Object amendmentObj = rule.get("amendmentType");
+            String amendmentType = amendmentObj != null ? String.valueOf(amendmentObj) : "ORIGINAL";
             String sourceText = String.valueOf(rule.get("sourceText"));
             String appJson = objectMapper.writeValueAsString(rule.get("applicabilityAst"));
             String ruleJson = objectMapper.writeValueAsString(rule.get("ruleAst"));
@@ -189,7 +198,10 @@ public class RulePackLoaderService {
                     );
                 }
                 if (Files.isRegularFile(realCandidate)) {
-                    return Files.newInputStream(realCandidate);
+                    if (Files.size(realCandidate) > MAX_PACK_BYTES) {
+                        throw new IllegalArgumentException("Rule pack exceeds maximum allowed size of 2 MiB");
+                    }
+                    return boundedStream(Files.newInputStream(realCandidate), MAX_PACK_BYTES);
                 }
             }
         }
@@ -197,9 +209,44 @@ public class RulePackLoaderService {
         String cpResource = "/rule-packs/" + relUnderRulePacks;
         InputStream cpStream = RulePackLoaderService.class.getResourceAsStream(cpResource);
         if (cpStream != null) {
-            return cpStream;
+            return boundedStream(cpStream, MAX_PACK_BYTES);
         }
         throw new IllegalArgumentException("Rule pack not found under allowlisted rule-packs root: " + yamlPath);
+    }
+
+    private static InputStream boundedStream(InputStream delegate, long maxBytes) {
+        return new InputStream() {
+            private long bytesRead = 0;
+
+            @Override
+            public int read() throws IOException {
+                int b = delegate.read();
+                if (b >= 0) {
+                    bytesRead++;
+                    if (bytesRead > maxBytes) {
+                        throw new IllegalArgumentException("Rule pack exceeds maximum allowed size of 2 MiB");
+                    }
+                }
+                return b;
+            }
+
+            @Override
+            public int read(byte[] buf, int off, int len) throws IOException {
+                int n = delegate.read(buf, off, len);
+                if (n > 0) {
+                    bytesRead += n;
+                    if (bytesRead > maxBytes) {
+                        throw new IllegalArgumentException("Rule pack exceeds maximum allowed size of 2 MiB");
+                    }
+                }
+                return n;
+            }
+
+            @Override
+            public void close() throws IOException {
+                delegate.close();
+            }
+        };
     }
 
     private static String sha256Hex(String input) {
