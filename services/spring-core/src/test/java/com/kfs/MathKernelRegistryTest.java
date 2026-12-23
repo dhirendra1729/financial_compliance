@@ -4,6 +4,12 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.kfs.engine.ast.CelLeafEvaluator;
+import com.kfs.engine.ast.EvaluationContext;
+import com.kfs.engine.ast.RuleEvaluator;
+import com.kfs.engine.ast.RuleNode;
+import com.kfs.engine.ast.TraceNode;
+import com.kfs.engine.ast.Verdict;
 import com.kfs.engine.math.AprCalculator;
 import com.kfs.engine.math.BigDecimalMath;
 import com.kfs.engine.math.CashFlow;
@@ -16,7 +22,9 @@ import java.math.BigDecimal;
 import java.math.MathContext;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.ObjectMapper;
 
 class MathKernelRegistryTest {
 
@@ -197,5 +205,163 @@ class MathKernelRegistryTest {
                 "UNKNOWN_KERNEL", new BigDecimal("1000"), BigDecimal.ZERO, BigDecimal.ZERO,
                 new BigDecimal("100"), 12, PaymentFrequency.MONTHLY, DayCountConvention.ACT_365
         )));
+    }
+
+    @Test
+    void testExactAnalyticalSixDecimalPlaceVectorsAcrossAllKernels() {
+        // Exact analytical payment for P = 10,000, r = 0.01/month, n = 12:
+        // PMT = P * r / (1 - (1 + r)^(-12))
+        MathContext mc = MathContext.DECIMAL128;
+        BigDecimal principal = new BigDecimal("10000");
+        BigDecimal monthlyRate = new BigDecimal("0.01");
+        BigDecimal exactPmt = principal.multiply(monthlyRate, mc)
+                .divide(BigDecimal.ONE.subtract(BigDecimalMath.powInt(BigDecimal.ONE.add(monthlyRate, mc), -12), mc), mc);
+        BigDecimal sixDpTol = new BigDecimal("0.000001");
+        BigDecimal residualTol = new BigDecimal("1e-10");
+
+        // 1. RBI_NOMINAL_IRR: 0.01 * 12 * 100 = 12.000000%
+        MathKernelResult rbi = registry.compute(MathKernelRequest.regularSchedule(
+                MathKernelRegistry.RBI_NOMINAL_IRR, principal, BigDecimal.ZERO, BigDecimal.ZERO,
+                exactPmt, 12, PaymentFrequency.MONTHLY, DayCountConvention.ACT_365));
+        assertTrue(rbi.annualizedRateExact().subtract(new BigDecimal("12.000000"), mc).abs().compareTo(sixDpTol) <= 0,
+                "RBI expected 12.000000, got " + rbi.annualizedRateExact());
+        assertTrue(rbi.residual().abs().compareTo(residualTol) <= 0);
+
+        // 2. US_REG_Z_ACTUARIAL (monthly): 0.01 * 12 * 100 = 12.000000%
+        MathKernelResult regZMonthly = registry.compute(MathKernelRequest.regularSchedule(
+                MathKernelRegistry.US_REG_Z_ACTUARIAL, principal, BigDecimal.ZERO, BigDecimal.ZERO,
+                exactPmt, 12, PaymentFrequency.MONTHLY, DayCountConvention.ACT_365));
+        assertTrue(regZMonthly.annualizedRateExact().subtract(new BigDecimal("12.000000"), mc).abs().compareTo(sixDpTol) <= 0,
+                "Reg Z monthly expected 12.000000, got " + regZMonthly.annualizedRateExact());
+        assertTrue(regZMonthly.residual().abs().compareTo(residualTol) <= 0);
+
+        // 3. US_REG_Z_ACTUARIAL (weekly): exact r = 0.002/week, n = 52 -> 0.002 * 52 * 100 = 10.400000%
+        BigDecimal weeklyRate = new BigDecimal("0.002");
+        BigDecimal weeklyPmt = principal.multiply(weeklyRate, mc)
+                .divide(BigDecimal.ONE.subtract(BigDecimalMath.powInt(BigDecimal.ONE.add(weeklyRate, mc), -52), mc), mc);
+        MathKernelResult regZWeekly = registry.compute(MathKernelRequest.regularSchedule(
+                MathKernelRegistry.US_REG_Z_ACTUARIAL, principal, BigDecimal.ZERO, BigDecimal.ZERO,
+                weeklyPmt, 52, PaymentFrequency.WEEKLY, DayCountConvention.ACT_365));
+        assertTrue(regZWeekly.annualizedRateExact().subtract(new BigDecimal("10.400000"), mc).abs().compareTo(sixDpTol) <= 0,
+                "Reg Z weekly expected 10.400000, got " + regZWeekly.annualizedRateExact());
+        assertTrue(regZWeekly.residual().abs().compareTo(residualTol) <= 0);
+
+        // 4. EU_CCD_EFFECTIVE_APR: ((1.01)^12 - 1) * 100 = 12.6825030132...%
+        BigDecimal expectedEffective = BigDecimalMath.powInt(new BigDecimal("1.01"), 12)
+                .subtract(BigDecimal.ONE, mc)
+                .multiply(new BigDecimal("100"), mc);
+        MathKernelResult eu = registry.compute(MathKernelRequest.regularSchedule(
+                MathKernelRegistry.EU_CCD_EFFECTIVE_APR, principal, BigDecimal.ZERO, BigDecimal.ZERO,
+                exactPmt, 12, PaymentFrequency.MONTHLY, DayCountConvention.ACT_ACT));
+        assertTrue(eu.annualizedRateExact().subtract(expectedEffective, mc).abs().compareTo(sixDpTol) <= 0,
+                "EU expected " + expectedEffective + ", got " + eu.annualizedRateExact());
+        assertTrue(eu.residual().abs().compareTo(residualTol) <= 0);
+
+        // 5. EU_CCD_EFFECTIVE_APR dated XIRR with ACT_365 (non-leap year 2025: 365 days -> 10.000000% exact)
+        MathKernelResult euXirrAct365 = registry.computeEuCcdAprFromCashFlows(
+                List.of(
+                        new CashFlow(LocalDate.of(2025, 1, 1), new BigDecimal("-10000")),
+                        new CashFlow(LocalDate.of(2026, 1, 1), new BigDecimal("11000"))
+                ),
+                DayCountConvention.ACT_365
+        );
+        assertTrue(euXirrAct365.annualizedRateExact().subtract(new BigDecimal("10.000000"), mc).abs().compareTo(sixDpTol) <= 0,
+                "EU XIRR ACT_365 expected 10.000000, got " + euXirrAct365.annualizedRateExact());
+        assertTrue(euXirrAct365.residual().abs().compareTo(residualTol) <= 0);
+
+        // 6. SHARIA_PROFIT_RATE reducing-balance equivalent matches ((1.01)^12 - 1) * 100
+        MathKernelResult sharia = registry.compute(MathKernelRequest.regularSchedule(
+                MathKernelRegistry.SHARIA_PROFIT_RATE, principal, BigDecimal.ZERO, BigDecimal.ZERO,
+                exactPmt, 12, PaymentFrequency.MONTHLY, DayCountConvention.ACT_365));
+        assertTrue(sharia.annualizedRateExact().subtract(expectedEffective, mc).abs().compareTo(sixDpTol) <= 0,
+                "Sharia expected " + expectedEffective + ", got " + sharia.annualizedRateExact());
+        assertTrue(sharia.residual().abs().compareTo(residualTol) <= 0);
+
+        // 7. Flat Sharia profit rate: 1,500 profit on 10,000 over 18 months (1.5 years) = 10.00%
+        assertEquals(new BigDecimal("10.00"), registry.computeFlatShariaProfitRatePercent(
+                new BigDecimal("10000"), new BigDecimal("1500"), 18, PaymentFrequency.MONTHLY));
+    }
+
+    @Test
+    void testRuleEvaluatorBackwardCompatibleAndElevenArgAprIrrCheckJson() throws Exception {
+        ObjectMapper mapper = new ObjectMapper();
+        RuleEvaluator evaluator = new RuleEvaluator(new CelLeafEvaluator(), registry, 32, true);
+
+        // Legacy JSON without kernelId / dayCountConvention / paymentFrequency -> defaults to RBI_NOMINAL_IRR
+        String legacyJson = """
+                {
+                  "op": "APR_IRR_CHECK",
+                  "nodeId": "legacy-apr",
+                  "sanctionedAmountField": "sanctioned_amount",
+                  "feesToReField": "fees_to_re",
+                  "feesThirdPartyViaReField": "fees_third_party_via_re",
+                  "epiAmountField": "epi_amount",
+                  "tenureMonthsField": "tenure_months",
+                  "statedAprField": "stated_apr_pct",
+                  "tolerancePercent": 0.10
+                }
+                """;
+        RuleNode legacyNode = mapper.readValue(legacyJson, RuleNode.class);
+        EvaluationContext rbiCtx = new EvaluationContext(
+                "CO-1", "RBI_NBFC", List.of("MH"), "MH", LocalDate.of(2026, 4, 1),
+                Map.of(
+                        "sanctioned_amount", 20000,
+                        "fees_to_re", 400,
+                        "fees_third_party_via_re", 0,
+                        "epi_amount", 970,
+                        "tenure_months", 24,
+                        "stated_apr_pct", 17.10
+                )
+        );
+        TraceNode legacyTrace = evaluator.evaluate(legacyNode, rbiCtx);
+        assertEquals(Verdict.PASS, legacyTrace.verdict());
+        assertEquals("RBI_NOMINAL_IRR", legacyTrace.observedValues().get("kernelId"));
+        assertEquals("ACT_365", legacyTrace.observedValues().get("dayCountConvention"));
+        assertEquals("MONTHLY", legacyTrace.observedValues().get("paymentFrequency"));
+
+        // 11-arg constructor / JSON with EU_CCD_EFFECTIVE_APR, ACT_ACT, MONTHLY
+        RuleNode.AprIrrCheck elevenArg = new RuleNode.AprIrrCheck(
+                "eu-apr", "sanctioned_amount", "fees_to_re", "fees_third_party_via_re",
+                "epi_amount", "tenure_months", "stated_apr_pct", new BigDecimal("0.05"),
+                "EU_CCD_EFFECTIVE_APR", "ACT_ACT", "MONTHLY"
+        );
+        EvaluationContext euCtx = new EvaluationContext(
+                "CO-EU", "BANK", List.of("DE"), "DE", LocalDate.of(2026, 12, 1),
+                Map.of(
+                        "sanctioned_amount", 10000,
+                        "fees_to_re", 0,
+                        "fees_third_party_via_re", 0,
+                        "epi_amount", 888.49,
+                        "tenure_months", 12,
+                        "stated_apr_pct", 12.68
+                )
+        );
+        TraceNode euTrace = evaluator.evaluate(elevenArg, euCtx);
+        assertEquals(Verdict.PASS, euTrace.verdict());
+        assertEquals("EU_CCD_EFFECTIVE_APR", euTrace.observedValues().get("kernelId"));
+        assertEquals("ACT_ACT", euTrace.observedValues().get("dayCountConvention"));
+
+        // Same rule fails if stated APR uses nominal 12.00% instead of effective 12.68%
+        EvaluationContext euMismatchCtx = new EvaluationContext(
+                "CO-EU", "BANK", List.of("DE"), "DE", LocalDate.of(2026, 12, 1),
+                Map.of(
+                        "sanctioned_amount", 10000,
+                        "fees_to_re", 0,
+                        "fees_third_party_via_re", 0,
+                        "epi_amount", 888.49,
+                        "tenure_months", 12,
+                        "stated_apr_pct", 12.00
+                )
+        );
+        assertEquals(Verdict.FAIL, evaluator.evaluate(elevenArg, euMismatchCtx).verdict());
+
+        // Missing field returns INDETERMINATE with missingFields populated
+        EvaluationContext missingCtx = new EvaluationContext(
+                "CO-EU", "BANK", List.of("DE"), "DE", LocalDate.of(2026, 12, 1),
+                Map.of("sanctioned_amount", 10000)
+        );
+        TraceNode indetTrace = evaluator.evaluate(elevenArg, missingCtx);
+        assertEquals(Verdict.INDETERMINATE, indetTrace.verdict());
+        assertTrue(indetTrace.missingFields().contains("stated_apr_pct"));
     }
 }

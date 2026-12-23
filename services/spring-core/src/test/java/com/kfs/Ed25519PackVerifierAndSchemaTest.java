@@ -14,6 +14,7 @@ import com.kfs.engine.ast.Verdict;
 import com.kfs.packs.Ed25519PackVerifier;
 import com.kfs.packs.FactSchemaValidator;
 import com.kfs.privacy.JcsCanonicalizer;
+import com.kfs.ruleset.RulePackLoaderService;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -24,7 +25,9 @@ import java.time.LocalDate;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.yaml.snakeyaml.error.YAMLException;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -65,6 +68,8 @@ class Ed25519PackVerifierAndSchemaTest {
         assertThrows(IllegalArgumentException.class, () ->
                 verifier.verify("RSA", pubB64, fingerprint, manifestJcs, manifestSha, sigB64));
         assertThrows(IllegalArgumentException.class, () ->
+                verifier.verify("NONE", pubB64, fingerprint, manifestJcs, manifestSha, sigB64));
+        assertThrows(IllegalArgumentException.class, () ->
                 verifier.verify("ed25519", pubB64, fingerprint, manifestJcs, manifestSha, sigB64));
 
         // Non-canonical whitespace rejected
@@ -72,6 +77,31 @@ class Ed25519PackVerifierAndSchemaTest {
         assertThrows(IllegalArgumentException.class, () ->
                 verifier.verify("Ed25519", pubB64, fingerprint, nonCanonical,
                         Ed25519PackVerifier.sha256Hex(nonCanonical), sigB64));
+
+        // Non-canonical key ordering (compact JSON, wrong RFC 8785 lexicographical order) rejected
+        String wrongKeyOrder = "{\"rules_count\":0,\"pack_id\":\"TEST_PACK\",\"pack_version\":\"1.0.0\"}";
+        assertThrows(IllegalArgumentException.class, () ->
+                verifier.verify("Ed25519", pubB64, fingerprint, wrongKeyOrder,
+                        Ed25519PackVerifier.sha256Hex(wrongKeyOrder), sigB64));
+
+        // Tampered manifest bytes rejected (both with original digest and recomputed digest)
+        String tamperedManifestJcs = jcs.canonicalizeJson("""
+                {"pack_version":"1.0.0","pack_id":"TEST_PACK","rules_count":99}
+                """);
+        assertThrows(IllegalArgumentException.class, () ->
+                verifier.verify("Ed25519", pubB64, fingerprint, tamperedManifestJcs, manifestSha, sigB64));
+        assertThrows(IllegalArgumentException.class, () ->
+                verifier.verify("Ed25519", pubB64, fingerprint, tamperedManifestJcs,
+                        Ed25519PackVerifier.sha256Hex(tamperedManifestJcs), sigB64));
+
+        // Unknown / untrusted signing key rejected
+        KeyPair otherKp = kpg.generateKeyPair();
+        String otherPubB64 = Base64.getEncoder().encodeToString(otherKp.getPublic().getEncoded());
+        String otherFingerprint = verifier.computeSpkiFingerprintSha256(otherPubB64);
+        assertThrows(IllegalArgumentException.class, () ->
+                verifier.verify("Ed25519", otherPubB64, otherFingerprint, manifestJcs, manifestSha, sigB64));
+        assertThrows(IllegalArgumentException.class, () ->
+                verifier.verify("Ed25519", pubB64, otherFingerprint, manifestJcs, manifestSha, sigB64));
 
         // Tampered digest / signature / key / blank rejected
         assertThrows(IllegalArgumentException.class, () ->
@@ -106,6 +136,26 @@ class Ed25519PackVerifierAndSchemaTest {
                 }
                 """;
         assertThrows(IllegalArgumentException.class, () -> schemaValidator.validateSchemaDefinition(ssrfFile));
+
+        String ssrfRecursive = """
+                {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "$recursiveRef": "http://169.254.169.254/latest/meta-data/"
+                }
+                """;
+        assertThrows(IllegalArgumentException.class, () -> schemaValidator.validateSchemaDefinition(ssrfRecursive));
+
+        // Excessive nesting depth (>32) rejected
+        StringBuilder deep = new StringBuilder();
+        for (int i = 0; i < 40; i++) {
+            deep.append("{\"properties\":{\"a\":");
+        }
+        deep.append("{\"type\":\"string\"}");
+        for (int i = 0; i < 40; i++) {
+            deep.append("}}");
+        }
+        assertThrows(IllegalArgumentException.class, () -> schemaValidator.validateSchemaDefinition(deep.toString()));
 
         // Local fragment $ref is allowed
         String localRef = """
@@ -209,5 +259,52 @@ class Ed25519PackVerifierAndSchemaTest {
         TraceNode euTrace = evaluator.evaluate(euAst, euCtx);
         assertEquals(Verdict.PASS, euTrace.verdict());
         assertEquals("EU_CCD_EFFECTIVE_APR", euTrace.observedValues().get("kernelId"));
+    }
+
+    @Test
+    void testRulePackLoaderRejectsYamlAliasBombDuplicateKeysAndDeepNesting() throws Exception {
+        RulePackLoaderService loader = new RulePackLoaderService(null, null, objectMapper);
+        Path rulePacksDir = Path.of("../../rule-packs").toRealPath();
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+
+        // 1. Billion-laughs alias expansion bomb (exceeds maxAliasesForCollections=50)
+        Path aliasBomb = rulePacksDir.resolve(".tmp_alias_bomb_" + suffix + ".yaml");
+        String manyAliases = "[" + String.join(", ", java.util.Collections.nCopies(55, "*a")) + "]";
+        String aliasYaml = """
+                issuer: RBI
+                jurisdiction: IN
+                domainPack: TEST
+                effectiveDate: "2026-01-01"
+                a: &a ["x", "x"]
+                rules: %s
+                """.formatted(manyAliases);
+        // 2. Duplicate key (allowDuplicateKeys=false)
+        Path dupKey = rulePacksDir.resolve(".tmp_dup_key_" + suffix + ".yaml");
+        String dupYaml = """
+                issuer: RBI
+                issuer: EVIL
+                rules: []
+                """;
+        // 3. Nesting depth > 32 (nestingDepthLimit=32)
+        Path deepNest = rulePacksDir.resolve(".tmp_deep_" + suffix + ".yaml");
+        String deepYaml = "rules: " + "[".repeat(45) + "1" + "]".repeat(45) + "\n";
+
+        try {
+            Files.writeString(aliasBomb, aliasYaml, StandardCharsets.UTF_8);
+            assertThrows(YAMLException.class, () ->
+                    loader.loadPack(Path.of("rule-packs/" + aliasBomb.getFileName()), false, null, null));
+
+            Files.writeString(dupKey, dupYaml, StandardCharsets.UTF_8);
+            assertThrows(YAMLException.class, () ->
+                    loader.loadPack(Path.of("rule-packs/" + dupKey.getFileName()), false, null, null));
+
+            Files.writeString(deepNest, deepYaml, StandardCharsets.UTF_8);
+            assertThrows(YAMLException.class, () ->
+                    loader.loadPack(Path.of("rule-packs/" + deepNest.getFileName()), false, null, null));
+        } finally {
+            Files.deleteIfExists(aliasBomb);
+            Files.deleteIfExists(dupKey);
+            Files.deleteIfExists(deepNest);
+        }
     }
 }
