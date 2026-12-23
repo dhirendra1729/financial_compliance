@@ -14,9 +14,13 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.compiler.ast_eval import check_citation_grounded
 from app.compiler.irac_compiler import unload_ollama_model
 from app.config import Settings
-from app.extractor.datamarker import apply_randomized_datamarking
+from app.extractor.datamarker import apply_randomized_datamarking, chunk_document_sections
 from app.gateway.dispatcher import DispatchContext, invoke_structured_chat
 
+SINGLE_CHUNK_MAX_CHARS = 12000
+MULTI_CHUNK_MAX_CHARS = 10000
+MULTI_CHUNK_OVERLAP_CHARS = 600
+MULTI_CHUNK_MAX_CHUNKS = 24
 MAX_DYNAMIC_SCHEMA_FIELDS = 64
 MAX_SCHEMA_DESCRIPTION_LEN = 512
 MAX_SCHEMA_DEPTH = 32
@@ -93,6 +97,8 @@ class VerifiedDocumentFacts(BaseModel):
     missing_fields: list[str] = Field(default_factory=list)
     model_used: str | None = None
     schema_fields_used: list[str] | None = None
+    chunks_processed: int = 1
+    truncated: bool = False
 
 
 _EXTRACT_PROMPT_PREAMBLE = """You are an untrusted-document evidence extractor.
@@ -479,6 +485,132 @@ def verify_extracted_envelope(
     )
 
 
+def _values_equivalent(left: Any, right: Any) -> bool:
+    """Compare normalized extracted values across chunks without bool/int aliasing."""
+    if isinstance(left, bool) or isinstance(right, bool):
+        return type(left) is type(right) and left == right
+    if isinstance(left, (int, float)) and isinstance(right, (int, float)):
+        return math.isclose(float(left), float(right), rel_tol=1e-9, abs_tol=1e-6)
+    if isinstance(left, str) and isinstance(right, str):
+        return " ".join(left.strip().split()) == " ".join(right.strip().split())
+    if isinstance(left, list) and isinstance(right, list):
+        if all(isinstance(x, str) for x in left) and all(isinstance(x, str) for x in right):
+            norm_left = sorted(" ".join(x.strip().lower().split()) for x in left)
+            norm_right = sorted(" ".join(x.strip().lower().split()) for x in right)
+            return norm_left == norm_right
+        return left == right
+    return type(left) is type(right) and left == right
+
+
+def _invoke_extract_chunk(
+    *,
+    datamarked_text: str,
+    source_text: str,
+    system_prompt: str,
+    field_specs_map: dict[str, DynamicFieldSpec] | None,
+    settings: Settings,
+    dispatch_context: DispatchContext | None,
+    use_byok: bool,
+) -> VerifiedDocumentFacts:
+    user_msg = (
+        "Extract all grounded compliance fields from the datamarked packet below.\n\n"
+        f"{datamarked_text}"
+    )
+    if use_byok and dispatch_context is not None:
+        content, used_model = invoke_structured_chat(
+            context=dispatch_context,
+            settings=settings,
+            system_prompt=system_prompt,
+            user_prompt=user_msg,
+            keep_alive="2m",
+            timeout_s=settings.request_timeout_seconds,
+            max_tokens=1800,
+        )
+    else:
+        payload = {
+            "model": settings.ollama_model,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_msg},
+            ],
+            "format": "json",
+            "stream": False,
+            "keep_alive": "2m",
+            "options": {
+                "temperature": 0.0,
+                "num_ctx": 8192,
+                "num_predict": 1800,
+            },
+        }
+        resp = httpx.post(
+            f"{settings.ollama_base_url.rstrip('/')}/api/chat",
+            json=payload,
+            timeout=settings.request_timeout_seconds,
+        )
+        resp.raise_for_status()
+        content = resp.json()["message"]["content"]
+        used_model = settings.ollama_model
+
+    parsed_json = json.loads(content)
+    if field_specs_map is not None:
+        dynamic_envelope = _parse_dynamic_envelope(parsed_json, set(field_specs_map.keys()))
+        verified = verify_extracted_envelope(
+            dynamic_envelope, source_text, field_specs=field_specs_map
+        )
+    else:
+        envelope = DocumentExtractionEnvelope.model_validate(parsed_json)
+        verified = verify_extracted_envelope(envelope, source_text)
+    verified.model_used = used_model
+    return verified
+
+
+def _merge_chunk_results(
+    chunk_results: list[VerifiedDocumentFacts],
+    *,
+    schema_fields_used: list[str] | None,
+    truncated: bool,
+) -> VerifiedDocumentFacts:
+    """Merge verified facts deterministically; fail closed on conflicting normalized values."""
+    merged_facts: dict[str, Any] = {}
+    merged_quotes: dict[str, str] = {}
+    conflicted_fields: set[str] = set()
+    unverified_fields: set[str] = set()
+    seen_missing: set[str] = set()
+    model_used: str | None = None
+
+    for result in chunk_results:
+        if model_used is None and result.model_used:
+            model_used = result.model_used
+        unverified_fields.update(result.unverified_fields)
+        seen_missing.update(result.missing_fields)
+
+        for field_name, val in result.facts.items():
+            if field_name in conflicted_fields:
+                continue
+            if field_name not in merged_facts:
+                merged_facts[field_name] = val
+                merged_quotes[field_name] = result.verified_quotes[field_name]
+            elif not _values_equivalent(merged_facts[field_name], val):
+                conflicted_fields.add(field_name)
+                del merged_facts[field_name]
+                merged_quotes.pop(field_name, None)
+                unverified_fields.add(field_name)
+
+    final_unverified = sorted((unverified_fields - set(merged_facts.keys())) | conflicted_fields)
+    final_missing = sorted((seen_missing - set(merged_facts.keys())) | set(final_unverified))
+
+    return VerifiedDocumentFacts(
+        facts=merged_facts,
+        verified_quotes=merged_quotes,
+        unverified_fields=final_unverified,
+        missing_fields=final_missing,
+        model_used=model_used,
+        schema_fields_used=schema_fields_used,
+        chunks_processed=len(chunk_results),
+        truncated=truncated,
+    )
+
+
 def _ollama_extract_sync(
     *,
     raw_document_text: str,
@@ -495,59 +627,62 @@ def _ollama_extract_sync(
         field_specs_map = {spec.name: spec for spec in field_specs_list}
         system_prompt = _build_dynamic_extract_system_prompt(field_specs_list)
 
-    marked = apply_randomized_datamarking(raw_document_text)
     use_byok = dispatch_context is not None and dispatch_context.mode == "BYOK_API"
-    user_msg = (
-        "Extract all grounded compliance fields from the datamarked packet below.\n\n"
-        f"{marked.datamarked_text}"
-    )
+    schema_fields_used = list(field_specs_map.keys()) if field_specs_map is not None else None
     try:
-        if use_byok and dispatch_context is not None:
-            content, used_model = invoke_structured_chat(
-                context=dispatch_context,
-                settings=settings,
+        if len(raw_document_text) <= SINGLE_CHUNK_MAX_CHARS:
+            marked = apply_randomized_datamarking(raw_document_text)
+            verified = _invoke_extract_chunk(
+                datamarked_text=marked.datamarked_text,
+                source_text=raw_document_text,
                 system_prompt=system_prompt,
-                user_prompt=user_msg,
-                keep_alive="2m",
-                timeout_s=settings.request_timeout_seconds,
-                max_tokens=1800,
+                field_specs_map=field_specs_map,
+                settings=settings,
+                dispatch_context=dispatch_context,
+                use_byok=use_byok,
             )
-        else:
-            payload = {
-                "model": settings.ollama_model,
-                "messages": [
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_msg},
-                ],
-                "format": "json",
-                "stream": False,
-                "keep_alive": "2m",
-                "options": {
-                    "temperature": 0.0,
-                    "num_ctx": 8192,
-                    "num_predict": 1800,
-                },
-            }
-            resp = httpx.post(
-                f"{settings.ollama_base_url.rstrip('/')}/api/chat",
-                json=payload,
-                timeout=settings.request_timeout_seconds,
-            )
-            resp.raise_for_status()
-            content = resp.json()["message"]["content"]
-            used_model = settings.ollama_model
+            verified.chunks_processed = 1
+            verified.truncated = False
+            return verified
 
-        parsed_json = json.loads(content)
-        if field_specs_map is not None:
-            dynamic_envelope = _parse_dynamic_envelope(parsed_json, set(field_specs_map.keys()))
-            verified = verify_extracted_envelope(
-                dynamic_envelope, raw_document_text, field_specs=field_specs_map
+        chunks = chunk_document_sections(
+            raw_document_text,
+            max_chunk_chars=MULTI_CHUNK_MAX_CHARS,
+            overlap_chars=MULTI_CHUNK_OVERLAP_CHARS,
+            max_chunks=MULTI_CHUNK_MAX_CHUNKS,
+        )
+        if not chunks:
+            return VerifiedDocumentFacts(
+                facts={},
+                verified_quotes={},
+                unverified_fields=[],
+                missing_fields=sorted(schema_fields_used) if schema_fields_used else [],
+                model_used=settings.ollama_model if not use_byok else None,
+                schema_fields_used=schema_fields_used,
+                chunks_processed=0,
+                truncated=False,
             )
-        else:
-            envelope = DocumentExtractionEnvelope.model_validate(parsed_json)
-            verified = verify_extracted_envelope(envelope, raw_document_text)
-        verified.model_used = used_model
-        return verified
+
+        truncated = bool(raw_document_text[chunks[-1].char_end :].strip())
+        chunk_results: list[VerifiedDocumentFacts] = []
+        for chunk in chunks:
+            chunk_raw_text = raw_document_text[chunk.char_start : chunk.char_end]
+            chunk_verified = _invoke_extract_chunk(
+                datamarked_text=chunk.datamarked_text,
+                source_text=chunk_raw_text,
+                system_prompt=system_prompt,
+                field_specs_map=field_specs_map,
+                settings=settings,
+                dispatch_context=dispatch_context,
+                use_byok=use_byok,
+            )
+            chunk_results.append(chunk_verified)
+
+        return _merge_chunk_results(
+            chunk_results,
+            schema_fields_used=schema_fields_used,
+            truncated=truncated,
+        )
     finally:
         if not use_byok and unload_after and str(settings.ollama_keep_alive) == "0":
             unload_ollama_model(settings)
@@ -561,6 +696,15 @@ async def extract_verified_document_facts(
     dispatch_context: DispatchContext | None = None,
     fact_schema: dict[str, Any] | None = None,
 ) -> VerifiedDocumentFacts:
+    base_timeout = settings.request_timeout_seconds + 5.0
+    if len(raw_document_text) > SINGLE_CHUNK_MAX_CHARS:
+        est_chunks = min(
+            max(1, (len(raw_document_text) // (MULTI_CHUNK_MAX_CHARS - MULTI_CHUNK_OVERLAP_CHARS)) + 1),
+            MULTI_CHUNK_MAX_CHUNKS,
+        )
+        effective_timeout = max(base_timeout, min(est_chunks * settings.request_timeout_seconds, 600.0))
+    else:
+        effective_timeout = base_timeout
     return await asyncio.wait_for(
         asyncio.to_thread(
             _ollama_extract_sync,
@@ -570,6 +714,6 @@ async def extract_verified_document_facts(
             dispatch_context=dispatch_context,
             fact_schema=fact_schema,
         ),
-        timeout=settings.request_timeout_seconds + 5.0,
+        timeout=effective_timeout,
     )
 

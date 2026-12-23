@@ -2,11 +2,36 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
+from datetime import date
 from fractions import Fraction
 from typing import Any
 
 import z3
+
+_ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_MIN_DATE_ORDINAL = date.min.toordinal()
+_MAX_DATE_ORDINAL = date.max.toordinal()
+
+
+def _parse_iso_date_ordinal(raw: Any) -> int | None:
+    if not isinstance(raw, str) or not _ISO_DATE_RE.fullmatch(raw.strip()):
+        return None
+    try:
+        return date.fromisoformat(raw.strip()).toordinal()
+    except (ValueError, OverflowError):
+        return None
+
+
+def _ordinal_to_iso_date(raw: float | int) -> str | None:
+    try:
+        ordinal = int(round(float(raw)))
+    except (ValueError, OverflowError, TypeError):
+        return None
+    if _MIN_DATE_ORDINAL <= ordinal <= _MAX_DATE_ORDINAL:
+        return date.fromordinal(ordinal).isoformat()
+    return None
 
 
 @dataclass(slots=True)
@@ -26,6 +51,8 @@ class Z3VerifyResult:
     witness_model: dict[str, Any]
     regression_witness: dict[str, Any] | None = None
     detail: str = ""
+    solver_coverage: str = "EXACT"  # EXACT | OVER_APPROXIMATED
+    over_approximated_ops: list[str] = field(default_factory=list)
 
 
 @dataclass(slots=True)
@@ -34,6 +61,8 @@ class MaxSmtRemediationResult:
     recommended_changes: dict[str, dict[str, Any]]
     remediated_facts: dict[str, Any]
     detail: str = ""
+    solver_coverage: str = "EXACT"  # EXACT | OVER_APPROXIMATED
+    over_approximated_ops: list[str] = field(default_factory=list)
 
 
 class _AstZ3Compiler:
@@ -44,6 +73,8 @@ class _AstZ3Compiler:
         self.strings: dict[str, z3.SeqRef] = {}
         self.presences: dict[str, z3.BoolRef] = {}
         self.bools: dict[str, z3.BoolRef] = {}
+        self.date_fields: set[str] = set()
+        self.over_approximated_ops: set[str] = set()
 
     def _real(self, field_path: str) -> z3.ArithRef:
         if field_path not in self.reals:
@@ -133,6 +164,7 @@ class _AstZ3Compiler:
             elif cmp_op == "LTE":
                 cmp_expr = left_var <= right_expr
             else:
+                self.over_approximated_ops.add("UNSUPPORTED_CMP")
                 cmp_expr = self._bool(f"unsupported_cmp_{node_id}")
             return z3.And(present_guard, cmp_expr)
 
@@ -152,31 +184,93 @@ class _AstZ3Compiler:
         if op == "DATE_WITHIN_DAYS":
             later_fp = node["laterFieldPath"]
             earlier_fp = node["earlierFieldPath"]
+            self.date_fields.add(later_fp)
+            self.date_fields.add(earlier_fp)
             min_days = int(node.get("minDays", 0))
             max_days = int(node.get("maxDays", 36500))
-            diff = self._real(later_fp) - self._real(earlier_fp)
+            later_var = self._real(later_fp)
+            earlier_var = self._real(earlier_fp)
+            diff = later_var - earlier_var
             return z3.And(
                 self._present(later_fp),
                 self._present(earlier_fp),
+                later_var >= z3.RealVal(_MIN_DATE_ORDINAL),
+                later_var <= z3.RealVal(_MAX_DATE_ORDINAL),
+                earlier_var >= z3.RealVal(_MIN_DATE_ORDINAL),
+                earlier_var <= z3.RealVal(_MAX_DATE_ORDINAL),
                 diff >= z3.RealVal(min_days),
                 diff <= z3.RealVal(max_days),
             )
 
         if op == "APR_IRR_CHECK":
+            self.over_approximated_ops.add("APR_IRR_CHECK")
             stated_fp = node.get("statedAprField") or "stated_apr_percent"
             tol_raw = node.get("tolerancePercent", 0.25)
             tol = self._to_real_val(tol_raw)
             implied_var = self._real(f"__implied_apr::{node_id}")
             stated_var = self._real(stated_fp)
-            return z3.And(
+            constraints: list[z3.BoolRef] = [
                 self._present(stated_fp),
                 stated_var >= 0,
                 implied_var >= 0,
                 stated_var >= implied_var - tol,
                 stated_var <= implied_var + tol,
-            )
+            ]
+
+            sanctioned_fp = node.get("sanctionedAmountField")
+            epi_fp = node.get("epiAmountField")
+            tenure_fp = node.get("tenureMonthsField")
+            if sanctioned_fp and epi_fp and tenure_fp:
+                fees_re_fp = node.get("feesToReField")
+                fees_3p_fp = node.get("feesThirdPartyViaReField")
+                fees_re_expr: z3.ArithRef = (
+                    z3.If(self._present(fees_re_fp), self._real(fees_re_fp), z3.RealVal(0))
+                    if fees_re_fp
+                    else z3.RealVal(0)
+                )
+                fees_3p_expr: z3.ArithRef = (
+                    z3.If(self._present(fees_3p_fp), self._real(fees_3p_fp), z3.RealVal(0))
+                    if fees_3p_fp
+                    else z3.RealVal(0)
+                )
+                sanctioned_var = self._real(sanctioned_fp)
+                epi_var = self._real(epi_fp)
+                tenure_var = self._real(tenure_fp)
+                net_disbursed = sanctioned_var - fees_re_expr - fees_3p_expr
+                total_cost = epi_var * tenure_var - net_disbursed
+                denom = net_disbursed * tenure_var
+
+                # Sound over-approximation for equal-installment amortizing APR:
+                # flat_rate = 1200 * total_cost / (net_disbursed * tenure)
+                # Always satisfies: flat_rate <= APR <= 2 * flat_rate (2n/(n+1) < 2 for all n >= 1, r > 0).
+                bound_expr = z3.And(
+                    z3.Implies(
+                        z3.And(net_disbursed > 0, tenure_var > 0, total_cost <= 0),
+                        implied_var == 0,
+                    ),
+                    z3.Implies(
+                        z3.And(net_disbursed > 0, tenure_var > 0, total_cost > 0),
+                        z3.And(
+                            implied_var * denom >= z3.RealVal(1200) * total_cost,
+                            implied_var * denom <= z3.RealVal(2400) * total_cost,
+                        ),
+                    ),
+                )
+                constraints.append(
+                    z3.Implies(
+                        z3.And(
+                            self._present(sanctioned_fp),
+                            self._present(epi_fp),
+                            self._present(tenure_fp),
+                        ),
+                        bound_expr,
+                    )
+                )
+
+            return z3.And(*constraints)
 
         if op == "SET_DIFF_EMPTY":
+            self.over_approximated_ops.add("SET_DIFF_EMPTY")
             src = node.get("sourceSetField") or "source_set"
             base = node.get("baselineSetField") or "baseline_set"
             return z3.And(
@@ -185,6 +279,7 @@ class _AstZ3Compiler:
                 self._bool(f"set_diff_empty::{node_id}"),
             )
 
+        self.over_approximated_ops.add("CEL_LEAF" if op in (None, "CEL_LEAF") else f"UNKNOWN_OP:{op}")
         return self._bool(f"cel::{node_id}")
 
     def compile_rule_obligation(self, spec: RuleAstSpec) -> z3.BoolRef:
@@ -202,6 +297,11 @@ class _AstZ3Compiler:
             val = model.eval(sym, model_completion=False)
             if z3.is_rational_value(val):
                 frac = Fraction(val.numerator_as_long(), val.denominator_as_long())
+                if fp in self.date_fields:
+                    iso_val = _ordinal_to_iso_date(float(frac))
+                    if iso_val is not None:
+                        out[fp] = iso_val
+                        continue
                 out[fp] = round(float(frac), 4)
         for fp, sym in sorted(self.strings.items()):
             val = model.eval(sym, model_completion=False)
@@ -239,6 +339,8 @@ def verify_rules_consistency(
         rule_exprs.append((track, expr))
 
     check_res = solver.check()
+    over_approx = sorted(compiler.over_approximated_ops)
+    coverage = "OVER_APPROXIMATED" if over_approx else "EXACT"
     if check_res == z3.unsat:
         core_names = []
         for c in solver.unsat_core():
@@ -251,6 +353,8 @@ def verify_rules_consistency(
             conflicting_rule_ids=deduped,
             witness_model={},
             detail=f"Conflicting constraints among rules: {', '.join(deduped)}",
+            solver_coverage=coverage,
+            over_approximated_ops=over_approx,
         )
     if check_res != z3.sat:
         return Z3VerifyResult(
@@ -259,6 +363,8 @@ def verify_rules_consistency(
             conflicting_rule_ids=[],
             witness_model={},
             detail=f"Z3 solver returned {check_res}",
+            solver_coverage=coverage,
+            over_approximated_ops=over_approx,
         )
 
     witness = compiler.extract_model(solver.model())
@@ -277,6 +383,8 @@ def verify_rules_consistency(
         diff_solver.add(z3.Not(z3.And(*cand_exprs)))
         if diff_solver.check() == z3.sat:
             regression_witness = compiler.extract_model(diff_solver.model())
+        over_approx = sorted(compiler.over_approximated_ops)
+        coverage = "OVER_APPROXIMATED" if over_approx else "EXACT"
 
     return Z3VerifyResult(
         status="SAT",
@@ -286,6 +394,8 @@ def verify_rules_consistency(
         regression_witness=regression_witness,
         detail="Rule set is jointly consistent (SAT)."
         + (" Formal baseline->candidate divergence witness discovered." if regression_witness else ""),
+        solver_coverage=coverage,
+        over_approximated_ops=over_approx,
     )
 
 
@@ -303,6 +413,9 @@ def compute_maxsmt_remediation(
     for spec in rules:
         opt.add(compiler.compile_rule_obligation(spec))
 
+    over_approx = sorted(compiler.over_approximated_ops)
+    coverage = "OVER_APPROXIMATED" if over_approx else "EXACT"
+
     # Populate solver awareness of fields present in current_facts
     deltas: list[z3.ArithRef] = []
     for fp, raw_val in current_facts.items():
@@ -311,6 +424,28 @@ def compute_maxsmt_remediation(
         opt.add(compiler._present(fp))
 
         if isinstance(raw_val, bool):
+            continue
+        if fp in compiler.date_fields and isinstance(raw_val, str):
+            ordinal = _parse_iso_date_ordinal(raw_val)
+            if ordinal is None:
+                if fp in immutable:
+                    return MaxSmtRemediationResult(
+                        status="UNSAT",
+                        recommended_changes={},
+                        remediated_facts=dict(current_facts),
+                        detail=f"Invalid ISO date for immutable field '{fp}'.",
+                        solver_coverage=coverage,
+                        over_approximated_ops=over_approx,
+                    )
+                continue
+            var = compiler._real(fp)
+            cur = z3.RealVal(ordinal)
+            if fp in immutable:
+                opt.add(var == cur)
+            else:
+                opt.add_soft(var == cur, weight=100, id="preserve_fields")
+                delta = z3.If(var >= cur, var - cur, cur - var)
+                deltas.append(delta)
             continue
         if isinstance(raw_val, (int, float)):
             var = compiler._real(fp)
@@ -346,6 +481,8 @@ def compute_maxsmt_remediation(
             recommended_changes={},
             remediated_facts=dict(current_facts),
             detail="No valid remediation exists given immutable constraints and active rules.",
+            solver_coverage=coverage,
+            over_approximated_ops=over_approx,
         )
     if res != z3.sat:
         return MaxSmtRemediationResult(
@@ -353,6 +490,8 @@ def compute_maxsmt_remediation(
             recommended_changes={},
             remediated_facts=dict(current_facts),
             detail=f"MaxSMT optimizer returned {res}",
+            solver_coverage=coverage,
+            over_approximated_ops=over_approx,
         )
 
     model = opt.model()
@@ -385,4 +524,6 @@ def compute_maxsmt_remediation(
             if not changes
             else f"Found minimal remediation touching {len(changes)} field(s)."
         ),
+        solver_coverage=coverage,
+        over_approximated_ops=over_approx,
     )

@@ -450,6 +450,8 @@ class SolverVerifyResponse(BaseModel):
     witnessModel: dict[str, Any]
     regressionWitness: dict[str, Any] | None = None
     detail: str
+    solverCoverage: str = "EXACT"
+    overApproximatedOps: list[str] = Field(default_factory=list)
 
 
 class SolverRemediateRequest(BaseModel):
@@ -465,6 +467,8 @@ class SolverRemediateResponse(BaseModel):
     recommendedChanges: dict[str, dict[str, Any]]
     remediatedFacts: dict[str, Any]
     detail: str
+    solverCoverage: str = "EXACT"
+    overApproximatedOps: list[str] = Field(default_factory=list)
 
 
 def _to_specs(items: list[SolverRuleAstInput] | None) -> list[RuleAstSpec] | None:
@@ -517,6 +521,8 @@ async def verify_solver_rules(
         witnessModel=res.witness_model,
         regressionWitness=res.regression_witness,
         detail=res.detail,
+        solverCoverage=res.solver_coverage,
+        overApproximatedOps=res.over_approximated_ops,
     )
 
 
@@ -553,6 +559,8 @@ async def remediate_solver_facts(
         recommendedChanges=res.recommended_changes,
         remediatedFacts=res.remediated_facts,
         detail=res.detail,
+        solverCoverage=res.solver_coverage,
+        overApproximatedOps=res.over_approximated_ops,
     )
 
 
@@ -586,6 +594,7 @@ class AssistantSynthesizeRequest(BaseModel):
     use_llm: bool = Field(default=False, alias="useLlm")
     chunks: list[AssistantChunkInput] = Field(default_factory=list)
     history: list[AssistantChatTurn] = Field(default_factory=list)
+    known_rule_ids: list[str] | None = Field(default=None, alias="knownRuleIds")
 
 
 class AssistantCitationDto(BaseModel):
@@ -644,6 +653,7 @@ async def synthesize_assistant_answer(
                 True,
                 dispatch_ctx,
                 history_dicts,
+                req.known_rule_ids,
             )
     else:
         res = synthesize_grounded_answer(
@@ -653,6 +663,7 @@ async def synthesize_assistant_answer(
             settings=settings,
             use_llm=False,
             history=history_dicts,
+            known_rule_ids=req.known_rule_ids,
         )
 
     return AssistantSynthesizeResponse(

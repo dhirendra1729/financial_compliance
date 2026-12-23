@@ -11,7 +11,78 @@ from app.gateway.dispatcher import DispatchContext, LlmGatewayError, invoke_stru
 
 _CIT_PATTERN = re.compile(r"\[CIT:([A-Za-z0-9_.:-]+)\]")
 _SHORT_CIT_PATTERN = re.compile(r"\[(?:CIT:)?S(\d+)\]", re.IGNORECASE)
-_RULE_TOKEN_PATTERN = re.compile(r"\b(?:RBI_KFS|KFS-RULE-\d+|MH_MLA_[A-Z0-9_]+|MH_SHOPS_[A-Z0-9_]+|ITEST_[A-Z0-9_]+)\b")
+_LEGACY_RULE_PREFIX_PATTERN = re.compile(
+    r"(?<![A-Za-z0-9_-])(?:"
+    r"RBI_KFS(?:_[A-Z0-9]+)*|"
+    r"KFS-RULE-\d+|"
+    r"MH_MLA_[A-Z0-9_]+|"
+    r"MH_SHOPS_[A-Z0-9_]+|"
+    r"ITEST_[A-Z0-9_]+|"
+    r"US_CFPB_[A-Z0-9_]+|"
+    r"EU_CCD2?_[A-Z0-9_]+"
+    r")(?![A-Za-z0-9_-])"
+)
+_GENERIC_RULE_TOKEN_PATTERN = re.compile(
+    r"(?<![A-Za-z0-9_-])(?=[A-Z0-9_-]*\d)[A-Z]{2,}(?:[-_][A-Z0-9]+){2,}(?![A-Za-z0-9_-])"
+)
+_COMPLIANCE_ASSERTION_PATTERN = re.compile(
+    r"(?:"
+    r"(?:₹|\$|€|£)\s*\d|"
+    r"\b(?:Rs\.?|INR|USD|EUR|GBP)\s*\d|"
+    r"\d+(?:\.\d+)?\s*(?:%|bps\b|basis\s+points?\b|percent\b|days?\b|months?\b|years?\b|hours?\b|"
+    r"APR\b|fee\b|fees\b|penalty\b|penalties\b|cap\b|caps\b|limit\b|limits\b|installments?\b|EMIs?\b|EPIs?\b)|"
+    r"\b(?:APR|fee|fees|penalty|penalties|cap|caps|limit|limits|interest|rate|minimum|maximum|max|min|"
+    r"cooling[- ]off|withdrawal|validity|tenure|threshold)\b[^.!?\n]{0,24}\d"
+    r")",
+    re.IGNORECASE,
+)
+
+
+def _extract_rule_tokens(
+    answer_text: str,
+    known_rule_ids: list[str] | None = None,
+) -> list[str]:
+    """Detect tenant/catalog rule IDs and structured regulatory code tokens outside [CIT:...] tags."""
+    scrubbed = _CIT_PATTERN.sub(" ", answer_text)
+    found: list[str] = []
+    seen: set[str] = set()
+
+    def _record(token: str) -> None:
+        if token and token not in seen:
+            seen.add(token)
+            found.append(token)
+
+    if known_rule_ids:
+        candidates = sorted(
+            {rid.strip() for rid in known_rule_ids if isinstance(rid, str) and rid.strip()},
+            key=len,
+            reverse=True,
+        )
+        if candidates:
+            pattern = re.compile(
+                r"(?<![A-Za-z0-9_-])(?:"
+                + "|".join(re.escape(c) for c in candidates)
+                + r")(?![A-Za-z0-9_-])"
+            )
+            for match in pattern.findall(scrubbed):
+                _record(match)
+
+    for match in _LEGACY_RULE_PREFIX_PATTERN.findall(scrubbed):
+        _record(match)
+    for match in _GENERIC_RULE_TOKEN_PATTERN.findall(scrubbed):
+        _record(match)
+    return found
+
+
+def _has_compliance_assertion(
+    answer_text: str,
+    known_rule_ids: list[str] | None = None,
+) -> bool:
+    """Return True if answer text mentions any rule token or numeric compliance threshold."""
+    if _extract_rule_tokens(answer_text, known_rule_ids):
+        return True
+    scrubbed = _CIT_PATTERN.sub(" ", answer_text)
+    return _COMPLIANCE_ASSERTION_PATTERN.search(scrubbed) is not None
 
 
 @dataclass(slots=True)
@@ -54,17 +125,26 @@ def validate_citations(
     chunks: list[RetrievedChunkInput],
     *,
     allow_uncited_followup: bool = False,
+    known_rule_ids: list[str] | None = None,
 ) -> tuple[bool, str | None, list[str]]:
     """Verify every [CIT:<chunkId>] and rule token in answer_text maps strictly to retrieved chunks."""
     if "[UNGROUNDED]" in answer_text:
         return False, "INSUFFICIENT_GROUNDED_EVIDENCE", []
 
-    if not chunks and not allow_uncited_followup:
+    # Never bypass citation checks when new chunks were retrieved or when the reply asserts
+    # any rule token or numeric compliance threshold (e.g. %, currency, days, APR, fee, penalty, cap, limit).
+    effective_allow_uncited = (
+        allow_uncited_followup
+        and (not chunks)
+        and (not _has_compliance_assertion(answer_text, known_rule_ids))
+    )
+
+    if not chunks and not effective_allow_uncited:
         return False, "NO_APPLICABLE_GROUNDED_CHUNKS", []
 
     chunk_map = {c.chunk_id: c for c in chunks}
     cited_ids = _CIT_PATTERN.findall(answer_text)
-    if not cited_ids and not allow_uncited_followup:
+    if not cited_ids and not effective_allow_uncited:
         return False, "MISSING_CITATION_TAGS", []
 
     deduped_ids: list[str] = []
@@ -77,8 +157,8 @@ def validate_citations(
             deduped_ids.append(cid)
 
     allowed_rule_ids = {c.rule_id for c in chunks if c.rule_id}
-    if not allow_uncited_followup:
-        for rule_tok in _RULE_TOKEN_PATTERN.findall(answer_text):
+    if not effective_allow_uncited:
+        for rule_tok in _extract_rule_tokens(answer_text, known_rule_ids):
             if rule_tok not in allowed_rule_ids:
                 return False, f"UNRETRIEVED_RULE_CITATION:{rule_tok}", []
 
@@ -167,6 +247,7 @@ def synthesize_grounded_answer(
     use_llm: bool = False,
     dispatch_context: DispatchContext | None = None,
     history: list[dict[str, str]] | None = None,
+    known_rule_ids: list[str] | None = None,
 ) -> SynthesisResult:
     """Synthesize a human-readable, citation-checked compliance reply across multi-turn chat history."""
     clean_history = [
@@ -246,12 +327,17 @@ def synthesize_grounded_answer(
         candidate_answer,
         chunks,
         allow_uncited_followup=bool(clean_history) and model_used != "deterministic-extractive",
+        known_rule_ids=known_rule_ids,
     )
     if not ok:
         # Fail closed when LLM hallucinations occur; fall back cleanly to extractive citations when chunks exist.
         if model_used != "deterministic-extractive" and chunks:
             fallback_ans = _synthesize_extractive(question, as_of_date, chunks)
-            fb_ok, fb_reason, fb_ids = validate_citations(fallback_ans, chunks)
+            fb_ok, fb_reason, fb_ids = validate_citations(
+                fallback_ans,
+                chunks,
+                known_rule_ids=known_rule_ids,
+            )
             if fb_ok:
                 candidate_answer = fallback_ans
                 cited_ids = fb_ids
