@@ -70,6 +70,26 @@ class Settings(BaseSettings):
     )
     request_timeout_seconds: float = Field(default=60.0, alias="LLM_REQUEST_TIMEOUT_S")
     token_budget_per_call: int = Field(default=6000, alias="LLM_TOKEN_BUDGET")
+    local_inference_concurrency: int = Field(
+        default=1,
+        ge=1,
+        alias="LOCAL_INFERENCE_CONCURRENCY",
+    )
+    byok_inference_concurrency: int = Field(
+        default=8,
+        ge=1,
+        alias="BYOK_INFERENCE_CONCURRENCY",
+    )
+    solver_timeout_seconds: float = Field(
+        default=30.0,
+        gt=0,
+        alias="SOLVER_TIMEOUT_SECONDS",
+    )
+    max_upload_bytes: int = Field(
+        default=20 * 1024 * 1024,
+        ge=1,
+        alias="MAX_UPLOAD_BYTES",
+    )
 
     @model_validator(mode="after")
     def _validate_internal_service_token(self) -> "Settings":

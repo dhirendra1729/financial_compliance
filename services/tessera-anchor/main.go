@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -21,11 +22,19 @@ func main() {
 	origin := envOrDefault("TESSERA_ORIGIN", anchor.DefaultOrigin)
 	skey := os.Getenv("TESSERA_NOTE_SIGNER_KEY")
 	vkey := os.Getenv("TESSERA_NOTE_VERIFIER_KEY")
+	authToken := strings.TrimSpace(os.Getenv("TESSERA_AUTH_TOKEN"))
+	allowDevNoAuth := strings.EqualFold(strings.TrimSpace(os.Getenv("TESSERA_ALLOW_DEV_NO_AUTH")), "true") ||
+		strings.EqualFold(strings.TrimSpace(os.Getenv("TESSERA_ENV")), "dev")
+
+	if authToken == "" && !allowDevNoAuth {
+		log.Fatal("TESSERA_AUTH_TOKEN is required (set TESSERA_ALLOW_DEV_NO_AUTH=true or TESSERA_ENV=dev only for local development)")
+	}
 
 	svc, err := anchor.Open(ctx, dataDir, origin, skey, vkey)
 	if err != nil {
 		log.Fatalf("failed to open tessera log: %v", err)
 	}
+	svc.SetAuth(authToken, allowDevNoAuth)
 	defer func() {
 		shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancelShutdown()
@@ -39,6 +48,9 @@ func main() {
 		Addr:              ":" + port,
 		Handler:           mux,
 		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       60 * time.Second,
 	}
 
 	go func() {
@@ -48,7 +60,7 @@ func main() {
 		_ = srv.Shutdown(shutdownCtx)
 	}()
 
-	log.Printf("tessera-anchor listening on :%s (origin=%s dataDir=%s)", port, origin, dataDir)
+	log.Printf("tessera-anchor listening on :%s (origin=%s dataDir=%s authEnabled=%t)", port, origin, dataDir, authToken != "")
 	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		log.Fatalf("http server error: %v", err)
 	}

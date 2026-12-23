@@ -3,6 +3,7 @@ package anchor
 import (
 	"context"
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -23,7 +24,11 @@ import (
 	"golang.org/x/mod/sumdb/note"
 )
 
-const DefaultOrigin = "kfs.audit.log"
+const (
+	DefaultOrigin     = "kfs.audit.log"
+	AuthHeaderName    = "X-Tessera-Token"
+	maxEntryBodyBytes = int64(64 << 10) // 64 KiB cap for leaf metadata payloads
+)
 
 // LeafRecord is the canonical, PII-free metadata anchored into Tessera.
 type LeafRecord struct {
@@ -64,14 +69,23 @@ type InclusionProofResult struct {
 
 // Service manages a POSIX-backed Tessera v1.0 transparency log and C2SP checkpoint signer.
 type Service struct {
-	origin      string
-	verifierKey string
-	verifier    note.Verifier
-	appender    *tessera.Appender
-	reader      tessera.LogReader
-	awaiter     *tessera.PublicationAwaiter
-	shutdownFn  func(context.Context) error
-	addMu       sync.Mutex
+	origin         string
+	verifierKey    string
+	verifier       note.Verifier
+	appender       *tessera.Appender
+	reader         tessera.LogReader
+	awaiter        *tessera.PublicationAwaiter
+	shutdownFn     func(context.Context) error
+	addMu          sync.Mutex
+	authToken      string
+	allowDevNoAuth bool
+}
+
+// SetAuth configures shared-secret authentication for privileged write endpoints.
+// When token is empty, requests fail closed unless allowDevNoAuth is explicitly true.
+func (s *Service) SetAuth(token string, allowDevNoAuth bool) {
+	s.authToken = strings.TrimSpace(token)
+	s.allowDevNoAuth = allowDevNoAuth
 }
 
 // Open initializes (or reopens) the POSIX Tessera log and Ed25519 note signer at dataDir.
@@ -136,6 +150,11 @@ func loadOrCreateKeys(dataDir, origin, skeyEnv, vkeyEnv string) (string, string,
 
 	if sb, err := os.ReadFile(sPath); err == nil {
 		if vb, errV := os.ReadFile(vPath); errV == nil {
+			if info, statErr := os.Stat(sPath); statErr == nil && info.Mode().Perm()&0o077 != 0 {
+				if chmodErr := os.Chmod(sPath, 0o600); chmodErr != nil {
+					return "", "", fmt.Errorf("enforce 0600 permissions on signer key: %w", chmodErr)
+				}
+			}
 			return strings.TrimSpace(string(sb)), strings.TrimSpace(string(vb)), nil
 		}
 	}
@@ -284,9 +303,15 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 		})
 	})
 
-	mux.HandleFunc("POST /v1/entries", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST /v1/entries", s.requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		r.Body = http.MaxBytesReader(w, r.Body, maxEntryBodyBytes)
 		var leaf LeafRecord
 		if err := json.NewDecoder(r.Body).Decode(&leaf); err != nil {
+			var maxBytesErr *http.MaxBytesError
+			if errors.As(err, &maxBytesErr) {
+				writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "request body too large"})
+				return
+			}
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
 		}
@@ -296,7 +321,7 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 			return
 		}
 		writeJSON(w, http.StatusCreated, receipt)
-	})
+	}))
 
 	mux.HandleFunc("GET /v1/checkpoint", func(w http.ResponseWriter, r *http.Request) {
 		snap, err := s.LatestCheckpoint(r.Context())
@@ -336,6 +361,34 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = w.Write(raw)
 	})
+}
+
+func (s *Service) isAuthorized(r *http.Request) bool {
+	if s.authToken == "" {
+		return s.allowDevNoAuth
+	}
+	candidate := strings.TrimSpace(r.Header.Get(AuthHeaderName))
+	if candidate == "" {
+		authHeader := strings.TrimSpace(r.Header.Get("Authorization"))
+		if len(authHeader) > 7 && strings.EqualFold(authHeader[:7], "Bearer ") {
+			candidate = strings.TrimSpace(authHeader[7:])
+		}
+	}
+	if candidate == "" {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(candidate), []byte(s.authToken)) == 1
+}
+
+func (s *Service) requireAuth(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !s.isAuthorized(r) {
+			w.Header().Set("WWW-Authenticate", `Bearer realm="tessera-anchor"`)
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+			return
+		}
+		next(w, r)
+	}
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {

@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import hmac
+import tempfile
 from contextlib import asynccontextmanager
-from pathlib import Path
+from email.parser import BytesParser
+from email.policy import default as email_default_policy
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request, status
@@ -40,8 +44,24 @@ from app.solver.z3_verifier import (
     verify_rules_consistency,
 )
 
-# 16 GB laptop rule: never overlap Docling/PyTorch allocations and Ollama 7B VRAM usage.
-INFERENCE_SEMAPHORE = asyncio.Semaphore(1)
+# Decoupled inference semaphores (GAP-11):
+# - LOCAL_INFERENCE_SEMAPHORE serializes local GPU/VRAM Ollama + Docling allocations (default 1).
+# - BYOK_INFERENCE_SEMAPHORE allows concurrent outbound cloud BYOK calls (default 8).
+_boot_settings = get_settings()
+LOCAL_INFERENCE_SEMAPHORE = asyncio.Semaphore(_boot_settings.local_inference_concurrency)
+BYOK_INFERENCE_SEMAPHORE = asyncio.Semaphore(_boot_settings.byok_inference_concurrency)
+
+# Multipart framing overhead allowance on top of settings.max_upload_bytes.
+_MULTIPART_OVERHEAD_BYTES = 64 * 1024
+_ALLOWED_UPLOAD_EXTENSIONS = {".pdf": "pdf", ".txt": "text"}
+_PDF_MAGIC_PREFIX = b"%PDF-"
+
+
+def acquire_inference_semaphore(ctx: DispatchContext) -> asyncio.Semaphore:
+    """Return the semaphore matching the dispatch mode so BYOK never blocks behind local GPU."""
+    if ctx.mode == "BYOK_API":
+        return BYOK_INFERENCE_SEMAPHORE
+    return LOCAL_INFERENCE_SEMAPHORE
 
 
 class IngestRegulationRequest(BaseModel):
@@ -121,7 +141,10 @@ def require_internal_token(
     x_internal_service_token: str | None = Header(default=None),
     settings: Settings = Depends(get_settings),
 ) -> None:
-    if not x_internal_service_token or x_internal_service_token != settings.internal_service_token:
+    if not x_internal_service_token or not hmac.compare_digest(
+        x_internal_service_token.encode("utf-8"),
+        settings.internal_service_token.encode("utf-8"),
+    ):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or missing X-Internal-Service-Token",
@@ -268,7 +291,7 @@ async def ingest_regulation(
     settings: Settings = Depends(get_settings),
     dispatch_ctx: DispatchContext = Depends(resolve_dispatch_context),
 ) -> IngestRegulationResponse:
-    async with INFERENCE_SEMAPHORE:
+    async with acquire_inference_semaphore(dispatch_ctx):
         kwargs: dict[str, Any] = {"req": req, "settings": settings}
         if dispatch_ctx.mode == "BYOK_API":
             kwargs["dispatch_context"] = dispatch_ctx
@@ -348,7 +371,7 @@ async def audit_extract(
     settings: Settings = Depends(get_settings),
     dispatch_ctx: DispatchContext = Depends(resolve_dispatch_context),
 ) -> AuditExtractResponse:
-    async with INFERENCE_SEMAPHORE:
+    async with acquire_inference_semaphore(dispatch_ctx):
         doc_sha256, ipi_flags, combined_text = await asyncio.to_thread(
             _extract_audit_docs_sync, req.documents, settings
         )
@@ -435,12 +458,29 @@ def _to_specs(items: list[SolverRuleAstInput] | None) -> list[RuleAstSpec] | Non
     response_model=SolverVerifyResponse,
     dependencies=[Depends(require_internal_token)],
 )
-async def verify_solver_rules(req: SolverVerifyRequest) -> SolverVerifyResponse:
-    res = verify_rules_consistency(
-        rules=_to_specs(req.rules) or [],
-        baseline_rules=_to_specs(req.baseline_rules),
-        assume_applicable=req.assume_applicable,
-    )
+async def verify_solver_rules(
+    req: SolverVerifyRequest,
+    settings: Settings = Depends(get_settings),
+) -> SolverVerifyResponse | JSONResponse:
+    effective_settings = settings if isinstance(settings, Settings) else get_settings()
+    try:
+        res = await asyncio.wait_for(
+            asyncio.to_thread(
+                verify_rules_consistency,
+                rules=_to_specs(req.rules) or [],
+                baseline_rules=_to_specs(req.baseline_rules),
+                assume_applicable=req.assume_applicable,
+            ),
+            timeout=effective_settings.solver_timeout_seconds,
+        )
+    except TimeoutError:
+        return JSONResponse(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            content={
+                "error_code": "SOLVER_TIMEOUT",
+                "detail": f"Z3 verification exceeded timeout of {effective_settings.solver_timeout_seconds}s",
+            },
+        )
     return SolverVerifyResponse(
         status=res.status,
         satisfiable=res.satisfiable,
@@ -456,12 +496,29 @@ async def verify_solver_rules(req: SolverVerifyRequest) -> SolverVerifyResponse:
     response_model=SolverRemediateResponse,
     dependencies=[Depends(require_internal_token)],
 )
-async def remediate_solver_facts(req: SolverRemediateRequest) -> SolverRemediateResponse:
-    res = compute_maxsmt_remediation(
-        rules=_to_specs(req.rules) or [],
-        current_facts=req.current_facts,
-        immutable_fields=req.immutable_fields,
-    )
+async def remediate_solver_facts(
+    req: SolverRemediateRequest,
+    settings: Settings = Depends(get_settings),
+) -> SolverRemediateResponse | JSONResponse:
+    effective_settings = settings if isinstance(settings, Settings) else get_settings()
+    try:
+        res = await asyncio.wait_for(
+            asyncio.to_thread(
+                compute_maxsmt_remediation,
+                rules=_to_specs(req.rules) or [],
+                current_facts=req.current_facts,
+                immutable_fields=req.immutable_fields,
+            ),
+            timeout=effective_settings.solver_timeout_seconds,
+        )
+    except TimeoutError:
+        return JSONResponse(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            content={
+                "error_code": "SOLVER_TIMEOUT",
+                "detail": f"Z3 remediation exceeded timeout of {effective_settings.solver_timeout_seconds}s",
+            },
+        )
     return SolverRemediateResponse(
         status=res.status,
         recommendedChanges=res.recommended_changes,
@@ -548,7 +605,7 @@ async def synthesize_assistant_answer(
 
     history_dicts = [{"role": t.role, "content": t.content} for t in req.history]
     if req.use_llm or dispatch_ctx.mode == "BYOK_API":
-        async with INFERENCE_SEMAPHORE:
+        async with acquire_inference_semaphore(dispatch_ctx):
             res = await asyncio.to_thread(
                 synthesize_grounded_answer,
                 req.question,
@@ -664,7 +721,7 @@ async def internal_demo_parse(
     settings: Settings = Depends(get_settings),
     dispatch_ctx: DispatchContext = Depends(resolve_dispatch_context),
 ) -> DemoParseResponse:
-    async with INFERENCE_SEMAPHORE:
+    async with acquire_inference_semaphore(dispatch_ctx):
         parsed = await asyncio.to_thread(
             parse_plain_english_demo,
             plain_rule_text=req.plain_rule_text,
@@ -680,4 +737,267 @@ async def internal_demo_parse(
         ruleAst=parsed.rule_ast,
         facts=parsed.facts,
         modelUsed=parsed.model_used,
+    )
+
+
+class DocumentExtractUploadResponse(BaseModel):
+    documentId: str | None = None
+    filename: str
+    sourceType: Literal["pdf", "text"]
+    sha256: str
+    byteSize: int
+    pageCount: int
+    charCount: int
+    truncated: bool
+    extractionBackend: str
+    ipiFlags: list[str]
+    markdownText: str
+
+
+def _sanitize_upload_filename(raw_name: str) -> str:
+    return PurePosixPath(PureWindowsPath(raw_name).name).name.strip()
+
+
+def _parse_multipart_upload(
+    content_type: str,
+    raw_body: bytes,
+) -> tuple[str | None, bytes | None, str | None, str | None]:
+    """Parse multipart/form-data using stdlib email.parser (no python-multipart dependency required)."""
+    if not content_type.lower().startswith("multipart/form-data") or "boundary=" not in content_type.lower():
+        raise ValueError("Content-Type must be multipart/form-data with a boundary parameter")
+    mime_blob = f"Content-Type: {content_type}\r\nMIME-Version: 1.0\r\n\r\n".encode("latin-1") + raw_body
+    msg = BytesParser(policy=email_default_policy).parsebytes(mime_blob)
+    if not msg.is_multipart():
+        raise ValueError("Malformed multipart/form-data payload")
+
+    filename: str | None = None
+    file_bytes: bytes | None = None
+    document_id: str | None = None
+    max_chars_raw: str | None = None
+
+    for part in msg.iter_parts():
+        name = part.get_param("name", header="content-disposition")
+        payload = part.get_payload(decode=True)
+        if payload is None:
+            continue
+        if name == "file":
+            raw_fname = part.get_filename() or ""
+            filename = _sanitize_upload_filename(raw_fname)
+            file_bytes = payload
+        elif name == "document_id":
+            document_id = payload.decode("utf-8", errors="replace").strip() or None
+        elif name == "max_chars":
+            max_chars_raw = payload.decode("utf-8", errors="replace").strip() or None
+
+    return filename, file_bytes, document_id, max_chars_raw
+
+
+@app.post(
+    "/internal/v1/documents/extract-upload",
+    response_model=DocumentExtractUploadResponse,
+    dependencies=[Depends(require_internal_token)],
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {
+                "multipart/form-data": {
+                    "schema": {
+                        "type": "object",
+                        "required": ["file"],
+                        "properties": {
+                            "file": {"type": "string", "format": "binary"},
+                            "document_id": {"type": "string"},
+                            "max_chars": {"type": "integer", "minimum": 1},
+                        },
+                    }
+                }
+            },
+        }
+    },
+)
+async def extract_uploaded_document(
+    request: Request,
+    settings: Settings = Depends(get_settings),
+) -> DocumentExtractUploadResponse | JSONResponse:
+    max_bytes = settings.max_upload_bytes
+    max_envelope_bytes = max_bytes + _MULTIPART_OVERHEAD_BYTES
+
+    content_length_hdr = request.headers.get("content-length")
+    if content_length_hdr:
+        try:
+            if int(content_length_hdr) > max_envelope_bytes:
+                return JSONResponse(
+                    status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                    content={
+                        "error_code": "UPLOAD_TOO_LARGE",
+                        "detail": f"Upload exceeds maximum allowed size of {max_bytes} bytes",
+                    },
+                )
+        except ValueError:
+            pass
+
+    content_type = request.headers.get("content-type", "")
+    if not content_type.lower().startswith("multipart/form-data"):
+        return JSONResponse(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            content={
+                "error_code": "INVALID_MULTIPART",
+                "detail": "Content-Type must be multipart/form-data",
+            },
+        )
+
+    buf = bytearray()
+    async for chunk in request.stream():
+        if not chunk:
+            continue
+        buf.extend(chunk)
+        if len(buf) > max_envelope_bytes:
+            return JSONResponse(
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                content={
+                    "error_code": "UPLOAD_TOO_LARGE",
+                    "detail": f"Upload exceeds maximum allowed size of {max_bytes} bytes",
+                },
+            )
+
+    try:
+        filename, file_bytes, document_id, max_chars_raw = _parse_multipart_upload(
+            content_type, bytes(buf)
+        )
+    except (ValueError, UnicodeEncodeError) as exc:
+        return JSONResponse(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            content={"error_code": "INVALID_MULTIPART", "detail": str(exc)},
+        )
+
+    if not filename or file_bytes is None:
+        return JSONResponse(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            content={"error_code": "MISSING_FILE", "detail": "Multipart field 'file' with filename is required"},
+        )
+
+    if len(file_bytes) == 0:
+        return JSONResponse(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            content={"error_code": "EMPTY_UPLOAD", "detail": "Uploaded file is empty"},
+        )
+
+    if len(file_bytes) > max_bytes:
+        return JSONResponse(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            content={
+                "error_code": "UPLOAD_TOO_LARGE",
+                "detail": f"Uploaded file exceeds maximum allowed size of {max_bytes} bytes",
+            },
+        )
+
+    if document_id is not None and len(document_id) > 256:
+        return JSONResponse(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            content={"error_code": "INVALID_DOCUMENT_ID", "detail": "document_id must be <= 256 characters"},
+        )
+
+    max_chars: int | None = None
+    if max_chars_raw is not None:
+        try:
+            max_chars = int(max_chars_raw)
+        except ValueError:
+            return JSONResponse(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                content={"error_code": "INVALID_MAX_CHARS", "detail": "max_chars must be a positive integer"},
+            )
+        if max_chars < 1:
+            return JSONResponse(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                content={"error_code": "INVALID_MAX_CHARS", "detail": "max_chars must be a positive integer"},
+            )
+
+    ext = Path(filename).suffix.lower()
+    source_type = _ALLOWED_UPLOAD_EXTENSIONS.get(ext)
+    if source_type is None:
+        return JSONResponse(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            content={
+                "error_code": "UNSUPPORTED_FILE_TYPE",
+                "detail": "Only .pdf and .txt uploads are supported",
+            },
+        )
+
+    if source_type == "pdf" and not file_bytes.startswith(_PDF_MAGIC_PREFIX):
+        return JSONResponse(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            content={
+                "error_code": "INVALID_PDF_MAGIC",
+                "detail": "Uploaded .pdf file does not begin with %PDF- magic bytes",
+            },
+        )
+
+    if source_type == "text":
+        try:
+            file_bytes.decode("utf-8")
+        except UnicodeDecodeError:
+            return JSONResponse(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                content={
+                    "error_code": "INVALID_TEXT_ENCODING",
+                    "detail": "Uploaded .txt file must be valid UTF-8",
+                },
+            )
+
+    sha256_hex = hashlib.sha256(file_bytes).hexdigest()
+    allowed_root = Path(settings.allowed_ingest_dir).expanduser().resolve(strict=False)
+    allowed_root.mkdir(parents=True, exist_ok=True)
+
+    tmp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="wb",
+            dir=allowed_root,
+            prefix="upload_",
+            suffix=ext,
+            delete=False,
+        ) as tmp_file:
+            tmp_file.write(file_bytes)
+            tmp_file.flush()
+            tmp_path = Path(tmp_file.name)
+
+        if source_type == "pdf":
+            async with LOCAL_INFERENCE_SEMAPHORE:
+                extracted = await asyncio.to_thread(
+                    extract_document,
+                    source_type=source_type,
+                    file_path=str(tmp_path),
+                    artifacts_path=settings.docling_artifacts_path,
+                    allowed_ingest_dir=str(allowed_root),
+                )
+        else:
+            extracted = await asyncio.to_thread(
+                extract_document,
+                source_type=source_type,
+                file_path=str(tmp_path),
+                artifacts_path=settings.docling_artifacts_path,
+                allowed_ingest_dir=str(allowed_root),
+            )
+    finally:
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)
+
+    markdown_text = extracted.markdown_text
+    truncated = False
+    if max_chars is not None and len(markdown_text) > max_chars:
+        markdown_text = markdown_text[:max_chars]
+        truncated = True
+
+    return DocumentExtractUploadResponse(
+        documentId=document_id,
+        filename=filename,
+        sourceType=source_type,  # type: ignore[arg-type]
+        sha256=sha256_hex,
+        byteSize=len(file_bytes),
+        pageCount=extracted.page_count,
+        charCount=len(markdown_text),
+        truncated=truncated,
+        extractionBackend=extracted.extraction_backend,
+        ipiFlags=extracted.ipi_flags,
+        markdownText=markdown_text,
     )
