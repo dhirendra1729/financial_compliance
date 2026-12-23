@@ -5,7 +5,9 @@ import com.kfs.customers.CustomerMappingRepository;
 import com.kfs.customers.MappingService;
 import com.kfs.customers.MappingService.IngestionResult;
 import com.kfs.customers.MappingService.RegisterMappingCommand;
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.List;
@@ -79,10 +81,12 @@ public class CustomerMappingController {
             @RequestParam(required = false) LocalDate asOfDate,
             @RequestPart("file") MultipartFile csvFile
     ) throws IOException {
-        String content = new String(csvFile.getBytes(), StandardCharsets.UTF_8);
-        return ResponseEntity.status(HttpStatus.CREATED).body(
-                mappingService.ingestCsv(companyId, companyType, asOfDate, content)
-        );
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(csvFile.getInputStream(), StandardCharsets.UTF_8))) {
+            return ResponseEntity.status(HttpStatus.CREATED).body(
+                    mappingService.ingestCsv(companyId, companyType, asOfDate, reader)
+            );
+        }
     }
 
     @PostMapping("/{companyId}/ingest-json")

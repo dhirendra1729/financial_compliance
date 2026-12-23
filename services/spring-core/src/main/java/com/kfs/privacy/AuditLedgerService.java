@@ -13,6 +13,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
@@ -38,15 +40,41 @@ public class AuditLedgerService {
     private final AuditLedgerRepository repository;
     private final JcsCanonicalizer canonicalizer;
     private final ObjectMapper objectMapper;
+    private final TesseraOutboxService outboxService;
 
     public AuditLedgerService(
             AuditLedgerRepository repository,
             JcsCanonicalizer canonicalizer,
             ObjectMapper objectMapper
     ) {
+        this(repository, canonicalizer, objectMapper, (TesseraOutboxService) null);
+    }
+
+    @Autowired
+    public AuditLedgerService(
+            AuditLedgerRepository repository,
+            JcsCanonicalizer canonicalizer,
+            ObjectMapper objectMapper,
+            ObjectProvider<TesseraOutboxService> outboxServiceProvider
+    ) {
+        this(
+                repository,
+                canonicalizer,
+                objectMapper,
+                outboxServiceProvider != null ? outboxServiceProvider.getIfAvailable() : null
+        );
+    }
+
+    public AuditLedgerService(
+            AuditLedgerRepository repository,
+            JcsCanonicalizer canonicalizer,
+            ObjectMapper objectMapper,
+            TesseraOutboxService outboxService
+    ) {
         this.repository = repository;
         this.canonicalizer = canonicalizer;
         this.objectMapper = objectMapper;
+        this.outboxService = outboxService;
     }
 
     @Transactional
@@ -87,7 +115,7 @@ public class AuditLedgerService {
         String canonicalJcs = canonicalizer.canonicalizeObject(envelope);
         String entryHash = computeEntryHash(effectiveChain, prevHash, occurredAt, canonicalJcs);
 
-        return repository.insertEvent(
+        AuditEventRow row = repository.insertEvent(
                 eventId,
                 effectiveChain,
                 eventType,
@@ -104,6 +132,10 @@ public class AuditLedgerService {
                 legalRetentionUntil,
                 occurredAt
         );
+        if (outboxService != null) {
+            outboxService.enqueue(row.chainId(), row.eventId(), row.entryHash());
+        }
+        return row;
     }
 
     public ChainVerificationResult verifyChain(String chainId) {

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { FileSearch, ShieldAlert } from "lucide-react";
+import { FileSearch, FileText, ShieldAlert, UploadCloud, X } from "lucide-react";
 import {
   complianceApi,
   type DocumentAuditRecord,
@@ -28,15 +28,41 @@ const LENDER_TYPE_LABELS: Record<string, string> = {
   SCHEDULED_BANK: "Scheduled Bank",
 };
 
+const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function validateSelectedFile(file: File | null): string | null {
+  if (!file) return null;
+  const lower = file.name.toLowerCase();
+  if (!lower.endsWith(".pdf") && !lower.endsWith(".txt")) {
+    return `"${file.name}" is not supported. Please select a .pdf or .txt file.`;
+  }
+  if (file.size === 0) {
+    return `"${file.name}" is empty.`;
+  }
+  if (file.size > MAX_UPLOAD_BYTES) {
+    return `"${file.name}" exceeds the 15 MB upload limit.`;
+  }
+  return null;
+}
+
 export function DocumentAuditView({ onError, onDataChanged }: Props) {
   const [history, setHistory] = useState<DocumentAuditRecord[]>([]);
   const [latest, setLatest] = useState<DocumentAuditResult | null>(null);
+  const [inputMode, setInputMode] = useState<"text" | "upload">("text");
   const [companyId, setCompanyId] = useState("NBFC-DEMO-1");
   const [companyType, setCompanyType] = useState("RBI_NBFC");
   const [targetState, setTargetState] = useState("MH");
   const [rawContent, setRawContent] = useState(
     "Key Fact Statement: Sanctioned Amount Rs 100000, Annual Percentage Rate (APR) 17.50%, Tenure 12 months, Cooling-off period 5 days, Recovery agent panel disclosed."
   );
+  const [kfsFile, setKfsFile] = useState<File | null>(null);
+  const [loanAgreementFile, setLoanAgreementFile] = useState<File | null>(null);
   const [loading, setLoading] = useState(true);
   const [running, setRunning] = useState(false);
 
@@ -55,17 +81,54 @@ export function DocumentAuditView({ onError, onDataChanged }: Props) {
     void refresh();
   }, []);
 
+  function handleFilePick(
+    file: File | null,
+    setter: (next: File | null) => void
+  ) {
+    const err = validateSelectedFile(file);
+    if (err) {
+      onError(err);
+      return;
+    }
+    setter(file);
+  }
+
   async function handleRun(e: React.FormEvent) {
     e.preventDefault();
+    const asOfDate = new Date().toISOString().slice(0, 10);
+
+    if (inputMode === "upload") {
+      if (!kfsFile) {
+        onError("Please choose a Key Fact Statement (.pdf or .txt) file to upload.");
+        return;
+      }
+      const kfsErr = validateSelectedFile(kfsFile);
+      const laErr = validateSelectedFile(loanAgreementFile);
+      if (kfsErr || laErr) {
+        onError(kfsErr ?? laErr ?? "Invalid file selection.");
+        return;
+      }
+    }
+
     setRunning(true);
     try {
-      const res = await complianceApi.runDocumentAudit({
-        companyId,
-        companyType,
-        targetState,
-        asOfDate: new Date().toISOString().slice(0, 10),
-        rawContent,
-      });
+      const res =
+        inputMode === "upload" && kfsFile
+          ? await complianceApi.uploadAuditDocuments({
+              companyId,
+              companyType,
+              targetState,
+              asOfDate,
+              kfs: kfsFile,
+              loanAgreement: loanAgreementFile,
+            })
+          : await complianceApi.runDocumentAudit({
+              companyId,
+              companyType,
+              targetState,
+              asOfDate,
+              rawContent,
+            });
       setLatest(res);
       await refresh();
       onDataChanged?.();
@@ -84,9 +147,36 @@ export function DocumentAuditView({ onError, onDataChanged }: Props) {
           <SurfaceCard
             title="Check a Loan Document"
             highlightWord="Loan Document"
-            subtitle="Paste a loan agreement or Key Fact Statement to spot missing disclosures or broken rules."
+            subtitle="Upload a PDF/text loan document or paste its text to spot missing disclosures or broken rules."
           >
             <form onSubmit={handleRun} className="space-y-3.5">
+              <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100/80 p-1 text-xs font-bold">
+                <button
+                  type="button"
+                  onClick={() => setInputMode("upload")}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition ${
+                    inputMode === "upload"
+                      ? "bg-white text-slate-900 shadow-sm"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  <UploadCloud className="h-3.5 w-3.5" aria-hidden="true" />
+                  Upload PDF / TXT
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInputMode("text")}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition ${
+                    inputMode === "text"
+                      ? "bg-white text-slate-900 shadow-sm"
+                      : "text-slate-600 hover:text-slate-900"
+                  }`}
+                >
+                  <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+                  Paste Text
+                </button>
+              </div>
+
               <div className="grid gap-3 sm:grid-cols-3">
                 <FieldGroup label="Company Name" htmlFor="doc-co">
                   <input
@@ -118,19 +208,105 @@ export function DocumentAuditView({ onError, onDataChanged }: Props) {
                 </FieldGroup>
               </div>
 
-              <FieldGroup label="Loan Document Text" htmlFor="doc-text">
-                <textarea
-                  id="doc-text"
-                  rows={4}
-                  value={rawContent}
-                  onChange={(e) => setRawContent(e.target.value)}
-                  className={INPUT_CLS}
-                />
-              </FieldGroup>
+              {inputMode === "upload" ? (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <FieldGroup label="Key Fact Statement (Required · PDF/TXT)" htmlFor="doc-kfs-file">
+                    <label
+                      htmlFor="doc-kfs-file"
+                      className="flex cursor-pointer flex-col gap-1 rounded-xl border border-dashed border-slate-300 bg-slate-50/70 px-3.5 py-3 text-xs transition hover:border-slate-500 hover:bg-slate-50"
+                    >
+                      <span className="flex items-center gap-1.5 font-bold text-slate-800">
+                        <UploadCloud className="h-4 w-4 text-slate-600" aria-hidden="true" />
+                        {kfsFile ? kfsFile.name : "Choose KFS PDF or TXT"}
+                      </span>
+                      <span className="text-[11px] text-slate-500">
+                        {kfsFile ? formatBytes(kfsFile.size) : "Max 15 MB · .pdf or .txt"}
+                      </span>
+                      <input
+                        id="doc-kfs-file"
+                        type="file"
+                        accept=".pdf,.txt,application/pdf,text/plain"
+                        className="sr-only"
+                        onChange={(e) => {
+                          handleFilePick(e.target.files?.[0] ?? null, setKfsFile);
+                          e.target.value = "";
+                        }}
+                      />
+                    </label>
+                    {kfsFile && (
+                      <button
+                        type="button"
+                        onClick={() => setKfsFile(null)}
+                        className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 hover:text-slate-800"
+                      >
+                        <X className="h-3 w-3" aria-hidden="true" />
+                        Remove file
+                      </button>
+                    )}
+                  </FieldGroup>
 
-              <button type="submit" disabled={running} className={DARK_PILL_BTN_CLS}>
+                  <FieldGroup label="Loan Agreement (Optional · PDF/TXT)" htmlFor="doc-la-file">
+                    <label
+                      htmlFor="doc-la-file"
+                      className="flex cursor-pointer flex-col gap-1 rounded-xl border border-dashed border-slate-300 bg-slate-50/70 px-3.5 py-3 text-xs transition hover:border-slate-500 hover:bg-slate-50"
+                    >
+                      <span className="flex items-center gap-1.5 font-bold text-slate-800">
+                        <UploadCloud className="h-4 w-4 text-slate-600" aria-hidden="true" />
+                        {loanAgreementFile ? loanAgreementFile.name : "Attach Loan Agreement"}
+                      </span>
+                      <span className="text-[11px] text-slate-500">
+                        {loanAgreementFile
+                          ? formatBytes(loanAgreementFile.size)
+                          : "Optional · Max 15 MB"}
+                      </span>
+                      <input
+                        id="doc-la-file"
+                        type="file"
+                        accept=".pdf,.txt,application/pdf,text/plain"
+                        className="sr-only"
+                        onChange={(e) => {
+                          handleFilePick(e.target.files?.[0] ?? null, setLoanAgreementFile);
+                          e.target.value = "";
+                        }}
+                      />
+                    </label>
+                    {loanAgreementFile && (
+                      <button
+                        type="button"
+                        onClick={() => setLoanAgreementFile(null)}
+                        className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 hover:text-slate-800"
+                      >
+                        <X className="h-3 w-3" aria-hidden="true" />
+                        Remove file
+                      </button>
+                    )}
+                  </FieldGroup>
+                </div>
+              ) : (
+                <FieldGroup label="Loan Document Text" htmlFor="doc-text">
+                  <textarea
+                    id="doc-text"
+                    rows={4}
+                    value={rawContent}
+                    onChange={(e) => setRawContent(e.target.value)}
+                    className={INPUT_CLS}
+                  />
+                </FieldGroup>
+              )}
+
+              <button
+                type="submit"
+                disabled={running || (inputMode === "upload" && !kfsFile)}
+                className={DARK_PILL_BTN_CLS}
+              >
                 <FileSearch className="h-3.5 w-3.5" aria-hidden="true" />
-                {running ? "Checking…" : "Check Document"}
+                {running
+                  ? inputMode === "upload"
+                    ? "Extracting & Checking…"
+                    : "Checking…"
+                  : inputMode === "upload"
+                    ? "Upload & Check Document"
+                    : "Check Document"}
               </button>
             </form>
           </SurfaceCard>

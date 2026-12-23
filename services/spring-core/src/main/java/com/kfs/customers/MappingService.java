@@ -5,17 +5,24 @@ import com.kfs.customers.CustomerMappingRepository.CanonicalRecordRow;
 import com.kfs.customers.CustomerMappingRepository.QuarantineRow;
 import de.siegmar.fastcsv.reader.CsvReader;
 import de.siegmar.fastcsv.reader.NamedCsvRecord;
+import jakarta.annotation.PostConstruct;
 import java.io.IOException;
+import java.io.Reader;
 import java.io.StringReader;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.core.type.TypeReference;
@@ -46,23 +53,64 @@ public class MappingService {
             int quarantinedRows
     ) {}
 
+    public static final String DEFAULT_DEV_PSEUDONYM_SECRET = "dev-p3-hmac-secret-change-in-prod";
+    public static final String REDACTED_PLACEHOLDER = "[REDACTED]";
+    private static final Logger log = LoggerFactory.getLogger(MappingService.class);
     private static final TypeReference<Map<String, String>> STRING_MAP_TYPE = new TypeReference<>() {};
 
     private final CustomerMappingRepository repository;
     private final CanonicalCustomerSchema schema;
     private final ObjectMapper objectMapper;
     private final String pseudonymSecret;
+    private final Environment environment;
+    private final String authMode;
 
     public MappingService(
             CustomerMappingRepository repository,
             CanonicalCustomerSchema schema,
             ObjectMapper objectMapper,
-            @Value("${kfs.batch.pseudonym-secret:dev-p3-hmac-secret-change-in-prod}") String pseudonymSecret
+            String pseudonymSecret
+    ) {
+        this(repository, schema, objectMapper, pseudonymSecret, null, "dev");
+    }
+
+    @Autowired
+    public MappingService(
+            CustomerMappingRepository repository,
+            CanonicalCustomerSchema schema,
+            ObjectMapper objectMapper,
+            @Value("${kfs.batch.pseudonym-secret:" + DEFAULT_DEV_PSEUDONYM_SECRET + "}") String pseudonymSecret,
+            Environment environment,
+            @Value("${kfs.auth.mode:dev}") String authMode
     ) {
         this.repository = repository;
         this.schema = schema;
         this.objectMapper = objectMapper;
         this.pseudonymSecret = pseudonymSecret;
+        this.environment = environment;
+        this.authMode = authMode;
+    }
+
+    @PostConstruct
+    public void validatePseudonymSecret() {
+        boolean isProdOrStaging = environment != null && Arrays.stream(environment.getActiveProfiles())
+                .map(p -> p.toLowerCase(Locale.ROOT))
+                .anyMatch(p -> p.equals("prod") || p.equals("production") || p.startsWith("prod-")
+                        || p.equals("staging") || p.equals("stage") || p.startsWith("staging-"));
+        boolean isOidc = "oidc".equalsIgnoreCase(authMode != null ? authMode.trim() : "");
+        boolean usingDefaultOrBlank = pseudonymSecret == null
+                || pseudonymSecret.isBlank()
+                || DEFAULT_DEV_PSEUDONYM_SECRET.equals(pseudonymSecret.trim());
+
+        if ((isProdOrStaging || isOidc) && usingDefaultOrBlank) {
+            throw new IllegalStateException(
+                    "FATAL SECURITY GUARD: kfs.batch.pseudonym-secret (P3_PSEUDONYM_SECRET) must be set to a "
+                            + "strong non-default secret in staging/prod or OIDC mode."
+            );
+        }
+        if (usingDefaultOrBlank) {
+            log.warn("Using default development P3 pseudonym HMAC secret; configure P3_PSEUDONYM_SECRET before deployment");
+        }
     }
 
     @Transactional
@@ -109,6 +157,20 @@ public class MappingService {
             LocalDate asOfDate,
             String csvContent
     ) throws IOException {
+        String cleanCsv = csvContent != null ? csvContent : "";
+        if (!cleanCsv.isEmpty() && cleanCsv.charAt(0) == '\uFEFF') {
+            cleanCsv = cleanCsv.substring(1);
+        }
+        return ingestCsv(companyId, companyType, asOfDate, new StringReader(cleanCsv));
+    }
+
+    @Transactional
+    public IngestionResult ingestCsv(
+            String companyId,
+            String companyType,
+            LocalDate asOfDate,
+            Reader csvReader
+    ) throws IOException {
         CustomerMappingRecord mapping = repository.findLatestMapping(companyId)
                 .orElseThrow(() -> new IllegalArgumentException("No mapping configured for company: " + companyId));
         Map<String, String> allowMap = objectMapper.readValue(mapping.headerAllowlistJson(), STRING_MAP_TYPE);
@@ -120,31 +182,39 @@ public class MappingService {
         int totalRows = 0;
         int validCount = 0;
 
-        String cleanCsv = csvContent != null ? csvContent : "";
-        if (!cleanCsv.isEmpty() && cleanCsv.charAt(0) == '\uFEFF') {
-            cleanCsv = cleanCsv.substring(1);
-        }
-
         try (CsvReader<NamedCsvRecord> reader = CsvReader.builder()
                 .detectBomHeader(true)
                 .ignoreDifferentFieldCount(true)
                 .skipEmptyLines(true)
-                .ofNamedCsvRecord(new StringReader(cleanCsv))) {
+                .ofNamedCsvRecord(csvReader)) {
 
             boolean checkedHeaders = false;
             for (NamedCsvRecord rec : reader) {
                 if (!checkedHeaders) {
                     checkedHeaders = true;
                     List<String> actualHeaders = rec.getHeader();
-                    // Check if required identity/state mapped headers exist in CSV
                     boolean hasCustomerIdHeader = allowMap.entrySet().stream()
                             .anyMatch(e -> "customer_id".equals(e.getValue()) && actualHeaders.contains(e.getKey()));
                     boolean hasStateHeader = allowMap.entrySet().stream()
                             .anyMatch(e -> "customer_state".equals(e.getValue()) && actualHeaders.contains(e.getKey()));
                     if (!hasCustomerIdHeader || !hasStateHeader) {
-                        quarantine.add(new QuarantineRow(0,
+                        List<String> missingReq = new ArrayList<>();
+                        if (!hasCustomerIdHeader) missingReq.add("customer_id");
+                        if (!hasStateHeader) missingReq.add("customer_state");
+                        Map<String, Object> summary = new LinkedHashMap<>();
+                        summary.put("stage", "CSV_HEADER");
+                        summary.put("rowNumber", 0);
+                        summary.put("reasonCode", "SCHEMA_DRIFT");
+                        summary.put("columnCount", actualHeaders.size());
+                        summary.put("columns", actualHeaders);
+                        summary.put("missingFields", missingReq);
+                        quarantine.add(new QuarantineRow(
+                                0,
                                 "SCHEMA_DRIFT: Missing required customer_id or customer_state source column in CSV header",
-                                String.join(",", actualHeaders)));
+                                REDACTED_PLACEHOLDER,
+                                objectMapper.writeValueAsString(summary),
+                                true
+                        ));
                     }
                 }
 
@@ -166,10 +236,12 @@ public class MappingService {
                         validBuffer.clear();
                     }
                 } catch (Exception ex) {
-                    quarantine.add(new QuarantineRow(
+                    quarantine.add(buildRedactedQuarantineRow(
                             totalRows,
-                            ex.getMessage() != null ? ex.getMessage() : "Normalization failure",
-                            rawRow.toString()
+                            "CSV_ROW",
+                            ex,
+                            List.copyOf(rawRow.keySet()),
+                            allowMap
                     ));
                 }
             }
@@ -234,10 +306,12 @@ public class MappingService {
                 validBuffer.add(row);
                 validCount++;
             } catch (Exception ex) {
-                quarantine.add(new QuarantineRow(
+                quarantine.add(buildRedactedQuarantineRow(
                         totalRows,
-                        ex.getMessage() != null ? ex.getMessage() : "JSONata validation error",
-                        objectMapper.writeValueAsString(item)
+                        "JSON_API_ROW",
+                        ex,
+                        List.copyOf(item.keySet()),
+                        null
                 ));
             }
         }
@@ -253,6 +327,57 @@ public class MappingService {
                 mapping.mappingId(), effectiveDate, totalRows, validCount, quarantine.size()
         );
         return new IngestionResult(batchId, companyId, mapping.mappingId(), totalRows, validCount, quarantine.size());
+    }
+
+    private QuarantineRow buildRedactedQuarantineRow(
+            int rowNumber,
+            String stage,
+            Exception ex,
+            List<String> columnNames,
+            Map<String, String> allowMap
+    ) {
+        String safeReason = ex.getMessage() != null && !ex.getMessage().isBlank()
+                ? ex.getMessage()
+                : "Normalization failure";
+        // Avoid accidentally persisting any raw input quoted inside parser error messages
+        if (safeReason.contains("For input string:")) {
+            safeReason = "Invalid numeric format";
+        } else if (safeReason.contains("could not be parsed")) {
+            safeReason = "Invalid date format";
+        }
+
+        List<String> missingFields = new ArrayList<>();
+        if (allowMap != null) {
+            for (Map.Entry<String, String> entry : allowMap.entrySet()) {
+                if (!columnNames.contains(entry.getKey())
+                        && ("customer_id".equals(entry.getValue()) || "customer_state".equals(entry.getValue()))) {
+                    missingFields.add(entry.getValue());
+                }
+            }
+        }
+        if (safeReason.contains("customer_id") && !missingFields.contains("customer_id")) {
+            missingFields.add("customer_id");
+        }
+        if (safeReason.contains("customer_state") && !missingFields.contains("customer_state")) {
+            missingFields.add("customer_state");
+        }
+
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("stage", stage);
+        summary.put("rowNumber", rowNumber);
+        summary.put("reasonCode", ex.getClass().getSimpleName());
+        summary.put("columnCount", columnNames.size());
+        summary.put("columns", columnNames);
+        if (!missingFields.isEmpty()) {
+            summary.put("missingFields", missingFields);
+        }
+        return new QuarantineRow(
+                rowNumber,
+                safeReason,
+                REDACTED_PLACEHOLDER,
+                objectMapper.writeValueAsString(summary),
+                true
+        );
     }
 
     private CanonicalRecordRow normalizeRawMapToRow(

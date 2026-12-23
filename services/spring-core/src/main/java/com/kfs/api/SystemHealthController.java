@@ -3,6 +3,8 @@ package com.kfs.api;
 import com.kfs.client.PythonLlmClient;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -13,6 +15,8 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1/system")
 public class SystemHealthController {
+
+    private static final Logger log = LoggerFactory.getLogger(SystemHealthController.class);
 
     private final PythonLlmClient pythonLlmClient;
     private final JdbcTemplate jdbcTemplate;
@@ -33,16 +37,18 @@ public class SystemHealthController {
             dbOk = Integer.valueOf(1).equals(one);
             body.put("postgres", dbOk ? "ok" : "error");
         } catch (Exception ex) {
-            body.put("postgres", "error: " + ex.getMessage());
+            log.warn("System health postgres check failed: {}", ex.getMessage());
+            body.put("postgres", "error");
         }
 
         boolean pythonOk = false;
         try {
             Map<String, String> pyHealth = pythonLlmClient.health();
-            pythonOk = "ok".equals(pyHealth.get("status"));
-            body.put("pythonLlm", pyHealth);
+            pythonOk = pyHealth != null && "ok".equals(pyHealth.get("status"));
+            body.put("pythonLlm", pythonOk ? Map.of("status", "ok") : Map.of("status", "degraded"));
         } catch (Exception ex) {
-            body.put("pythonLlm", Map.of("status", "error", "detail", ex.getMessage()));
+            log.warn("System health python-llm check failed: {}", ex.getMessage());
+            body.put("pythonLlm", Map.of("status", "error"));
         }
 
         boolean healthy = dbOk && pythonOk;

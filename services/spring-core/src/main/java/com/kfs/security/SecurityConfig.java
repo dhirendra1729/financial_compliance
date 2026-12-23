@@ -3,7 +3,9 @@ package com.kfs.security;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -15,7 +17,9 @@ import org.springframework.security.config.annotation.web.configuration.EnableWe
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.OAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtDecoders;
@@ -41,11 +45,20 @@ import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 public class SecurityConfig {
 
     @Bean
+    public RateLimitFilter rateLimitFilter(
+            @Value("${kfs.rate-limit.enabled:true}") boolean enabled,
+            @Value("${kfs.rate-limit.requests-per-minute:120}") int requestsPerMinute
+    ) {
+        return new RateLimitFilter(enabled, requestsPerMinute);
+    }
+
+    @Bean
     public SecurityFilterChain securityFilterChain(
             HttpSecurity http,
             JwtDecoder jwtDecoder,
             KfsJwtAuthenticationConverter jwtAuthenticationConverter,
-            TenantRequestFilter tenantRequestFilter
+            TenantRequestFilter tenantRequestFilter,
+            RateLimitFilter rateLimitFilter
     ) throws Exception {
         http
                 .csrf(AbstractHttpConfigurer::disable)
@@ -54,6 +67,8 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/actuator/info", "/actuator/metrics", "/actuator/metrics/**")
+                        .hasAnyRole("ADMIN", "AUDITOR")
                         .requestMatchers(HttpMethod.GET, "/api/v1/system/health").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/auth/mode").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/dev-token").permitAll()
@@ -97,7 +112,8 @@ public class SecurityConfig {
                                 )
                         )
                 )
-                .addFilterAfter(tenantRequestFilter, BearerTokenAuthenticationFilter.class);
+                .addFilterAfter(tenantRequestFilter, BearerTokenAuthenticationFilter.class)
+                .addFilterAfter(rateLimitFilter, TenantRequestFilter.class);
 
         return http.build();
     }
@@ -109,17 +125,39 @@ public class SecurityConfig {
         }
         String jwkSetUri = props.getOidcJwkSetUri();
         String issuerUri = props.getOidcIssuerUri();
+        String audience = props.getOidcAudience();
+
+        NimbusJwtDecoder decoder;
         if (jwkSetUri != null && !jwkSetUri.isBlank()) {
-            NimbusJwtDecoder decoder = NimbusJwtDecoder.withJwkSetUri(jwkSetUri.trim()).build();
-            if (issuerUri != null && !issuerUri.isBlank()) {
-                OAuth2TokenValidator<Jwt> validator = new DelegatingOAuth2TokenValidator<>(
-                        JwtValidators.createDefaultWithIssuer(issuerUri.trim())
-                );
-                decoder.setJwtValidator(validator);
+            decoder = NimbusJwtDecoder.withJwkSetUri(jwkSetUri.trim()).build();
+        } else {
+            JwtDecoder discovered = JwtDecoders.fromIssuerLocation(issuerUri.trim());
+            if (!(discovered instanceof NimbusJwtDecoder nimbus)) {
+                return discovered;
             }
-            return decoder;
+            decoder = nimbus;
         }
-        return JwtDecoders.fromIssuerLocation(issuerUri.trim());
+
+        List<OAuth2TokenValidator<Jwt>> validators = new ArrayList<>();
+        if (issuerUri != null && !issuerUri.isBlank()) {
+            validators.add(JwtValidators.createDefaultWithIssuer(issuerUri.trim()));
+        } else {
+            validators.add(JwtValidators.createDefault());
+        }
+        if (audience != null && !audience.isBlank()) {
+            String requiredAudience = audience.trim();
+            validators.add(jwt -> {
+                List<String> aud = jwt.getAudience();
+                if (aud != null && aud.contains(requiredAudience)) {
+                    return OAuth2TokenValidatorResult.success();
+                }
+                return OAuth2TokenValidatorResult.failure(
+                        new OAuth2Error("invalid_token", "Required audience claim is missing or invalid", null)
+                );
+            });
+        }
+        decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(validators));
+        return decoder;
     }
 
     @Bean

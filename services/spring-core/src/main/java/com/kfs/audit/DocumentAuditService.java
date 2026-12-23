@@ -74,18 +74,42 @@ public class DocumentAuditService {
             LocalDate asOfDate,
             List<AuditDocumentInputDto> documents
     ) {
+        return auditDocuments(companyId, companyType, operatingStates, targetState, asOfDate, documents, List.of(), null);
+    }
+
+    @Transactional
+    public DocumentAuditResult auditDocuments(
+            String companyId,
+            String companyType,
+            List<String> operatingStates,
+            String targetState,
+            LocalDate asOfDate,
+            List<AuditDocumentInputDto> documents,
+            List<String> preExtractedIpiFlags,
+            String primaryDocSha256
+    ) {
         AuditExtractResponse extracted = pythonLlmClient.extractDocumentFacts(
                 new AuditExtractRequest(companyId, documents)
         );
+        Set<String> mergedIpiFlags = new LinkedHashSet<>();
+        if (preExtractedIpiFlags != null) {
+            mergedIpiFlags.addAll(preExtractedIpiFlags);
+        }
+        if (extracted.ipiFlags() != null) {
+            mergedIpiFlags.addAll(extracted.ipiFlags());
+        }
+        String effectiveSha = (primaryDocSha256 != null && primaryDocSha256.length() == 64)
+                ? primaryDocSha256
+                : extracted.docSha256();
         return evaluateAndPersist(
                 companyId,
                 companyType,
                 operatingStates,
                 targetState,
                 asOfDate,
-                extracted.docSha256(),
+                effectiveSha,
                 extracted.facts(),
-                extracted.ipiFlags(),
+                List.copyOf(mergedIpiFlags),
                 extracted.unverifiedFields(),
                 extracted.missingFields(),
                 null

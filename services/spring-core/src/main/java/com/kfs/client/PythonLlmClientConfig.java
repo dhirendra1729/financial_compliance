@@ -23,8 +23,8 @@ public class PythonLlmClientConfig {
             ObjectProvider<LlmSettingsVaultService> vaultServiceProvider,
             @Value("${kfs.python-llm.base-url}") String baseUrl,
             @Value("${kfs.python-llm.internal-token}") String internalToken,
-            @Value("${kfs.python-llm.connect-timeout-seconds:2}") long connectTimeoutSeconds,
-            @Value("${kfs.python-llm.read-timeout-seconds:120}") long readTimeoutSeconds
+            @Value("${kfs.python-llm.connect-timeout-seconds:3}") long connectTimeoutSeconds,
+            @Value("${kfs.python-llm.read-timeout-seconds:180}") long readTimeoutSeconds
     ) {
         HttpClient jdkHttpClient = HttpClient.newBuilder()
                 .version(HttpClient.Version.HTTP_1_1)

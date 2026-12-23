@@ -1,12 +1,18 @@
 package com.kfs.privacy;
 
 import com.kfs.privacy.AuditLedgerRepository.AuditEventRow;
+import java.net.http.HttpClient;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
@@ -16,6 +22,9 @@ import org.springframework.web.client.RestClient;
  */
 @Service
 public class TesseraClient {
+
+    public static final String AUTH_HEADER = "X-Tessera-Token";
+    private static final Logger log = LoggerFactory.getLogger(TesseraClient.class);
 
     public record TesseraLeafRequest(
             String chainId,
@@ -66,18 +75,47 @@ public class TesseraClient {
     private final JdbcTemplate jdbc;
     private final RestClient restClient;
     private final boolean enabled;
+    private final String authToken;
 
     public TesseraClient(
             AuditLedgerRepository ledgerRepository,
             JdbcTemplate jdbc,
             RestClient.Builder restClientBuilder,
+            String baseUrl,
+            boolean enabled
+    ) {
+        this(ledgerRepository, jdbc, restClientBuilder, baseUrl, enabled, "", 3000L, 10000L);
+    }
+
+    @Autowired
+    public TesseraClient(
+            AuditLedgerRepository ledgerRepository,
+            JdbcTemplate jdbc,
+            RestClient.Builder restClientBuilder,
             @Value("${kfs.tessera.base-url:http://localhost:8090}") String baseUrl,
-            @Value("${kfs.tessera.enabled:false}") boolean enabled
+            @Value("${kfs.tessera.enabled:false}") boolean enabled,
+            @Value("${kfs.tessera.auth-token:}") String authToken,
+            @Value("${kfs.tessera.connect-timeout-ms:3000}") long connectTimeoutMs,
+            @Value("${kfs.tessera.read-timeout-ms:10000}") long readTimeoutMs
     ) {
         this.ledgerRepository = ledgerRepository;
         this.jdbc = jdbc;
-        this.restClient = restClientBuilder.baseUrl(baseUrl).build();
         this.enabled = enabled;
+        this.authToken = authToken != null ? authToken.trim() : "";
+
+        long safeConnectMs = Math.max(250L, connectTimeoutMs);
+        long safeReadMs = Math.max(500L, readTimeoutMs);
+        HttpClient jdkHttpClient = HttpClient.newBuilder()
+                .version(HttpClient.Version.HTTP_1_1)
+                .connectTimeout(Duration.ofMillis(safeConnectMs))
+                .build();
+        JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(jdkHttpClient);
+        requestFactory.setReadTimeout(Duration.ofMillis(safeReadMs));
+
+        this.restClient = restClientBuilder
+                .baseUrl(baseUrl)
+                .requestFactory(requestFactory)
+                .build();
     }
 
     public boolean isEnabled() {
@@ -89,8 +127,11 @@ public class TesseraClient {
         if (existing.isPresent()) {
             return existing.get();
         }
-        TesseraAnchorReceipt receipt = restClient.post()
-                .uri("/v1/entries")
+        RestClient.RequestBodySpec req = restClient.post().uri("/v1/entries");
+        if (!authToken.isEmpty()) {
+            req = req.header(AUTH_HEADER, authToken);
+        }
+        TesseraAnchorReceipt receipt = req
                 .body(new TesseraLeafRequest(ev.chainId(), ev.seq(), ev.eventId().toString(), ev.entryHash()))
                 .retrieve()
                 .body(TesseraAnchorReceipt.class);
@@ -181,7 +222,8 @@ public class TesseraClient {
         try {
             return restClient.get().uri("/v1/health").retrieve().body(Map.class);
         } catch (Exception ex) {
-            return Map.of("status", "unreachable", "detail", ex.getMessage());
+            log.warn("Tessera health check failed: {}", ex.getMessage());
+            return Map.of("status", "unreachable");
         }
     }
 }

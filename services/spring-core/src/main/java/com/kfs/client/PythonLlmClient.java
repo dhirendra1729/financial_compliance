@@ -2,7 +2,10 @@ package com.kfs.client;
 
 import java.util.List;
 import java.util.Map;
+import org.springframework.core.io.Resource;
+import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.service.annotation.GetExchange;
 import org.springframework.web.service.annotation.HttpExchange;
 import org.springframework.web.service.annotation.PostExchange;
@@ -202,6 +205,27 @@ public interface PythonLlmClient {
             Map<String, Object> facts,
             String modelUsed
     ) {}
+
+    record DocumentExtractUploadResponse(
+            String documentId,
+            String filename,
+            String sourceType,
+            String sha256,
+            long byteSize,
+            int pageCount,
+            int charCount,
+            boolean truncated,
+            String extractionBackend,
+            List<String> ipiFlags,
+            String markdownText
+    ) {}
+
+    @PostExchange(url = "/internal/v1/documents/extract-upload", contentType = MediaType.MULTIPART_FORM_DATA_VALUE)
+    DocumentExtractUploadResponse extractUploadedDocument(
+            @RequestPart("file") Resource file,
+            @RequestPart(value = "document_id", required = false) String documentId,
+            @RequestPart(value = "max_chars", required = false) String maxChars
+    );
 
     @PostExchange("/v1/internal/solver/remediate")
     SolverRemediateResponse remediateFacts(@RequestBody SolverRemediateRequest request);

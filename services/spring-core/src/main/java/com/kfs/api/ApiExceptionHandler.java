@@ -3,7 +3,11 @@ package com.kfs.api;
 import com.kfs.ruleset.MakerCheckerViolationException;
 import com.kfs.settings.LlmSettingsVaultService;
 import java.util.Map;
+import java.util.UUID;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
@@ -13,15 +17,23 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.client.HttpStatusCodeException;
 import org.springframework.web.client.ResourceAccessException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 /**
  * Maps domain, security, and downstream client exceptions cleanly to structured HTTP responses
- * without leaking stack traces or PII.
+ * without leaking stack traces, JDBC URLs, internal hostnames, or PII.
  */
 @RestControllerAdvice
 public class ApiExceptionHandler {
+
+    private static final Logger log = LoggerFactory.getLogger(ApiExceptionHandler.class);
+    private static final Pattern INTERNAL_LEAK_PATTERN = Pattern.compile(
+            "(?i)(jdbc:|postgresql://|sqlstate|org\\.postgresql|psqlexception|connection refused|"
+                    + "localhost:\\d+|127\\.0\\.0\\.1:\\d+|stacktrace|traceback|exception in thread|"
+                    + "caused by:|/home/|/app/|/tmp/|select\\s+.*from\\s+|insert\\s+into\\s+|update\\s+.*set\\s+)"
+    );
 
     private final ObjectMapper objectMapper;
 
@@ -131,52 +143,111 @@ public class ApiExceptionHandler {
 
     @ExceptionHandler(IllegalStateException.class)
     public ResponseEntity<Map<String, Object>> handleIllegalState(IllegalStateException ex) {
+        String correlationId = UUID.randomUUID().toString();
+        String raw = ex.getMessage();
+        if (containsInternalDetail(raw)) {
+            log.warn("Sanitized IllegalStateException correlationId={} detail={}", correlationId, raw);
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(Map.of(
+                            "status", 409,
+                            "code", "CONFLICT",
+                            "error", "Conflict",
+                            "message", "Operation conflicts with current state",
+                            "correlationId", correlationId
+                    ));
+        }
         return ResponseEntity.status(HttpStatus.CONFLICT)
                 .body(Map.of(
                         "status", 409,
                         "code", "CONFLICT",
                         "error", "Conflict",
-                        "message", ex.getMessage() != null ? ex.getMessage() : "Operation conflicts with current state"
+                        "message", (raw == null || raw.isBlank()) ? "Operation conflicts with current state" : raw
+                ));
+    }
+
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ResponseEntity<Map<String, Object>> handleMaxUploadSize(MaxUploadSizeExceededException ex) {
+        log.warn("Rejected oversized multipart upload: {}", ex.getMessage());
+        return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE)
+                .body(Map.of(
+                        "status", 413,
+                        "code", "UPLOAD_TOO_LARGE",
+                        "error", "Payload Too Large",
+                        "message", "Uploaded file exceeds the maximum allowed size"
                 ));
     }
 
     @ExceptionHandler(HttpStatusCodeException.class)
     public ResponseEntity<Map<String, Object>> handleUpstreamError(HttpStatusCodeException ex) {
+        String correlationId = UUID.randomUUID().toString();
         String raw = ex.getResponseBodyAsString();
-        String message = raw;
+        log.warn(
+                "Downstream HTTP error correlationId={} status={} body={}",
+                correlationId, ex.getStatusCode().value(), raw
+        );
         String code = "DOWNSTREAM_ERROR";
+        String safeMessage = "Downstream service rejected the request";
         if (raw != null && !raw.isBlank() && raw.trim().startsWith("{")) {
             try {
                 JsonNode node = objectMapper.readTree(raw);
-                if (node.hasNonNull("detail") && !node.get("detail").asText().isBlank()) {
-                    message = node.get("detail").asText();
-                } else if (node.hasNonNull("message") && !node.get("message").asText().isBlank()) {
-                    message = node.get("message").asText();
-                }
                 if (node.hasNonNull("error_code") && !node.get("error_code").asText().isBlank()) {
                     code = node.get("error_code").asText();
                 }
+                String candidate = null;
+                if (node.hasNonNull("detail") && !node.get("detail").asText().isBlank()) {
+                    candidate = node.get("detail").asText();
+                } else if (node.hasNonNull("message") && !node.get("message").asText().isBlank()) {
+                    candidate = node.get("message").asText();
+                }
+                if (candidate != null && !containsInternalDetail(candidate)) {
+                    safeMessage = candidate;
+                }
             } catch (Exception ignored) {
-                // Keep raw response body when downstream response is not valid JSON
+                // Never forward non-JSON downstream response bodies
             }
         }
-        return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
+        HttpStatus outStatus = ex.getStatusCode().value() == 413
+                ? HttpStatus.PAYLOAD_TOO_LARGE
+                : HttpStatus.BAD_GATEWAY;
+        return ResponseEntity.status(outStatus)
                 .body(Map.of(
-                        "status", 502,
+                        "status", outStatus.value(),
                         "code", code,
-                        "error", "Downstream Service Error",
-                        "message", message == null || message.isBlank() ? ex.getStatusText() : message
+                        "error", outStatus.getReasonPhrase(),
+                        "message", safeMessage,
+                        "correlationId", correlationId
                 ));
     }
 
     @ExceptionHandler(ResourceAccessException.class)
     public ResponseEntity<Map<String, Object>> handleUpstreamNetworkError(ResourceAccessException ex) {
+        String correlationId = UUID.randomUUID().toString();
+        log.warn("Downstream network error correlationId={} detail={}", correlationId, ex.getMessage());
         return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
                 .body(Map.of(
                         "status", 502,
                         "code", "DOWNSTREAM_UNREACHABLE",
                         "error", "Downstream Service Unreachable",
-                        "message", "Unable to reach Python LLM gateway or upstream provider"
+                        "message", "Unable to reach downstream service",
+                        "correlationId", correlationId
                 ));
+    }
+
+    @ExceptionHandler(Exception.class)
+    public ResponseEntity<Map<String, Object>> handleUnexpected(Exception ex) {
+        String correlationId = UUID.randomUUID().toString();
+        log.error("Unhandled internal exception correlationId={}", correlationId, ex);
+        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                .body(Map.of(
+                        "status", 500,
+                        "code", "INTERNAL_ERROR",
+                        "error", "Internal Server Error",
+                        "message", "An unexpected internal error occurred",
+                        "correlationId", correlationId
+                ));
+    }
+
+    private static boolean containsInternalDetail(String message) {
+        return message != null && INTERNAL_LEAK_PATTERN.matcher(message).find();
     }
 }

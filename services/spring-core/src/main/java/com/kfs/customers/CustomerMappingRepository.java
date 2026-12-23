@@ -35,8 +35,14 @@ public class CustomerMappingRepository {
     public record QuarantineRow(
             int rowNumber,
             String reason,
-            String rawLine
-    ) {}
+            String rawLine,
+            String redactedSummaryJson,
+            boolean piiRedacted
+    ) {
+        public QuarantineRow(int rowNumber, String reason, String rawLine) {
+            this(rowNumber, reason, rawLine, null, true);
+        }
+    }
 
     private final JdbcTemplate jdbc;
     private final DataSource dataSource;
@@ -134,8 +140,10 @@ public class CustomerMappingRepository {
     public void insertQuarantineRows(UUID batchId, List<QuarantineRow> rows) {
         if (rows.isEmpty()) return;
         jdbc.batchUpdate("""
-                INSERT INTO customers.mapping_quarantine_rows (batch_id, row_number, reason, raw_line)
-                VALUES (?, ?, ?, ?)
+                INSERT INTO customers.mapping_quarantine_rows (
+                    batch_id, row_number, reason, raw_line, redacted_summary, pii_redacted
+                )
+                VALUES (?, ?, ?, ?, ?::jsonb, ?)
                 """,
                 rows,
                 500,
@@ -143,7 +151,9 @@ public class CustomerMappingRepository {
                     ps.setObject(1, batchId);
                     ps.setInt(2, row.rowNumber());
                     ps.setString(3, row.reason());
-                    ps.setString(4, row.rawLine());
+                    ps.setString(4, row.rawLine() != null ? row.rawLine() : "[REDACTED]");
+                    ps.setString(5, row.redactedSummaryJson());
+                    ps.setBoolean(6, row.piiRedacted());
                 }
         );
     }
@@ -211,7 +221,8 @@ public class CustomerMappingRepository {
 
     public List<Map<String, Object>> findQuarantinedRows(UUID batchId) {
         return jdbc.queryForList("""
-                SELECT quarantine_id, row_number, reason, raw_line, created_at
+                SELECT quarantine_id, row_number, reason, raw_line, redacted_summary,
+                       pii_redacted, expires_at, created_at
                 FROM customers.mapping_quarantine_rows
                 WHERE batch_id = ?
                 ORDER BY row_number

@@ -519,6 +519,47 @@ export const complianceApi = {
         documents: [{ docKind: "KFS_PACKET", sourceType: "text", rawContent: payload.rawContent }],
       }),
     }),
+  uploadAuditDocuments: async (payload: {
+    companyId: string;
+    companyType: string;
+    targetState: string;
+    asOfDate: string;
+    kfs: File;
+    loanAgreement?: File | null;
+  }): Promise<DocumentAuditResult> => {
+    const formData = new FormData();
+    formData.append("companyId", payload.companyId);
+    formData.append("companyType", payload.companyType);
+    formData.append("targetState", payload.targetState);
+    if (payload.asOfDate) {
+      formData.append("asOfDate", payload.asOfDate);
+    }
+    formData.append("kfs", payload.kfs);
+    if (payload.loanAgreement) {
+      formData.append("loanAgreement", payload.loanAgreement);
+    }
+    // Omit Content-Type so the browser sets multipart/form-data with boundary automatically.
+    const headers = buildRequestHeaders(undefined, false, true);
+    const res = await fetch(`${API_BASE}/api/v1/audits/documents/upload`, {
+      method: "POST",
+      headers,
+      body: formData,
+    });
+    if (!res.ok) {
+      const body = (await res.text()).trim();
+      let parsed: { message?: string; error?: string; code?: string } | null = null;
+      if (body.startsWith("{")) {
+        try {
+          parsed = JSON.parse(body) as { message?: string; error?: string; code?: string };
+        } catch {
+          parsed = null;
+        }
+      }
+      const formatted = formatApiErrorMessage(res.status, res.statusText, parsed, body);
+      throw new ApiHttpError(res.status, formatted.message, formatted.code);
+    }
+    return res.json() as Promise<DocumentAuditResult>;
+  },
 
   // Customers & Batch
   listBatches: () => apiJson<BatchRunRecord[]>("/api/v1/audits/batches"),

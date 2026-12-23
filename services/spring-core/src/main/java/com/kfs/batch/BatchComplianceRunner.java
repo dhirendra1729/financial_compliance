@@ -12,6 +12,12 @@ import com.kfs.engine.ast.Verdict;
 import com.kfs.ruleset.RuleCacheService;
 import com.kfs.ruleset.RuleCacheService.CompiledRuleEntry;
 import com.kfs.security.TenantContext;
+import java.io.BufferedWriter;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.io.OutputStreamWriter;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -195,8 +201,22 @@ public class BatchComplianceRunner {
     }
 
     public String exportSafeCsv(UUID batchId) {
-        StringBuilder csv = new StringBuilder();
-        csv.append(safeCsvExporter.formatCsvRow(List.of(
+        ByteArrayOutputStream out = new ByteArrayOutputStream(8192);
+        try {
+            streamSafeCsv(batchId, out);
+        } catch (IOException ex) {
+            throw new IllegalStateException("CSV export failed", ex);
+        }
+        return out.toString(StandardCharsets.UTF_8);
+    }
+
+    /**
+     * Streams CWE-1236 neutralized CSV directly to an OutputStream using keyset pagination
+     * so large batches never buffer the entire export in JVM heap.
+     */
+    public void streamSafeCsv(UUID batchId, OutputStream out) throws IOException {
+        BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(out, StandardCharsets.UTF_8), 8192);
+        writer.write(safeCsvExporter.formatCsvRow(List.of(
                 "verdict_id",
                 "record_id",
                 "customer_pseudonym_token",
@@ -216,7 +236,7 @@ public class BatchComplianceRunner {
             }
             lastVerdictId = chunk.getLast().verdictId();
             for (VerdictExportRow r : chunk) {
-                csv.append(safeCsvExporter.formatCsvRow(List.of(
+                writer.write(safeCsvExporter.formatCsvRow(List.of(
                         r.verdictId().toString(),
                         r.recordId().toString(),
                         r.customerPseudonymToken(),
@@ -228,8 +248,9 @@ public class BatchComplianceRunner {
                         r.missingFieldsJson()
                 )));
             }
+            writer.flush();
         }
-        return csv.toString();
+        writer.flush();
     }
 
     private List<String[]> evaluateSingleRecord(

@@ -29,6 +29,7 @@ public class KfsAuthProperties {
     private String devJwtSecret = "kfs-local-dev-hs256-jwt-secret-must-be-at-least-32-bytes-long";
     private String oidcIssuerUri = "";
     private String oidcJwkSetUri = "";
+    private String oidcAudience = "";
     private List<String> allowedOrigins = List.of(
             "http://localhost:5173",
             "http://127.0.0.1:5173",
@@ -49,13 +50,14 @@ public class KfsAuthProperties {
             );
         }
 
-        boolean prodActive = environment != null && Arrays.stream(environment.getActiveProfiles())
+        boolean restrictedProfileActive = environment != null && Arrays.stream(environment.getActiveProfiles())
                 .map(p -> p.toLowerCase(Locale.ROOT))
-                .anyMatch(p -> p.equals("prod") || p.equals("production") || p.startsWith("prod-"));
+                .anyMatch(p -> p.equals("prod") || p.equals("production") || p.startsWith("prod-")
+                        || p.equals("staging") || p.equals("stage") || p.startsWith("staging-"));
 
-        if (prodActive && MODE_DEV.equals(normalizedMode)) {
+        if (restrictedProfileActive && MODE_DEV.equals(normalizedMode)) {
             throw new IllegalStateException(
-                    "FATAL SECURITY GUARD: kfs.auth.mode=dev is strictly forbidden when the 'prod' profile is active. "
+                    "FATAL SECURITY GUARD: kfs.auth.mode=dev is strictly forbidden when the 'prod' or 'staging' profile is active. "
                             + "Set KFS_AUTH_MODE=oidc and configure KFS_OIDC_ISSUER_URI or KFS_OIDC_JWK_SET_URI."
             );
         }
@@ -119,6 +121,14 @@ public class KfsAuthProperties {
 
     public void setOidcJwkSetUri(String oidcJwkSetUri) {
         this.oidcJwkSetUri = oidcJwkSetUri;
+    }
+
+    public String getOidcAudience() {
+        return oidcAudience;
+    }
+
+    public void setOidcAudience(String oidcAudience) {
+        this.oidcAudience = oidcAudience;
     }
 
     public List<String> getAllowedOrigins() {
