@@ -10,9 +10,14 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Durable PostgreSQL async job queue backed by jobs.async_jobs (V13) using FOR UPDATE SKIP LOCKED
@@ -47,9 +52,26 @@ public class AsyncJobService {
     ) {}
 
     private final JdbcTemplate jdbc;
+    private final TransactionTemplate requiresNewTx;
 
     public AsyncJobService(JdbcTemplate jdbc) {
+        this(jdbc, null);
+    }
+
+    @Autowired
+    public AsyncJobService(
+            JdbcTemplate jdbc,
+            ObjectProvider<PlatformTransactionManager> txManagerProvider
+    ) {
         this.jdbc = jdbc;
+        PlatformTransactionManager txManager = txManagerProvider != null ? txManagerProvider.getIfAvailable() : null;
+        if (txManager != null) {
+            TransactionTemplate tpl = new TransactionTemplate(txManager);
+            tpl.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+            this.requiresNewTx = tpl;
+        } else {
+            this.requiresNewTx = null;
+        }
     }
 
     @Transactional
@@ -106,15 +128,16 @@ public class AsyncJobService {
 
     /**
      * Atomically claims the next due QUEUED job for the given tenant using FOR UPDATE SKIP LOCKED.
+     * Deliberately NOT annotated with @Transactional so the JDBC connection (and FORCE RLS GUC binding
+     * via TenantRlsDataSource) is acquired AFTER TenantContext.runAs(tenantId, ...) is entered.
      */
-    @Transactional
     public Optional<AsyncJobRecord> claimNextJobForTenant(String tenantId, String workerId) {
         if (tenantId == null || tenantId.isBlank()) {
             throw new IllegalArgumentException("tenantId is required");
         }
         String effectiveWorker = (workerId == null || workerId.isBlank()) ? "spring-core-worker" : workerId.trim();
         return TenantContext.runAs(tenantId.trim(), "ADMIN", effectiveWorker, () ->
-                jdbc.query("""
+                inRequiresNewTx(() -> jdbc.query("""
                         WITH next_job AS (
                             SELECT job_id
                             FROM jobs.async_jobs
@@ -137,8 +160,15 @@ public class AsyncJobService {
                         """,
                         this::mapRow,
                         effectiveWorker
-                ).stream().findFirst()
+                ).stream().findFirst())
         );
+    }
+
+    private <T> T inRequiresNewTx(java.util.function.Supplier<T> action) {
+        if (requiresNewTx == null) {
+            return action.get();
+        }
+        return requiresNewTx.execute(status -> action.get());
     }
 
     @Transactional

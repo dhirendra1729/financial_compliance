@@ -339,11 +339,16 @@ public class MappingService {
         String safeReason = ex.getMessage() != null && !ex.getMessage().isBlank()
                 ? ex.getMessage()
                 : "Normalization failure";
-        // Avoid accidentally persisting any raw input quoted inside parser error messages
-        if (safeReason.contains("For input string:")) {
+        // Avoid accidentally persisting any raw input quoted inside parser/normalizer error messages
+        if (safeReason.contains("For input string:")
+                || safeReason.startsWith("Invalid INR decimal:")
+                || safeReason.startsWith("Malformed INR decimal:")) {
             safeReason = "Invalid numeric format";
-        } else if (safeReason.contains("could not be parsed")) {
+        } else if (safeReason.contains("could not be parsed")
+                || safeReason.startsWith("Unparseable Indian/ISO date:")) {
             safeReason = "Invalid date format";
+        } else if (safeReason.startsWith("Invalid boolean string:")) {
+            safeReason = "Invalid boolean format";
         }
 
         List<String> missingFields = new ArrayList<>();

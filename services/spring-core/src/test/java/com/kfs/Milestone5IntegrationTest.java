@@ -269,10 +269,12 @@ class Milestone5IntegrationTest {
             port = sock.getLocalPort();
         }
 
+        String testAuthToken = "m5-itest-tessera-token-" + UUID.randomUUID();
         ProcessBuilder pb = new ProcessBuilder("go", "run", ".");
         pb.directory(tesseraDir.toFile());
         pb.environment().put("TESSERA_PORT", String.valueOf(port));
         pb.environment().put("TESSERA_DATA_DIR", dataDir.toString());
+        pb.environment().put("TESSERA_AUTH_TOKEN", testAuthToken);
         pb.redirectErrorStream(true);
         Process proc = pb.start();
 
@@ -283,7 +285,10 @@ class Milestone5IntegrationTest {
                     jdbcTemplate,
                     RestClient.builder(),
                     "http://127.0.0.1:" + port,
-                    true
+                    true,
+                    testAuthToken,
+                    3000L,
+                    10000L
             );
             waitForTesseraHealthy(tesseraClient);
 

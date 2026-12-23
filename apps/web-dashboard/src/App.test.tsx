@@ -624,4 +624,91 @@ describe("Code-as-Auditor Midnight Transit Enamel Workbench", () => {
       /Signed in as Priya Menon \(APPROVER\) · BANK_CORP/
     );
   });
+
+  it("supports DocumentAuditView PDF/TXT upload mode, rejects unsupported types, and sends multipart FormData with Bearer token", async () => {
+    window.location.hash = "#docs";
+    const uploadReq = { url: "", init: undefined as RequestInit | undefined };
+
+    const mockFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const authRes = handleMockDevAuth(url, init);
+      if (authRes) return authRes;
+      if (url.endsWith("/api/v1/system/health")) {
+        return new Response(
+          JSON.stringify({ springCore: "UP", postgres: "UP", pythonLlm: { model: "qwen2.5:7b" } }),
+          { status: 200 }
+        );
+      }
+      if (url.endsWith("/api/v1/audits/documents/upload") && init?.method === "POST") {
+        uploadReq.url = url;
+        uploadReq.init = init;
+        return new Response(
+          JSON.stringify({
+            auditRunId: "01a24f3a-7361-7008-b311-f3f5d40de9ff",
+            companyId: "NBFC-DEMO-1",
+            companyType: "RBI_NBFC",
+            targetState: "MH",
+            asOfDate: "2026-12-23",
+            overallVerdict: "PASS",
+            docSha256: "abc123deadbeef",
+            ipiFlags: [],
+            unverifiedFields: [],
+            missingFields: [],
+            ruleResults: [],
+          }),
+          { status: 201 }
+        );
+      }
+      return new Response(JSON.stringify([]), { status: 200 });
+    });
+
+    vi.stubGlobal("fetch", mockFetch);
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /Upload PDF \/ TXT/i })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Upload PDF \/ TXT/i }));
+    expect(screen.getByRole("button", { name: /Upload & Check Document/i })).toBeDisabled();
+
+    // Reject unsupported .docx extension client-side
+    const kfsInput = screen.getByLabelText(/Key Fact Statement/i) as HTMLInputElement;
+    const unsupportedFile = new File(["not supported"], "loan.docx", {
+      type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    });
+    fireEvent.change(kfsInput, { target: { files: [unsupportedFile] } });
+    await waitFor(() => {
+      expect(screen.getByText(/is not supported\. Please select a \.pdf or \.txt file/i)).toBeInTheDocument();
+    });
+    expect(screen.getByRole("button", { name: /Upload & Check Document/i })).toBeDisabled();
+
+    // Attach valid PDF and submit multipart upload
+    const validPdf = new File(["%PDF-1.4\n%%EOF\n"], "kfs_packet.pdf", {
+      type: "application/pdf",
+    });
+    fireEvent.change(kfsInput, { target: { files: [validPdf] } });
+    expect(screen.getByText("kfs_packet.pdf")).toBeInTheDocument();
+
+    const submitBtn = screen.getByRole("button", { name: /Upload & Check Document/i });
+    expect(submitBtn).not.toBeDisabled();
+    fireEvent.click(submitBtn);
+
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: /Results · NBFC-DEMO-1/i })).toBeInTheDocument();
+    });
+
+    expect(uploadReq.url).toContain("/api/v1/audits/documents/upload");
+    expect(uploadReq.init).toBeDefined();
+    expect(uploadReq.init?.body).toBeInstanceOf(FormData);
+    const formData = uploadReq.init?.body as FormData;
+    expect(formData.get("companyId")).toBe("NBFC-DEMO-1");
+    expect(formData.get("companyType")).toBe("RBI_NBFC");
+    expect(formData.get("targetState")).toBe("MH");
+    expect((formData.get("kfs") as File).name).toBe("kfs_packet.pdf");
+
+    const uploadHeaders = (uploadReq.init?.headers ?? {}) as Record<string, string>;
+    expect(uploadHeaders.Authorization).toBe("Bearer dev-jwt-officer-alpha");
+    expect(uploadHeaders["Content-Type"]).toBeUndefined();
+  });
 });
