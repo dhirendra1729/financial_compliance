@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: pgvector/pgvector:pg18
+    image: pgvector/pgvector:pg18@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782
     container_name: kfs-postgres
     command:
       - "postgres"
@@ -15,7 +15,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-kfs_admin}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-kfs_dev_password_change_me}
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql
     networks:
@@ -29,6 +29,7 @@ services:
     mem_limit: 768m
 
   ollama:
+    # TODO: pin explicit Ollama version tag + digest from your target registry before air-gap deployment
     image: ollama/ollama:latest
     container_name: kfs-ollama
     profiles: ["airgap-container"]
@@ -52,6 +53,8 @@ services:
     build:
       context: ./services/python-llm
     container_name: kfs-python-llm
+    security_opt:
+      - no-new-privileges:true
     environment:
       COMPLIANCE_LLM_MODE: ${COMPLIANCE_LLM_MODE:-AIRGAPPED}
       COMPLIANCE_ALLOW_BYOK_OVERRIDE: ${COMPLIANCE_ALLOW_BYOK_OVERRIDE:-false}
@@ -66,12 +69,16 @@ services:
       DOCLING_ARTIFACTS_PATH: /app/models/docling
       ALLOWED_INGEST_DIR: ${ALLOWED_INGEST_DIR:-/app/ingest-uploads}
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-dev-internal-token-change-me}
+      LOCAL_INFERENCE_CONCURRENCY: ${LOCAL_INFERENCE_CONCURRENCY:-1}
+      BYOK_INFERENCE_CONCURRENCY: ${BYOK_INFERENCE_CONCURRENCY:-8}
+      SOLVER_TIMEOUT_SECONDS: ${SOLVER_TIMEOUT_SECONDS:-30}
+      MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-20971520}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
       - ./models/docling:/app/models/docling
     ports:
-      - "${PYTHON_LLM_PORT:-8000}:8000"
+      - "127.0.0.1:${PYTHON_LLM_PORT:-8000}:8000"
     networks:
       - app_net
       - airgap_net
@@ -83,18 +90,31 @@ services:
     build:
       context: ./services/spring-core
     container_name: kfs-spring-core
+    security_opt:
+      - no-new-privileges:true
     depends_on:
       postgres:
         condition: service_healthy
       python-llm:
+        condition: service_healthy
+      tessera-anchor:
         condition: service_healthy
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-kfs_compliance}
       SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-kfs_admin}
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-kfs_dev_password_change_me}
       PYTHON_LLM_BASE_URL: http://python-llm:8000
+      KFS_PYTHON_CONNECT_TIMEOUT_SECONDS: ${KFS_PYTHON_CONNECT_TIMEOUT_SECONDS:-3}
+      KFS_PYTHON_READ_TIMEOUT_SECONDS: ${KFS_PYTHON_READ_TIMEOUT_SECONDS:-180}
+      KFS_MAX_UPLOAD_BYTES: ${KFS_MAX_UPLOAD_BYTES:-15728640}
       KFS_TESSERA_ENABLED: "true"
       KFS_TESSERA_BASE_URL: http://tessera-anchor:8090
+      TESSERA_AUTH_TOKEN: ${TESSERA_AUTH_TOKEN:-dev-tessera-token-change-me}
+      KFS_TESSERA_CONNECT_TIMEOUT_MS: ${KFS_TESSERA_CONNECT_TIMEOUT_MS:-3000}
+      KFS_TESSERA_READ_TIMEOUT_MS: ${KFS_TESSERA_READ_TIMEOUT_MS:-10000}
+      KFS_TESSERA_OUTBOX_ENABLED: ${KFS_TESSERA_OUTBOX_ENABLED:-false}
+      KFS_TESSERA_OUTBOX_POLL_INTERVAL_MS: ${KFS_TESSERA_OUTBOX_POLL_INTERVAL_MS:-15000}
+      KFS_TESSERA_OUTBOX_POLL_TENANTS: ${KFS_TESSERA_OUTBOX_POLL_TENANTS:-}
       KFS_VAULT_KEK_BASE64: ${KFS_VAULT_KEK_BASE64:-}
       KFS_VAULT_KEK_VERSION: ${KFS_VAULT_KEK_VERSION:-v1}
       KFS_VAULT_ALLOW_DEV_FALLBACK: ${KFS_VAULT_ALLOW_DEV_FALLBACK:-true}
@@ -102,10 +122,13 @@ services:
       KFS_DEV_JWT_SECRET: ${KFS_DEV_JWT_SECRET:-kfs-local-dev-hs256-jwt-secret-must-be-at-least-32-bytes-long}
       KFS_OIDC_ISSUER_URI: ${KFS_OIDC_ISSUER_URI:-}
       KFS_OIDC_JWK_SET_URI: ${KFS_OIDC_JWK_SET_URI:-}
+      KFS_OIDC_AUDIENCE: ${KFS_OIDC_AUDIENCE:-}
+      KFS_RATE_LIMIT_ENABLED: ${KFS_RATE_LIMIT_ENABLED:-true}
+      KFS_RATE_LIMIT_RPM: ${KFS_RATE_LIMIT_RPM:-120}
       INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-dev-internal-token-change-me}
       JAVA_TOOL_OPTIONS: ${JAVA_TOOL_OPTIONS:--Xms256m -Xmx512m -XX:MaxMetaspaceSize=192m -Xss256k}
     ports:
-      - "${SPRING_PORT:-8080}:8080"
+      - "127.0.0.1:${SPRING_PORT:-8080}:8080"
     volumes:
       - ./rule-packs:/app/rule-packs:ro
     networks:
@@ -119,18 +142,22 @@ services:
     build:
       context: ./services/tessera-anchor
     container_name: kfs-tessera-anchor
+    security_opt:
+      - no-new-privileges:true
     environment:
       TESSERA_PORT: 8090
       TESSERA_DATA_DIR: /data/tessera
       TESSERA_ORIGIN: ${TESSERA_ORIGIN:-kfs.audit.log}
+      TESSERA_AUTH_TOKEN: ${TESSERA_AUTH_TOKEN:-dev-tessera-token-change-me}
     volumes:
       - tessera_data:/data/tessera
-    ports:
-      - "${TESSERA_PORT:-8090}:8090"
+    expose:
+      - "8090"
     networks:
-      - app_net
       - airgap_net
     mem_limit: 256m
+    ulimits:
+      core: 0
 
 networks:
   app_net:
