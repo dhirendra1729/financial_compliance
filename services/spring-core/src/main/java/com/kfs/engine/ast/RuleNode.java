@@ -86,8 +86,36 @@ public sealed interface RuleNode permits
             String epiAmountField,
             String tenureMonthsField,
             String statedAprField,
-            BigDecimal tolerancePercent
-    ) implements RuleNode {}
+            BigDecimal tolerancePercent,
+            String kernelId,
+            String dayCountConvention,
+            String paymentFrequency
+    ) implements RuleNode {
+        public AprIrrCheck(
+                String nodeId,
+                String sanctionedAmountField,
+                String feesToReField,
+                String feesThirdPartyViaReField,
+                String epiAmountField,
+                String tenureMonthsField,
+                String statedAprField,
+                BigDecimal tolerancePercent
+        ) {
+            this(
+                    nodeId,
+                    sanctionedAmountField,
+                    feesToReField,
+                    feesThirdPartyViaReField,
+                    epiAmountField,
+                    tenureMonthsField,
+                    statedAprField,
+                    tolerancePercent,
+                    null,
+                    null,
+                    null
+            );
+        }
+    }
 
     record SetDiffEmpty(
             String nodeId,

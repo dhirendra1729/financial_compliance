@@ -1,6 +1,10 @@
 package com.kfs.engine.ast;
 
-import com.kfs.engine.math.AprCalculator;
+import com.kfs.engine.math.DayCountConvention;
+import com.kfs.engine.math.MathKernelRegistry;
+import com.kfs.engine.math.MathKernelRequest;
+import com.kfs.engine.math.MathKernelResult;
+import com.kfs.engine.math.PaymentFrequency;
 import java.math.BigDecimal;
 import java.math.MathContext;
 import java.time.LocalDate;
@@ -25,6 +29,7 @@ public class RuleEvaluator {
     private static final MathContext MC = MathContext.DECIMAL128;
 
     private final CelLeafEvaluator celLeafEvaluator;
+    private final MathKernelRegistry mathKernelRegistry;
     private final int maxAstDepth;
     private final boolean celEnabled;
 
@@ -33,7 +38,18 @@ public class RuleEvaluator {
             @Value("${kfs.engine.max-ast-depth:32}") int maxAstDepth,
             @Value("${kfs.engine.cel-enabled:true}") boolean celEnabled
     ) {
+        this(celLeafEvaluator, new MathKernelRegistry(), maxAstDepth, celEnabled);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public RuleEvaluator(
+            CelLeafEvaluator celLeafEvaluator,
+            MathKernelRegistry mathKernelRegistry,
+            @Value("${kfs.engine.max-ast-depth:32}") int maxAstDepth,
+            @Value("${kfs.engine.cel-enabled:true}") boolean celEnabled
+    ) {
         this.celLeafEvaluator = celLeafEvaluator;
+        this.mathKernelRegistry = mathKernelRegistry != null ? mathKernelRegistry : new MathKernelRegistry();
         this.maxAstDepth = maxAstDepth;
         this.celEnabled = celEnabled;
     }
@@ -248,15 +264,35 @@ public class RuleEvaluator {
             return new TraceNode(node.nodeId(), "APR_IRR_CHECK", Verdict.INDETERMINATE,
                     "Missing APR input field(s)", miss, Map.of(), List.of());
         }
-        BigDecimal recomputed = AprCalculator.computeMonthlyIrrAprPercent(
-                sanctioned, feesRe, fees3p, epi, tenure.intValue());
+        String kernelId = (node.kernelId() == null || node.kernelId().isBlank())
+                ? MathKernelRegistry.RBI_NOMINAL_IRR
+                : node.kernelId().trim().toUpperCase(java.util.Locale.ROOT);
+        DayCountConvention dcc = DayCountConvention.fromCode(node.dayCountConvention());
+        PaymentFrequency freq = PaymentFrequency.fromCode(node.paymentFrequency());
+
+        MathKernelResult result = mathKernelRegistry.compute(MathKernelRequest.regularSchedule(
+                kernelId,
+                sanctioned,
+                feesRe,
+                fees3p,
+                epi,
+                tenure.intValue(),
+                freq,
+                dcc
+        ));
+        BigDecimal recomputed = result.annualizedRatePercent();
         BigDecimal tol = node.tolerancePercent() != null ? node.tolerancePercent() : new BigDecimal("0.05");
         BigDecimal diff = recomputed.subtract(statedApr, MC).abs();
         boolean ok = diff.compareTo(tol) <= 0;
+        Map<String, Object> obs = new LinkedHashMap<>();
+        obs.put("recomputedApr", recomputed.toPlainString());
+        obs.put("statedApr", statedApr.toPlainString());
+        obs.put("kernelId", result.kernelId());
+        obs.put("dayCountConvention", result.dayCountConvention().name());
+        obs.put("paymentFrequency", result.paymentFrequency().name());
         return new TraceNode(node.nodeId(), "APR_IRR_CHECK", ok ? Verdict.PASS : Verdict.FAIL,
-                "recomputedApr=" + recomputed + "% vs stated=" + statedApr + "% (diff=" + diff + "%)",
-                List.of(), Map.of("recomputedApr", recomputed.toPlainString(), "statedApr", statedApr.toPlainString()),
-                List.of());
+                "kernel=" + result.kernelId() + " recomputedApr=" + recomputed + "% vs stated=" + statedApr + "% (diff=" + diff + "%)",
+                List.of(), obs, List.of());
     }
 
     private TraceNode evalSetDiff(RuleNode.SetDiffEmpty node, EvaluationContext ctx) {
@@ -309,6 +345,12 @@ public class RuleEvaluator {
         if ("company_id".equals(path)) return ctx.companyId();
         if ("operating_states".equals(path)) return ctx.operatingStates();
         if ("as_of_date".equals(path)) return ctx.asOfDate() != null ? ctx.asOfDate().toString() : null;
+        if ("country_code".equals(path)) return ctx.countryCode();
+        if ("subdivision_code".equals(path)) return ctx.subdivisionCode();
+        if ("regulator_code".equals(path)) return ctx.regulatorCode();
+        if ("entity_tier".equals(path)) return ctx.entityTier();
+        if ("currency_code".equals(path)) return ctx.currencyCode();
+        if ("sponsor_org_id".equals(path)) return ctx.sponsorOrgId();
         if (ctx.facts() == null) return null;
         if (ctx.facts().containsKey(path)) return ctx.facts().get(path);
 

@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "US CFPB Regulation Z BaaS Alpha Fact Schema",
+  "type": "object",
+  "required": [
+    "sanctioned_amount",
+    "epi_amount",
+    "tenure_months",
+    "stated_apr_pct"
+  ],
+  "properties": {
+    "loan_id": { "type": "string", "minLength": 1 },
+    "state_code": { "type": "string", "pattern": "^[A-Z]{2}$" },
+    "sanctioned_amount": { "type": "number", "exclusiveMinimum": 0 },
+    "origination_fee": { "type": "number", "minimum": 0 },
+    "third_party_finance_charge": { "type": "number", "minimum": 0 },
+    "epi_amount": { "type": "number", "exclusiveMinimum": 0 },
+    "tenure_months": { "type": "integer", "minimum": 1 },
+    "stated_apr_pct": { "type": "number", "minimum": 0 },
+    "tila_disclosure_present": { "type": "string", "enum": ["true", "false"] },
+    "disbursement_date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" }
+  },
+  "additionalProperties": true
+}

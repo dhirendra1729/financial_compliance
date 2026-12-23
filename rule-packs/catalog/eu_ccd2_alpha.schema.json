@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "EU CCD2 Consumer Credit Alpha Fact Schema",
+  "type": "object",
+  "required": [
+    "sanctioned_amount",
+    "epi_amount",
+    "tenure_months",
+    "stated_apr_pct"
+  ],
+  "properties": {
+    "contract_id": { "type": "string", "minLength": 1 },
+    "member_state": { "type": "string", "pattern": "^[A-Z]{2}$" },
+    "sanctioned_amount": { "type": "number", "exclusiveMinimum": 0 },
+    "upfront_fees": { "type": "number", "minimum": 0 },
+    "ancillary_fees": { "type": "number", "minimum": 0 },
+    "epi_amount": { "type": "number", "exclusiveMinimum": 0 },
+    "tenure_months": { "type": "integer", "minimum": 1 },
+    "stated_apr_pct": { "type": "number", "minimum": 0 },
+    "withdrawal_right_days": { "type": "integer", "minimum": 0 },
+    "drawdown_date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" }
+  },
+  "additionalProperties": true
+}

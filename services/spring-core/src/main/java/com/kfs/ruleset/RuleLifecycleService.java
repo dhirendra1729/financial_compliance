@@ -396,14 +396,7 @@ public class RuleLifecycleService {
         LocalDate effectiveDate = ctx.asOfDate() != null ? ctx.asOfDate() : LocalDate.now();
         EvaluationContext effectiveCtx = ctx.asOfDate() != null
                 ? ctx
-                : new EvaluationContext(
-                        ctx.companyId(),
-                        ctx.companyType(),
-                        ctx.operatingStates(),
-                        ctx.targetState(),
-                        effectiveDate,
-                        ctx.facts()
-                );
+                : ctx.withAsOfDate(effectiveDate);
         List<RuleCacheService.CompiledRuleEntry> entries = ruleCacheService.getActiveRulesAsOf(effectiveDate);
 
         List<RuleEvaluationResult> results = new ArrayList<>(entries.size());

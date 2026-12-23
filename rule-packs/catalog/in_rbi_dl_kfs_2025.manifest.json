@@ -1,0 +1,75 @@
+{
+  "pack_id": "IN_RBI_DL_KFS_2025",
+  "pack_version": "1.0.0",
+  "country_code": "IN",
+  "subdivision_code": null,
+  "regulator_code": "RBI",
+  "currency_code": "INR",
+  "locale_profile": "LOCALE-IN",
+  "math_kernel_id": "RBI_NOMINAL_IRR",
+  "day_count_convention": "ACT_365",
+  "effective_date": "2025-11-28",
+  "rules_count": 2,
+  "rules": [
+    {
+      "rule_id": "IN-RBI-KFS-APR-01",
+      "title": "RBI KFS Reducing-Balance Nominal IRR APR Parity",
+      "citation_ref": "RBI (NBFCs - RBC) Directions 2025 Para 29 & Annex B",
+      "applicability_ast": {
+        "op": "ALL_OF",
+        "nodeId": "in-kfs-app",
+        "children": [
+          {
+            "op": "IN_SET",
+            "nodeId": "in-kfs-country",
+            "fieldPath": "country_code",
+            "allowedValues": ["IN"],
+            "negate": false
+          },
+          {
+            "op": "IN_SET",
+            "nodeId": "in-kfs-reg",
+            "fieldPath": "regulator_code",
+            "allowedValues": ["RBI"],
+            "negate": false
+          }
+        ]
+      },
+      "rule_ast": {
+        "op": "APR_IRR_CHECK",
+        "nodeId": "in-kfs-apr-check",
+        "sanctionedAmountField": "sanctioned_amount",
+        "feesToReField": "fees_to_re",
+        "feesThirdPartyViaReField": "fees_third_party_via_re",
+        "epiAmountField": "epi_amount",
+        "tenureMonthsField": "tenure_months",
+        "statedAprField": "stated_apr_pct",
+        "tolerancePercent": 0.10,
+        "kernelId": "RBI_NOMINAL_IRR",
+        "dayCountConvention": "ACT_365",
+        "paymentFrequency": "MONTHLY"
+      }
+    },
+    {
+      "rule_id": "IN-RBI-KFS-COOLOFF-02",
+      "title": "RBI Digital Lending Minimum Cooling-Off Period",
+      "citation_ref": "RBI Digital Lending Directions 2025",
+      "applicability_ast": {
+        "op": "IN_SET",
+        "nodeId": "in-cooloff-country",
+        "fieldPath": "country_code",
+        "allowedValues": ["IN"],
+        "negate": false
+      },
+      "rule_ast": {
+        "op": "DECIMAL_CMP",
+        "nodeId": "in-cooloff-days",
+        "leftFieldPath": "cooling_off_days",
+        "operator": "GTE",
+        "rightLiteral": 3,
+        "rightFieldPath": null,
+        "tolerance": 0
+      }
+    }
+  ]
+}

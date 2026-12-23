@@ -1,0 +1,75 @@
+{
+  "pack_id": "EU_CCD2_ALPHA",
+  "pack_version": "0.1.0-alpha",
+  "country_code": "EU",
+  "subdivision_code": null,
+  "regulator_code": "EBA",
+  "currency_code": "EUR",
+  "locale_profile": "LOCALE-EU",
+  "math_kernel_id": "EU_CCD_EFFECTIVE_APR",
+  "day_count_convention": "ACT_ACT",
+  "effective_date": "2026-11-20",
+  "rules_count": 2,
+  "rules": [
+    {
+      "rule_id": "EU-CCD2-APR-01",
+      "title": "EU CCD2 Annex I Effective Compound APR Parity",
+      "citation_ref": "Directive (EU) 2023/2225 Annex I",
+      "applicability_ast": {
+        "op": "ALL_OF",
+        "nodeId": "eu-ccd2-app",
+        "children": [
+          {
+            "op": "IN_SET",
+            "nodeId": "eu-ccd2-country",
+            "fieldPath": "country_code",
+            "allowedValues": ["EU", "DE", "FR", "NL", "ES", "IT"],
+            "negate": false
+          },
+          {
+            "op": "IN_SET",
+            "nodeId": "eu-ccd2-reg",
+            "fieldPath": "regulator_code",
+            "allowedValues": ["EBA", "BAFIN", "ACPR"],
+            "negate": false
+          }
+        ]
+      },
+      "rule_ast": {
+        "op": "APR_IRR_CHECK",
+        "nodeId": "eu-ccd2-apr-check",
+        "sanctionedAmountField": "sanctioned_amount",
+        "feesToReField": "upfront_fees",
+        "feesThirdPartyViaReField": "ancillary_fees",
+        "epiAmountField": "epi_amount",
+        "tenureMonthsField": "tenure_months",
+        "statedAprField": "stated_apr_pct",
+        "tolerancePercent": 0.10,
+        "kernelId": "EU_CCD_EFFECTIVE_APR",
+        "dayCountConvention": "ACT_ACT",
+        "paymentFrequency": "MONTHLY"
+      }
+    },
+    {
+      "rule_id": "EU-CCD2-WITHDRAWAL-02",
+      "title": "EU CCD2 14-Day Right of Withdrawal",
+      "citation_ref": "Directive (EU) 2023/2225 Art. 26",
+      "applicability_ast": {
+        "op": "IN_SET",
+        "nodeId": "eu-wd-country",
+        "fieldPath": "country_code",
+        "allowedValues": ["EU", "DE", "FR", "NL", "ES", "IT"],
+        "negate": false
+      },
+      "rule_ast": {
+        "op": "DECIMAL_CMP",
+        "nodeId": "eu-wd-days",
+        "leftFieldPath": "withdrawal_right_days",
+        "operator": "GTE",
+        "rightLiteral": 14,
+        "rightFieldPath": null,
+        "tolerance": 0
+      }
+    }
+  ]
+}

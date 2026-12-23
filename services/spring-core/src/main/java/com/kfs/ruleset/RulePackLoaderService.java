@@ -58,7 +58,13 @@ public class RulePackLoaderService {
             throw new IllegalArgumentException("approvedBy must be non-blank to approve/activate a rule pack");
         }
 
-        Yaml yaml = new Yaml(new SafeConstructor(new LoaderOptions()));
+        LoaderOptions loaderOptions = new LoaderOptions();
+        loaderOptions.setMaxAliasesForCollections(50);
+        loaderOptions.setCodePointLimit(2 * 1024 * 1024);
+        loaderOptions.setNestingDepthLimit(32);
+        loaderOptions.setAllowDuplicateKeys(false);
+        loaderOptions.setAllowRecursiveKeys(false);
+        Yaml yaml = new Yaml(new SafeConstructor(loaderOptions));
         Map<String, Object> pack;
         try (InputStream in = openPackStream(yamlPath)) {
             pack = yaml.load(in);

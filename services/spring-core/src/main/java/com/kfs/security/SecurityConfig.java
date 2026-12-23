@@ -74,6 +74,19 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/dev-token").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/demo/presets").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/demo/evaluate").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/packs/subscriptions")
+                        .hasAnyRole("COMPLIANCE_OFFICER", "APPROVER", "ADMIN")
+                        .requestMatchers(HttpMethod.DELETE, "/api/v1/packs/subscriptions/**")
+                        .hasAnyRole("COMPLIANCE_OFFICER", "APPROVER", "ADMIN")
+                        .requestMatchers(HttpMethod.POST,
+                                "/api/v1/packs/keys",
+                                "/api/v1/packs/keys/*/revoke",
+                                "/api/v1/packs/schemas",
+                                "/api/v1/packs/register",
+                                "/api/v1/packs/*/status")
+                        .hasAnyRole("COMPLIANCE_OFFICER", "ADMIN")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/packs", "/api/v1/packs/**")
+                        .hasAnyRole("VIEWER", "ANALYST", "COMPLIANCE_OFFICER", "APPROVER", "ADMIN", "AUDITOR", "DPO")
                         .requestMatchers("/api/v1/**").authenticated()
                         .anyRequest().denyAll()
                 )

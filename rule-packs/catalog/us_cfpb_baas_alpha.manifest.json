@@ -1,0 +1,73 @@
+{
+  "pack_id": "US_CFPB_BAAS_ALPHA",
+  "pack_version": "0.1.0-alpha",
+  "country_code": "US",
+  "subdivision_code": null,
+  "regulator_code": "CFPB",
+  "currency_code": "USD",
+  "locale_profile": "LOCALE-US",
+  "math_kernel_id": "US_REG_Z_ACTUARIAL",
+  "day_count_convention": "ACT_365",
+  "effective_date": "2026-01-01",
+  "rules_count": 2,
+  "rules": [
+    {
+      "rule_id": "US-REGZ-APR-01",
+      "title": "CFPB Reg Z Appendix J Actuarial APR Tolerance (0.125%)",
+      "citation_ref": "12 CFR 1026.22(a)(2) & Appendix J",
+      "applicability_ast": {
+        "op": "ALL_OF",
+        "nodeId": "us-regz-app",
+        "children": [
+          {
+            "op": "IN_SET",
+            "nodeId": "us-regz-country",
+            "fieldPath": "country_code",
+            "allowedValues": ["US"],
+            "negate": false
+          },
+          {
+            "op": "IN_SET",
+            "nodeId": "us-regz-reg",
+            "fieldPath": "regulator_code",
+            "allowedValues": ["CFPB"],
+            "negate": false
+          }
+        ]
+      },
+      "rule_ast": {
+        "op": "APR_IRR_CHECK",
+        "nodeId": "us-regz-apr-check",
+        "sanctionedAmountField": "sanctioned_amount",
+        "feesToReField": "origination_fee",
+        "feesThirdPartyViaReField": "third_party_finance_charge",
+        "epiAmountField": "epi_amount",
+        "tenureMonthsField": "tenure_months",
+        "statedAprField": "stated_apr_pct",
+        "tolerancePercent": 0.125,
+        "kernelId": "US_REG_Z_ACTUARIAL",
+        "dayCountConvention": "ACT_365",
+        "paymentFrequency": "MONTHLY"
+      }
+    },
+    {
+      "rule_id": "US-TILA-SCHUMER-02",
+      "title": "TILA Closed-End Disclosure Presence",
+      "citation_ref": "12 CFR 1026.18",
+      "applicability_ast": {
+        "op": "IN_SET",
+        "nodeId": "us-tila-country",
+        "fieldPath": "country_code",
+        "allowedValues": ["US"],
+        "negate": false
+      },
+      "rule_ast": {
+        "op": "IN_SET",
+        "nodeId": "us-tila-present",
+        "fieldPath": "tila_disclosure_present",
+        "allowedValues": ["true"],
+        "negate": false
+      }
+    }
+  ]
+}
