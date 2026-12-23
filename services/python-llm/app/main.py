@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import hmac
+import json
 import tempfile
 from contextlib import asynccontextmanager
 from email.parser import BytesParser
@@ -22,7 +23,12 @@ from app.compiler.demo_parser import parse_plain_english_demo
 from app.compiler.irac_compiler import CompiledClauseArtifact, compile_clause_with_repair
 from app.compiler.metrics_scorer import score_compiled_clauses
 from app.config import Settings, get_settings
-from app.extractor.span_extractor import extract_verified_document_facts
+from app.extractor.span_extractor import (
+    MAX_SCHEMA_JSON_BYTES,
+    InvalidFactSchemaError,
+    extract_verified_document_facts,
+    parse_and_validate_fact_schema,
+)
 from app.gateway.dispatcher import (
     DispatchContext,
     LlmGatewayError,
@@ -126,6 +132,7 @@ class AuditExtractRequest(BaseModel):
 
     company_id: str = Field(alias="companyId")
     documents: list[AuditDocumentInput] = Field(min_length=1)
+    fact_schema: dict[str, Any] | None = Field(default=None, alias="factSchema")
 
 
 class AuditExtractResponse(BaseModel):
@@ -139,6 +146,7 @@ class AuditExtractResponse(BaseModel):
     unverifiedFields: list[str]
     missingFields: list[str]
     modelUsed: str
+    schemaFieldsUsed: list[str] | None = None
 
 
 def require_internal_token(
@@ -235,6 +243,17 @@ async def _invalid_file_path_handler(_: Request, exc: InvalidFilePathError) -> J
         status_code=status.HTTP_400_BAD_REQUEST,
         content={
             "error_code": "INVALID_FILE_PATH",
+            "detail": str(exc),
+        },
+    )
+
+
+@app.exception_handler(InvalidFactSchemaError)
+async def _invalid_fact_schema_handler(_: Request, exc: InvalidFactSchemaError) -> JSONResponse:
+    return JSONResponse(
+        status_code=status.HTTP_400_BAD_REQUEST,
+        content={
+            "error_code": "INVALID_FACT_SCHEMA",
             "detail": str(exc),
         },
     )
@@ -375,6 +394,9 @@ async def audit_extract(
     settings: Settings = Depends(get_settings),
     dispatch_ctx: DispatchContext = Depends(resolve_dispatch_context),
 ) -> AuditExtractResponse:
+    if req.fact_schema is not None:
+        parse_and_validate_fact_schema(req.fact_schema)
+
     async with acquire_inference_semaphore(dispatch_ctx):
         doc_sha256, ipi_flags, combined_text = await asyncio.to_thread(
             _extract_audit_docs_sync, req.documents, settings
@@ -386,6 +408,8 @@ async def audit_extract(
         }
         if dispatch_ctx.mode == "BYOK_API":
             extract_kwargs["dispatch_context"] = dispatch_ctx
+        if req.fact_schema is not None:
+            extract_kwargs["fact_schema"] = req.fact_schema
         verified = await extract_verified_document_facts(**extract_kwargs)
 
     return AuditExtractResponse(
@@ -397,6 +421,7 @@ async def audit_extract(
         unverifiedFields=verified.unverified_fields,
         missingFields=verified.missing_fields,
         modelUsed=verified.model_used or settings.ollama_model,
+        schemaFieldsUsed=verified.schema_fields_used,
     )
 
 
@@ -756,6 +781,7 @@ class DocumentExtractUploadResponse(BaseModel):
     extractionBackend: str
     ipiFlags: list[str]
     markdownText: str
+    schemaFieldsUsed: list[str] | None = None
 
 
 def _has_control_chars(value: str) -> bool:
@@ -795,10 +821,10 @@ def _validate_multipart_content_type(content_type: str) -> None:
         raise ValueError("Invalid multipart boundary parameter")
 
 
-def _parse_multipart_upload(
+def _parse_multipart_upload_with_schema(
     content_type: str,
     raw_body: bytes,
-) -> tuple[str | None, bytes | None, str | None, str | None]:
+) -> tuple[str | None, bytes | None, str | None, str | None, str | None]:
     """Parse multipart/form-data using stdlib email.parser (no python-multipart dependency required)."""
     _validate_multipart_content_type(content_type)
     mime_blob = f"Content-Type: {content_type}\r\nMIME-Version: 1.0\r\n\r\n".encode("latin-1") + raw_body
@@ -811,7 +837,9 @@ def _parse_multipart_upload(
     file_bytes: bytes | None = None
     document_id: str | None = None
     max_chars_raw: str | None = None
+    fact_schema_raw: str | None = None
     seen_file_part = False
+    seen_schema_part = False
 
     for part in msg.iter_parts():
         cte = (part.get("Content-Transfer-Encoding") or "").strip().lower()
@@ -832,7 +860,31 @@ def _parse_multipart_upload(
             document_id = payload.decode("utf-8", errors="replace").strip() or None
         elif name == "max_chars":
             max_chars_raw = payload.decode("utf-8", errors="replace").strip() or None
+        elif name == "fact_schema":
+            if seen_schema_part:
+                raise ValueError("Duplicate multipart field 'fact_schema' is not allowed")
+            seen_schema_part = True
+            if len(payload) > MAX_SCHEMA_JSON_BYTES:
+                raise InvalidFactSchemaError(
+                    f"fact_schema exceeds maximum allowed size of {MAX_SCHEMA_JSON_BYTES} bytes"
+                )
+            try:
+                decoded = payload.decode("utf-8").strip()
+            except UnicodeDecodeError as exc:
+                raise InvalidFactSchemaError("fact_schema must be valid UTF-8 JSON") from exc
+            fact_schema_raw = decoded or None
 
+    return filename, file_bytes, document_id, max_chars_raw, fact_schema_raw
+
+
+def _parse_multipart_upload(
+    content_type: str,
+    raw_body: bytes,
+) -> tuple[str | None, bytes | None, str | None, str | None]:
+    """Parse multipart/form-data returning the legacy 4-tuple for backward compatibility."""
+    filename, file_bytes, document_id, max_chars_raw, _ = _parse_multipart_upload_with_schema(
+        content_type, raw_body
+    )
     return filename, file_bytes, document_id, max_chars_raw
 
 
@@ -852,6 +904,10 @@ def _parse_multipart_upload(
                             "file": {"type": "string", "format": "binary"},
                             "document_id": {"type": "string"},
                             "max_chars": {"type": "integer", "minimum": 1},
+                            "fact_schema": {
+                                "type": "string",
+                                "description": "Optional JSON-encoded Draft 2020-12 fact schema (max 64 KiB)",
+                            },
                         },
                     }
                 }
@@ -911,8 +967,17 @@ async def extract_uploaded_document(
         buf.clear()
         del buf
         try:
-            filename, file_bytes, document_id, max_chars_raw = _parse_multipart_upload(
-                content_type, raw_body
+            (
+                filename,
+                file_bytes,
+                document_id,
+                max_chars_raw,
+                fact_schema_raw,
+            ) = _parse_multipart_upload_with_schema(content_type, raw_body)
+        except InvalidFactSchemaError as exc:
+            return JSONResponse(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                content={"error_code": "INVALID_FACT_SCHEMA", "detail": str(exc)},
             )
         except (ValueError, UnicodeEncodeError) as exc:
             return JSONResponse(
@@ -921,6 +986,18 @@ async def extract_uploaded_document(
             )
         finally:
             del raw_body
+
+    schema_fields_used: list[str] | None = None
+    if fact_schema_raw is not None:
+        try:
+            parsed_schema = json.loads(fact_schema_raw)
+            specs = parse_and_validate_fact_schema(parsed_schema)
+            schema_fields_used = [spec.name for spec in specs]
+        except (InvalidFactSchemaError, ValueError) as exc:
+            return JSONResponse(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                content={"error_code": "INVALID_FACT_SCHEMA", "detail": str(exc)},
+            )
 
     if not filename or file_bytes is None:
         return JSONResponse(
@@ -1052,4 +1129,5 @@ async def extract_uploaded_document(
         extractionBackend=extracted.extraction_backend,
         ipiFlags=extracted.ipi_flags,
         markdownText=markdown_text,
+        schemaFieldsUsed=schema_fields_used,
     )
