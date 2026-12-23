@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -148,14 +149,22 @@ func loadOrCreateKeys(dataDir, origin, skeyEnv, vkeyEnv string) (string, string,
 	sPath := filepath.Join(dataDir, "tessera_signer.key")
 	vPath := filepath.Join(dataDir, "tessera_verifier.pub")
 
-	if sb, err := os.ReadFile(sPath); err == nil {
-		if vb, errV := os.ReadFile(vPath); errV == nil {
-			if info, statErr := os.Stat(sPath); statErr == nil && info.Mode().Perm()&0o077 != 0 {
-				if chmodErr := os.Chmod(sPath, 0o600); chmodErr != nil {
-					return "", "", fmt.Errorf("enforce 0600 permissions on signer key: %w", chmodErr)
-				}
+	if info, lstatErr := os.Lstat(sPath); lstatErr == nil {
+		if info.Mode()&os.ModeSymlink != 0 {
+			return "", "", errors.New("refusing symlink signer key file")
+		}
+		if !info.Mode().IsRegular() {
+			return "", "", errors.New("signer key path must be a regular file")
+		}
+		if info.Mode().Perm()&0o077 != 0 {
+			if chmodErr := os.Chmod(sPath, 0o600); chmodErr != nil {
+				return "", "", fmt.Errorf("enforce 0600 permissions on signer key: %w", chmodErr)
 			}
-			return strings.TrimSpace(string(sb)), strings.TrimSpace(string(vb)), nil
+		}
+		if sb, err := os.ReadFile(sPath); err == nil {
+			if vb, errV := os.ReadFile(vPath); errV == nil {
+				return strings.TrimSpace(string(sb)), strings.TrimSpace(string(vb)), nil
+			}
 		}
 	}
 
@@ -312,12 +321,14 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 				writeJSON(w, http.StatusRequestEntityTooLarge, map[string]string{"error": "request body too large"})
 				return
 			}
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			log.Printf("tessera-anchor: invalid entry payload: %v", err)
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request payload"})
 			return
 		}
 		receipt, err := s.AppendAndPublish(r.Context(), leaf)
 		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			log.Printf("tessera-anchor: append entry failed: %v", err)
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "failed to append entry"})
 			return
 		}
 		writeJSON(w, http.StatusCreated, receipt)
@@ -326,11 +337,14 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/checkpoint", func(w http.ResponseWriter, r *http.Request) {
 		snap, err := s.LatestCheckpoint(r.Context())
 		if err != nil {
+			log.Printf("tessera-anchor: read checkpoint failed: %v", err)
 			status := http.StatusNotFound
+			msg := "checkpoint not found"
 			if !errors.Is(err, os.ErrNotExist) {
 				status = http.StatusInternalServerError
+				msg = "failed to read checkpoint"
 			}
-			writeJSON(w, status, map[string]string{"error": err.Error()})
+			writeJSON(w, status, map[string]string{"error": msg})
 			return
 		}
 		writeJSON(w, http.StatusOK, snap)
@@ -345,7 +359,8 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 		}
 		res, err := s.ProveInclusion(r.Context(), idx, nil)
 		if err != nil {
-			writeJSON(w, http.StatusNotFound, map[string]string{"error": err.Error()})
+			log.Printf("tessera-anchor: inclusion proof failed for index=%d: %v", idx, err)
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "inclusion proof not found"})
 			return
 		}
 		writeJSON(w, http.StatusOK, res)
@@ -355,7 +370,8 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /checkpoint", func(w http.ResponseWriter, r *http.Request) {
 		raw, err := s.reader.ReadCheckpoint(r.Context())
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusNotFound)
+			log.Printf("tessera-anchor: read raw checkpoint failed: %v", err)
+			http.Error(w, "checkpoint not found", http.StatusNotFound)
 			return
 		}
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")

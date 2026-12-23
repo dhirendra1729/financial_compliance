@@ -10,13 +10,17 @@ import java.io.IOException;
 import java.io.Reader;
 import java.io.StringReader;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -55,6 +59,7 @@ public class MappingService {
 
     public static final String DEFAULT_DEV_PSEUDONYM_SECRET = "dev-p3-hmac-secret-change-in-prod";
     public static final String REDACTED_PLACEHOLDER = "[REDACTED]";
+    private static final int MIN_PSEUDONYM_SECRET_BYTES = 32;
     private static final Logger log = LoggerFactory.getLogger(MappingService.class);
     private static final TypeReference<Map<String, String>> STRING_MAP_TYPE = new TypeReference<>() {};
 
@@ -101,11 +106,13 @@ public class MappingService {
         boolean usingDefaultOrBlank = pseudonymSecret == null
                 || pseudonymSecret.isBlank()
                 || DEFAULT_DEV_PSEUDONYM_SECRET.equals(pseudonymSecret.trim());
+        boolean tooShort = pseudonymSecret == null
+                || pseudonymSecret.trim().getBytes(StandardCharsets.UTF_8).length < MIN_PSEUDONYM_SECRET_BYTES;
 
-        if ((isProdOrStaging || isOidc) && usingDefaultOrBlank) {
+        if ((isProdOrStaging || isOidc) && (usingDefaultOrBlank || tooShort)) {
             throw new IllegalStateException(
                     "FATAL SECURITY GUARD: kfs.batch.pseudonym-secret (P3_PSEUDONYM_SECRET) must be set to a "
-                            + "strong non-default secret in staging/prod or OIDC mode."
+                            + "strong non-default secret of at least 32 UTF-8 bytes in staging/prod or OIDC mode."
             );
         }
         if (usingDefaultOrBlank) {
@@ -201,12 +208,14 @@ public class MappingService {
                         List<String> missingReq = new ArrayList<>();
                         if (!hasCustomerIdHeader) missingReq.add("customer_id");
                         if (!hasStateHeader) missingReq.add("customer_state");
+                        FilteredColumns filteredHeaders = filterAllowedColumns(actualHeaders, allowMap);
                         Map<String, Object> summary = new LinkedHashMap<>();
                         summary.put("stage", "CSV_HEADER");
                         summary.put("rowNumber", 0);
                         summary.put("reasonCode", "SCHEMA_DRIFT");
                         summary.put("columnCount", actualHeaders.size());
-                        summary.put("columns", actualHeaders);
+                        summary.put("columns", filteredHeaders.allowedColumns());
+                        summary.put("unknownColumnCount", filteredHeaders.unknownColumnCount());
                         summary.put("missingFields", missingReq);
                         quarantine.add(new QuarantineRow(
                                 0,
@@ -329,6 +338,64 @@ public class MappingService {
         return new IngestionResult(batchId, companyId, mapping.mappingId(), totalRows, validCount, quarantine.size());
     }
 
+    private record FilteredColumns(List<String> allowedColumns, int unknownColumnCount) {}
+
+    private static FilteredColumns filterAllowedColumns(List<String> rawColumns, Map<String, String> allowMap) {
+        Set<String> allowed = new HashSet<>(CanonicalCustomerSchema.ALLOWED_CANONICAL_FIELDS);
+        if (allowMap != null) {
+            allowed.addAll(allowMap.keySet());
+            allowed.addAll(allowMap.values());
+        }
+        List<String> safe = new ArrayList<>();
+        int unknownCount = 0;
+        for (String col : rawColumns) {
+            if (col != null && allowed.contains(col)) {
+                safe.add(col);
+            } else {
+                unknownCount++;
+            }
+        }
+        return new FilteredColumns(safe, unknownCount);
+    }
+
+    private static String classifySafeQuarantineReason(Exception ex) {
+        if (ex instanceof NumberFormatException || ex instanceof ArithmeticException) {
+            return "Invalid numeric format";
+        }
+        if (ex instanceof DateTimeParseException) {
+            return "Invalid date format";
+        }
+        String msg = ex.getMessage();
+        if (msg == null || msg.isBlank()) {
+            return "Normalization failure";
+        }
+        if (msg.startsWith("Missing required identity field: customer_id")) {
+            return "Missing required field: customer_id";
+        }
+        if (msg.startsWith("Missing required state field: customer_state")) {
+            return "Missing required field: customer_state";
+        }
+        if (msg.startsWith("Disallowed canonical field in record:")) {
+            return "Disallowed canonical field in record";
+        }
+        if (msg.startsWith("JSON Schema 2020-12 violation:")) {
+            return "Schema validation failed";
+        }
+        if (msg.contains("For input string:")
+                || msg.startsWith("Invalid INR decimal:")
+                || msg.startsWith("Malformed INR decimal:")) {
+            return "Invalid numeric format";
+        }
+        if (msg.contains("could not be parsed")
+                || msg.startsWith("Unparseable Indian/ISO date:")) {
+            return "Invalid date format";
+        }
+        if (msg.startsWith("Invalid boolean string:")) {
+            return "Invalid boolean format";
+        }
+        return "Normalization failure";
+    }
+
     private QuarantineRow buildRedactedQuarantineRow(
             int rowNumber,
             String stage,
@@ -336,20 +403,7 @@ public class MappingService {
             List<String> columnNames,
             Map<String, String> allowMap
     ) {
-        String safeReason = ex.getMessage() != null && !ex.getMessage().isBlank()
-                ? ex.getMessage()
-                : "Normalization failure";
-        // Avoid accidentally persisting any raw input quoted inside parser/normalizer error messages
-        if (safeReason.contains("For input string:")
-                || safeReason.startsWith("Invalid INR decimal:")
-                || safeReason.startsWith("Malformed INR decimal:")) {
-            safeReason = "Invalid numeric format";
-        } else if (safeReason.contains("could not be parsed")
-                || safeReason.startsWith("Unparseable Indian/ISO date:")) {
-            safeReason = "Invalid date format";
-        } else if (safeReason.startsWith("Invalid boolean string:")) {
-            safeReason = "Invalid boolean format";
-        }
+        String safeReason = classifySafeQuarantineReason(ex);
 
         List<String> missingFields = new ArrayList<>();
         if (allowMap != null) {
@@ -360,19 +414,21 @@ public class MappingService {
                 }
             }
         }
-        if (safeReason.contains("customer_id") && !missingFields.contains("customer_id")) {
+        if ("Missing required field: customer_id".equals(safeReason) && !missingFields.contains("customer_id")) {
             missingFields.add("customer_id");
         }
-        if (safeReason.contains("customer_state") && !missingFields.contains("customer_state")) {
+        if ("Missing required field: customer_state".equals(safeReason) && !missingFields.contains("customer_state")) {
             missingFields.add("customer_state");
         }
 
+        FilteredColumns filtered = filterAllowedColumns(columnNames, allowMap);
         Map<String, Object> summary = new LinkedHashMap<>();
         summary.put("stage", stage);
         summary.put("rowNumber", rowNumber);
         summary.put("reasonCode", ex.getClass().getSimpleName());
         summary.put("columnCount", columnNames.size());
-        summary.put("columns", columnNames);
+        summary.put("columns", filtered.allowedColumns());
+        summary.put("unknownColumnCount", filtered.unknownColumnCount());
         if (!missingFields.isEmpty()) {
             summary.put("missingFields", missingFields);
         }

@@ -30,7 +30,7 @@ public class ApiExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(ApiExceptionHandler.class);
     private static final Pattern INTERNAL_LEAK_PATTERN = Pattern.compile(
-            "(?i)(jdbc:|postgresql://|sqlstate|org\\.postgresql|psqlexception|connection refused|"
+            "(?i)(jdbc:|postgresql://|postgres:|python-llm:|tessera-anchor:|sqlstate|org\\.postgresql|psqlexception|connection refused|"
                     + "localhost:\\d+|127\\.0\\.0\\.1:\\d+|stacktrace|traceback|exception in thread|"
                     + "caused by:|/home/|/app/|/tmp/|select\\s+.*from\\s+|insert\\s+into\\s+|update\\s+.*set\\s+)"
     );
@@ -132,12 +132,25 @@ public class ApiExceptionHandler {
 
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<Map<String, Object>> handleBadArgument(IllegalArgumentException ex) {
+        String raw = ex.getMessage();
+        if (containsInternalDetail(raw)) {
+            String correlationId = UUID.randomUUID().toString();
+            log.warn("Sanitized IllegalArgumentException correlationId={} detail={}", correlationId, raw);
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                    .body(Map.of(
+                            "status", 400,
+                            "code", "BAD_REQUEST",
+                            "error", "Bad Request",
+                            "message", "Invalid request argument",
+                            "correlationId", correlationId
+                    ));
+        }
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                 .body(Map.of(
                         "status", 400,
                         "code", "BAD_REQUEST",
                         "error", "Bad Request",
-                        "message", ex.getMessage() != null ? ex.getMessage() : "Invalid request argument"
+                        "message", (raw == null || raw.isBlank()) ? "Invalid request argument" : raw
                 ));
     }
 
@@ -181,9 +194,10 @@ public class ApiExceptionHandler {
     public ResponseEntity<Map<String, Object>> handleUpstreamError(HttpStatusCodeException ex) {
         String correlationId = UUID.randomUUID().toString();
         String raw = ex.getResponseBodyAsString();
+        int bodyLength = raw != null ? raw.length() : 0;
         log.warn(
-                "Downstream HTTP error correlationId={} status={} body={}",
-                correlationId, ex.getStatusCode().value(), raw
+                "Downstream HTTP error correlationId={} status={} bodyLength={}",
+                correlationId, ex.getStatusCode().value(), bodyLength
         );
         String code = "DOWNSTREAM_ERROR";
         String safeMessage = "Downstream service rejected the request";

@@ -20,8 +20,10 @@ import org.springframework.web.filter.OncePerRequestFilter;
  */
 public class RateLimitFilter extends OncePerRequestFilter {
 
-    private static final int MAX_TRACKED_KEYS = 10_000;
+    public static final int MAX_TRACKED_KEYS = 10_000;
+    public static final String OVERFLOW_BUCKET_KEY = "__overflow__";
     private static final long WINDOW_MS = 60_000L;
+    private static final long OVERFLOW_CLEANUP_INTERVAL_MS = 5_000L;
 
     private static final class Bucket {
         final AtomicLong windowStartMs;
@@ -53,7 +55,8 @@ public class RateLimitFilter extends OncePerRequestFilter {
         }
         String path = request.getRequestURI();
         return path == null
-                || path.startsWith("/actuator/")
+                || "/actuator/health".equals(path)
+                || path.startsWith("/actuator/health/")
                 || "/api/v1/system/health".equals(path);
     }
 
@@ -64,10 +67,10 @@ public class RateLimitFilter extends OncePerRequestFilter {
             FilterChain filterChain
     ) throws ServletException, IOException {
         long nowMs = System.currentTimeMillis();
-        maybeEvictExpired(nowMs);
+        maybeEvictExpired(nowMs, WINDOW_MS);
 
         String key = resolveBucketKey(request);
-        Bucket bucket = buckets.computeIfAbsent(key, k -> new Bucket(nowMs));
+        Bucket bucket = resolveOrAllocateBucket(key, nowMs);
 
         long windowStart = bucket.windowStartMs.get();
         if (nowMs - windowStart >= WINDOW_MS) {
@@ -103,9 +106,29 @@ public class RateLimitFilter extends OncePerRequestFilter {
         return "ip:" + (remote != null ? remote : "unknown");
     }
 
-    private void maybeEvictExpired(long nowMs) {
+    private Bucket resolveOrAllocateBucket(String key, long nowMs) {
+        Bucket existing = buckets.get(key);
+        if (existing != null) {
+            return existing;
+        }
+        synchronized (buckets) {
+            existing = buckets.get(key);
+            if (existing != null) {
+                return existing;
+            }
+            if (buckets.size() >= MAX_TRACKED_KEYS) {
+                maybeEvictExpired(nowMs, OVERFLOW_CLEANUP_INTERVAL_MS);
+                if (buckets.size() >= MAX_TRACKED_KEYS) {
+                    return buckets.computeIfAbsent(OVERFLOW_BUCKET_KEY, k -> new Bucket(nowMs));
+                }
+            }
+            return buckets.computeIfAbsent(key, k -> new Bucket(nowMs));
+        }
+    }
+
+    private void maybeEvictExpired(long nowMs, long minIntervalMs) {
         long last = lastCleanupMs.get();
-        if (buckets.size() < MAX_TRACKED_KEYS && nowMs - last < WINDOW_MS) {
+        if (nowMs - last < minIntervalMs) {
             return;
         }
         if (!lastCleanupMs.compareAndSet(last, nowMs)) {

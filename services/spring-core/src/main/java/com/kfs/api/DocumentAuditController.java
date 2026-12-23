@@ -8,6 +8,7 @@ import com.kfs.client.PythonLlmClient.AuditDocumentInputDto;
 import com.kfs.client.PythonLlmClient.DocumentExtractUploadResponse;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -192,13 +193,33 @@ public class DocumentAuditController {
         return extracted;
     }
 
-    private static String sanitizeFilename(String originalFilename) {
+    public static String sanitizeFilename(String originalFilename) {
         if (originalFilename == null || originalFilename.isBlank()) {
             return "document.pdf";
         }
-        String normalized = originalFilename.replace('\\', '/');
-        String base = Path.of(normalized).getFileName().toString().trim();
-        return base.isEmpty() ? "document.pdf" : base;
+        String fallback = originalFilename.toLowerCase(Locale.ROOT).endsWith(".txt")
+                ? "document.txt"
+                : "document.pdf";
+        String cleaned = originalFilename
+                .replace("\r", "")
+                .replace("\n", "")
+                .replace("\u0000", "")
+                .replace("\"", "")
+                .replace('\\', '/');
+        String base;
+        try {
+            Path fileName = Path.of(cleaned).getFileName();
+            base = fileName != null ? fileName.toString().trim() : "";
+        } catch (InvalidPathException ex) {
+            int lastSlash = cleaned.lastIndexOf('/');
+            base = (lastSlash >= 0 ? cleaned.substring(lastSlash + 1) : cleaned).trim();
+        }
+        base = base.replaceAll("[^A-Za-z0-9._-]", "_");
+        if (base.isEmpty() || ".".equals(base) || "..".equals(base)
+                || ".pdf".equalsIgnoreCase(base) || ".txt".equalsIgnoreCase(base)) {
+            return fallback;
+        }
+        return base;
     }
 
     private static String extractExtension(String filename) {

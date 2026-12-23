@@ -76,6 +76,11 @@ public class KfsAuthProperties {
                         "kfs.auth.mode=oidc requires kfs.auth.oidc-issuer-uri or kfs.auth.oidc-jwk-set-uri."
                 );
             }
+            if (restrictedProfileActive && (oidcAudience == null || oidcAudience.isBlank())) {
+                throw new IllegalStateException(
+                        "kfs.auth.mode=oidc requires kfs.auth.oidc-audience in 'prod' or 'staging' profiles."
+                );
+            }
         }
     }
 

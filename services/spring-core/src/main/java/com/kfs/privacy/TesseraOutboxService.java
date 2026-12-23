@@ -18,6 +18,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -71,7 +72,12 @@ public class TesseraOutboxService {
         this.ledgerRepository = ledgerRepository;
         this.tesseraClient = tesseraClient;
         PlatformTransactionManager txManager = txManagerProvider != null ? txManagerProvider.getIfAvailable() : null;
-        this.txTemplate = txManager != null ? new TransactionTemplate(txManager) : null;
+        if (txManager != null) {
+            this.txTemplate = new TransactionTemplate(txManager);
+            this.txTemplate.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        } else {
+            this.txTemplate = null;
+        }
         this.outboxEnabled = outboxEnabled;
         this.pollTenants = parseTenants(pollTenantsCsv);
     }

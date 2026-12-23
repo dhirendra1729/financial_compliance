@@ -50,10 +50,14 @@ from app.solver.z3_verifier import (
 _boot_settings = get_settings()
 LOCAL_INFERENCE_SEMAPHORE = asyncio.Semaphore(_boot_settings.local_inference_concurrency)
 BYOK_INFERENCE_SEMAPHORE = asyncio.Semaphore(_boot_settings.byok_inference_concurrency)
+# Bound concurrent upload buffering/parsing so parallel 20 MiB uploads cannot exhaust RSS.
+UPLOAD_PARSE_SEMAPHORE = asyncio.Semaphore(4)
 
 # Multipart framing overhead allowance on top of settings.max_upload_bytes.
 _MULTIPART_OVERHEAD_BYTES = 64 * 1024
+_MAX_BOUNDARY_LENGTH = 200
 _ALLOWED_UPLOAD_EXTENSIONS = {".pdf": "pdf", ".txt": "text"}
+_ALLOWED_TRANSFER_ENCODINGS = {"", "binary", "8bit", "7bit"}
 _PDF_MAGIC_PREFIX = b"%PDF-"
 
 
@@ -754,8 +758,41 @@ class DocumentExtractUploadResponse(BaseModel):
     markdownText: str
 
 
+def _has_control_chars(value: str) -> bool:
+    return any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value)
+
+
+def _strip_control_chars(value: str) -> str:
+    return "".join(ch for ch in value if 0x20 <= ord(ch) != 0x7F)
+
+
 def _sanitize_upload_filename(raw_name: str) -> str:
-    return PurePosixPath(PureWindowsPath(raw_name).name).name.strip()
+    cleaned = _strip_control_chars(raw_name)
+    base = PurePosixPath(PureWindowsPath(cleaned).name).name
+    return _strip_control_chars(base).strip()
+
+
+def _validate_multipart_content_type(content_type: str) -> None:
+    if "\r" in content_type or "\n" in content_type:
+        raise ValueError("Content-Type header must not contain CR or LF characters")
+    if not content_type.lower().startswith("multipart/form-data"):
+        raise ValueError("Content-Type must be multipart/form-data with a boundary parameter")
+    boundaries: list[str] = []
+    for segment in content_type.split(";")[1:]:
+        part = segment.strip()
+        if not part or "=" not in part:
+            continue
+        key, raw_val = part.split("=", 1)
+        if key.strip().lower() == "boundary":
+            val = raw_val.strip()
+            if len(val) >= 2 and val[0] == '"' and val[-1] == '"':
+                val = val[1:-1]
+            boundaries.append(val)
+    if len(boundaries) != 1:
+        raise ValueError("Content-Type must include exactly one boundary parameter")
+    boundary = boundaries[0]
+    if not boundary or len(boundary) > _MAX_BOUNDARY_LENGTH or _has_control_chars(boundary):
+        raise ValueError("Invalid multipart boundary parameter")
 
 
 def _parse_multipart_upload(
@@ -763,10 +800,10 @@ def _parse_multipart_upload(
     raw_body: bytes,
 ) -> tuple[str | None, bytes | None, str | None, str | None]:
     """Parse multipart/form-data using stdlib email.parser (no python-multipart dependency required)."""
-    if not content_type.lower().startswith("multipart/form-data") or "boundary=" not in content_type.lower():
-        raise ValueError("Content-Type must be multipart/form-data with a boundary parameter")
+    _validate_multipart_content_type(content_type)
     mime_blob = f"Content-Type: {content_type}\r\nMIME-Version: 1.0\r\n\r\n".encode("latin-1") + raw_body
     msg = BytesParser(policy=email_default_policy).parsebytes(mime_blob)
+    del mime_blob
     if not msg.is_multipart():
         raise ValueError("Malformed multipart/form-data payload")
 
@@ -774,13 +811,20 @@ def _parse_multipart_upload(
     file_bytes: bytes | None = None
     document_id: str | None = None
     max_chars_raw: str | None = None
+    seen_file_part = False
 
     for part in msg.iter_parts():
+        cte = (part.get("Content-Transfer-Encoding") or "").strip().lower()
+        if cte not in _ALLOWED_TRANSFER_ENCODINGS:
+            raise ValueError("Unsupported Content-Transfer-Encoding in multipart part")
         name = part.get_param("name", header="content-disposition")
         payload = part.get_payload(decode=True)
         if payload is None:
             continue
         if name == "file":
+            if seen_file_part:
+                raise ValueError("Duplicate multipart field 'file' is not allowed")
+            seen_file_part = True
             raw_fname = part.get_filename() or ""
             filename = _sanitize_upload_filename(raw_fname)
             file_bytes = payload
@@ -837,7 +881,7 @@ async def extract_uploaded_document(
             pass
 
     content_type = request.headers.get("content-type", "")
-    if not content_type.lower().startswith("multipart/form-data"):
+    if "\r" in content_type or "\n" in content_type or not content_type.lower().startswith("multipart/form-data"):
         return JSONResponse(
             status_code=status.HTTP_400_BAD_REQUEST,
             content={
@@ -846,29 +890,37 @@ async def extract_uploaded_document(
             },
         )
 
-    buf = bytearray()
-    async for chunk in request.stream():
-        if not chunk:
-            continue
-        buf.extend(chunk)
-        if len(buf) > max_envelope_bytes:
-            return JSONResponse(
-                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
-                content={
-                    "error_code": "UPLOAD_TOO_LARGE",
-                    "detail": f"Upload exceeds maximum allowed size of {max_bytes} bytes",
-                },
-            )
+    async with UPLOAD_PARSE_SEMAPHORE:
+        buf = bytearray()
+        async for chunk in request.stream():
+            if not chunk:
+                continue
+            if len(buf) + len(chunk) > max_envelope_bytes:
+                buf.clear()
+                del buf
+                return JSONResponse(
+                    status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                    content={
+                        "error_code": "UPLOAD_TOO_LARGE",
+                        "detail": f"Upload exceeds maximum allowed size of {max_bytes} bytes",
+                    },
+                )
+            buf.extend(chunk)
 
-    try:
-        filename, file_bytes, document_id, max_chars_raw = _parse_multipart_upload(
-            content_type, bytes(buf)
-        )
-    except (ValueError, UnicodeEncodeError) as exc:
-        return JSONResponse(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            content={"error_code": "INVALID_MULTIPART", "detail": str(exc)},
-        )
+        raw_body = bytes(buf)
+        buf.clear()
+        del buf
+        try:
+            filename, file_bytes, document_id, max_chars_raw = _parse_multipart_upload(
+                content_type, raw_body
+            )
+        except (ValueError, UnicodeEncodeError) as exc:
+            return JSONResponse(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                content={"error_code": "INVALID_MULTIPART", "detail": str(exc)},
+            )
+        finally:
+            del raw_body
 
     if not filename or file_bytes is None:
         return JSONResponse(

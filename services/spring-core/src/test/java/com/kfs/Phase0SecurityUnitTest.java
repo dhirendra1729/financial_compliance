@@ -80,9 +80,14 @@ class Phase0SecurityUnitTest {
         IllegalStateException ex = assertThrows(IllegalStateException.class, props::validateStartupConfiguration);
         assertTrue(ex.getMessage().contains("kfs.auth.mode=dev"));
 
-        // OIDC mode with issuer URI succeeds in prod
+        // OIDC mode in prod requires oidcAudience
         props.setMode("oidc");
         props.setOidcIssuerUri("https://idp.example.com/realms/kfs");
+        IllegalStateException missingAud = assertThrows(IllegalStateException.class, props::validateStartupConfiguration);
+        assertTrue(missingAud.getMessage().contains("oidc-audience"));
+
+        // OIDC mode with issuer URI and audience succeeds in prod
+        props.setOidcAudience("kfs-spring-core");
         props.validateStartupConfiguration();
         assertTrue(props.isOidcMode());
 

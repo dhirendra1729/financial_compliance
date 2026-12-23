@@ -3,6 +3,7 @@ package com.kfs.api;
 import com.kfs.jobs.AsyncJobService;
 import com.kfs.jobs.AsyncJobService.AsyncJobRecord;
 import com.kfs.security.TenantContext;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -16,6 +17,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.ObjectMapper;
 
 /**
@@ -24,6 +26,8 @@ import tools.jackson.databind.ObjectMapper;
 @RestController
 @RequestMapping("/api/v1/jobs")
 public class AsyncJobController {
+
+    public static final int MAX_PAYLOAD_BYTES = 64 * 1024;
 
     public record EnqueueJobRequest(
             String jobType,
@@ -45,6 +49,12 @@ public class AsyncJobController {
         String payloadJson = objectMapper.writeValueAsString(
                 request != null && request.payload() != null ? request.payload() : Map.of()
         );
+        if (payloadJson.getBytes(StandardCharsets.UTF_8).length > MAX_PAYLOAD_BYTES) {
+            throw new ResponseStatusException(
+                    HttpStatus.PAYLOAD_TOO_LARGE,
+                    "Job payload exceeds maximum allowed size of " + MAX_PAYLOAD_BYTES + " bytes"
+            );
+        }
         int maxAttempts = (request != null && request.maxAttempts() != null) ? request.maxAttempts() : 3;
         TenantContext.TenantScope scope = TenantContext.current();
         String requestedBy = scope != null ? scope.subject() : null;

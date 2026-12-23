@@ -182,8 +182,9 @@ jobs:
 
       - name: Run Semgrep OSS scan
         run: |
+          # TODO: pin exact semgrep==X.Y.Z once verified online
           python -m pip install --no-cache-dir semgrep
-          semgrep scan --config auto --error \
+          semgrep scan --config p/default --config p/security-audit --config p/secrets --metrics=off --error \
             --exclude .venv \
             --exclude node_modules \
             --exclude target \

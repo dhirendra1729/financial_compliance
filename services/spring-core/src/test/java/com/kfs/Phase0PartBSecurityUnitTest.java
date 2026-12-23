@@ -14,8 +14,10 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.kfs.api.ApiExceptionHandler;
+import com.kfs.api.AsyncJobController;
 import com.kfs.api.DocumentAuditController;
 import com.kfs.api.SystemHealthController;
+import com.kfs.jobs.AsyncJobService;
 import com.kfs.audit.DocumentAuditService;
 import com.kfs.batch.BatchComplianceRepository;
 import com.kfs.batch.BatchComplianceRepository.VerdictExportRow;
@@ -84,6 +86,7 @@ import org.springframework.web.client.HttpServerErrorException;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -201,6 +204,16 @@ class Phase0PartBSecurityUnitTest {
                 "oidc"
         );
         withStrongSecret.validatePseudonymSecret();
+
+        MappingService withShortSecret = new MappingService(
+                mock(CustomerMappingRepository.class),
+                new CanonicalCustomerSchema(),
+                new ObjectMapper(),
+                "short-non-default-secret",
+                env,
+                "oidc"
+        );
+        assertThrows(IllegalStateException.class, withShortSecret::validatePseudonymSecret);
     }
 
     @Test
@@ -218,6 +231,16 @@ class Phase0PartBSecurityUnitTest {
         );
         assertThrows(IllegalStateException.class, oidcDefault::validatePseudonymSecret);
 
+        MappingService oidcShort = new MappingService(
+                mock(CustomerMappingRepository.class),
+                new CanonicalCustomerSchema(),
+                new ObjectMapper(),
+                "too-short-secret-20b",
+                devEnv,
+                "oidc"
+        );
+        assertThrows(IllegalStateException.class, oidcShort::validatePseudonymSecret);
+
         MappingService devDefault = new MappingService(
                 mock(CustomerMappingRepository.class),
                 new CanonicalCustomerSchema(),
@@ -227,6 +250,55 @@ class Phase0PartBSecurityUnitTest {
                 "dev"
         );
         devDefault.validatePseudonymSecret();
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void mappingServiceHeaderlessCsvExcludesPiiFromRedactedSummaryColumns() throws IOException {
+        CustomerMappingRepository repo = mock(CustomerMappingRepository.class);
+        ObjectMapper mapper = new ObjectMapper();
+        UUID mappingId = UUID.randomUUID();
+        Map<String, String> allowMap = Map.of(
+                "CustID", "customer_id",
+                "State", "customer_state",
+                "APR", "stated_apr_pct"
+        );
+        CustomerMappingRecord rec = new CustomerMappingRecord(
+                mappingId, "CO_HDRLESS", 1, "CSV",
+                mapper.writeValueAsString(allowMap), "dd/MM/yyyy", null, "1.0", Instant.now()
+        );
+        when(repo.findLatestMapping("CO_HDRLESS")).thenReturn(Optional.of(rec));
+
+        MappingService service = new MappingService(
+                repo, new CanonicalCustomerSchema(), mapper, "unit-test-hmac-secret-0123456789abcdef"
+        );
+
+        String headerlessCsv = """
+                ABCDE1234F,alice@secretbank.in,9876543210,MH
+                FGHIJ5678K,bob@secretbank.in,9123456789,KA
+                """;
+        MappingService.IngestionResult result = service.ingestCsv(
+                "CO_HDRLESS", "RBI_NBFC", LocalDate.of(2026, 4, 1), headerlessCsv
+        );
+        assertEquals(1, result.totalRows());
+        assertEquals(2, result.quarantinedRows());
+
+        ArgumentCaptor<List<QuarantineRow>> captor = ArgumentCaptor.forClass(List.class);
+        verify(repo).insertQuarantineRows(eq(result.batchId()), captor.capture());
+        List<QuarantineRow> rows = captor.getValue();
+
+        QuarantineRow headerDrift = rows.get(0);
+        JsonNode headerSummary = mapper.readTree(headerDrift.redactedSummaryJson());
+        assertEquals("CSV_HEADER", headerSummary.get("stage").asText());
+        assertEquals(0, headerSummary.get("columns").size());
+        assertEquals(4, headerSummary.get("unknownColumnCount").asInt());
+
+        for (QuarantineRow q : rows) {
+            for (String pii : List.of("ABCDE1234F", "alice@secretbank.in", "9876543210", "FGHIJ5678K", "bob@secretbank.in")) {
+                assertFalse(q.redactedSummaryJson().contains(pii), "redactedSummary leaked headerless PII: " + pii);
+                assertFalse(q.reason().contains(pii), "reason leaked headerless PII: " + pii);
+            }
+        }
     }
 
     @Test
@@ -372,6 +444,25 @@ class Phase0PartBSecurityUnitTest {
         );
         assertEquals(HttpStatus.PAYLOAD_TOO_LARGE, maxUploadResp.getStatusCode());
         assertEquals("UPLOAD_TOO_LARGE", maxUploadResp.getBody().get("code"));
+
+        for (String leak : List.of(
+                "python-llm: internal traceback",
+                "tessera-anchor: bad signer path",
+                "postgres: relation secret_table denied"
+        )) {
+            ResponseEntity<Map<String, Object>> argResp = advice.handleBadArgument(new IllegalArgumentException(leak));
+            assertEquals(HttpStatus.BAD_REQUEST, argResp.getStatusCode());
+            assertEquals("Invalid request argument", argResp.getBody().get("message"));
+            assertNotNull(argResp.getBody().get("correlationId"));
+        }
+
+        AsyncJobController jobsCtrl = new AsyncJobController(mock(AsyncJobService.class), new ObjectMapper());
+        String hugeValue = "x".repeat(AsyncJobController.MAX_PAYLOAD_BYTES + 1024);
+        ResponseStatusException payloadEx = assertThrows(
+                ResponseStatusException.class,
+                () -> jobsCtrl.enqueueJob(new AsyncJobController.EnqueueJobRequest("RULE_COMPILE", Map.of("blob", hugeValue), 1))
+        );
+        assertEquals(HttpStatus.PAYLOAD_TOO_LARGE, payloadEx.getStatusCode());
     }
 
     @Test
@@ -432,6 +523,39 @@ class Phase0PartBSecurityUnitTest {
             });
             assertEquals(200, hResp.getStatus(), "Health path should bypass rate limit: " + healthPath);
         }
+
+        // /actuator/info and /actuator/metrics must NOT bypass rate limiting
+        for (String nonHealthActuator : List.of("/actuator/info", "/actuator/metrics")) {
+            MockHttpServletRequest aReq = new MockHttpServletRequest("GET", nonHealthActuator);
+            MockHttpServletResponse aResp = new MockHttpServletResponse();
+            TenantContext.runAs("TENANT_ALPHA", "VIEWER", "u1", () -> {
+                try {
+                    filter.doFilter(aReq, aResp, new MockFilterChain());
+                } catch (Exception e) {
+                    throw new RuntimeException(e);
+                }
+            });
+            assertEquals(429, aResp.getStatus(), "Non-health actuator path must be rate-limited: " + nonHealthActuator);
+        }
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void rateLimitFilterCapsTrackedBucketsWithOverflowBucket() throws Exception {
+        RateLimitFilter filter = new RateLimitFilter(true, 100);
+        for (int i = 0; i < RateLimitFilter.MAX_TRACKED_KEYS + 50; i++) {
+            MockHttpServletRequest req = new MockHttpServletRequest("GET", "/api/v1/rules/active");
+            req.setRemoteAddr("10.0." + (i / 256) + "." + (i % 256));
+            MockHttpServletResponse resp = new MockHttpServletResponse();
+            filter.doFilter(req, resp, new MockFilterChain());
+            assertEquals(200, resp.getStatus());
+        }
+
+        java.lang.reflect.Field bucketsField = RateLimitFilter.class.getDeclaredField("buckets");
+        bucketsField.setAccessible(true);
+        Map<String, ?> buckets = (Map<String, ?>) bucketsField.get(filter);
+        assertEquals(RateLimitFilter.MAX_TRACKED_KEYS + 1, buckets.size());
+        assertTrue(buckets.containsKey(RateLimitFilter.OVERFLOW_BUCKET_KEY));
     }
 
     @ParameterizedTest
@@ -573,6 +697,17 @@ class Phase0PartBSecurityUnitTest {
         ResponseEntity<?> bigResp = ctrl.auditUploadedPdfs("CO1", "RBI_NBFC", "MH", LocalDate.of(2026, 4, 1), bigPdf, null);
         assertEquals(HttpStatus.PAYLOAD_TOO_LARGE, bigResp.getStatusCode());
         assertTrue(bigResp.getBody().toString().contains("UPLOAD_TOO_LARGE"));
+
+        // Filename sanitization handles root, NUL, CRLF, quotes, and .txt fallback
+        assertEquals("document.pdf", DocumentAuditController.sanitizeFilename("/"));
+        assertEquals("document.pdf", DocumentAuditController.sanitizeFilename("\u0000"));
+        assertEquals("document.pdf", DocumentAuditController.sanitizeFilename("\r\n\"\""));
+        assertEquals("document.txt", DocumentAuditController.sanitizeFilename("/\u0000.txt"));
+        assertEquals("kfsfile.pdf", DocumentAuditController.sanitizeFilename("dir/kfs\r\n\"file\".pdf"));
+        assertFalse(DocumentAuditController.sanitizeFilename("evil\r\n\"name;x\".pdf").contains("\r"));
+        assertFalse(DocumentAuditController.sanitizeFilename("evil\r\n\"name;x\".pdf").contains("\n"));
+        assertFalse(DocumentAuditController.sanitizeFilename("evil\r\n\"name;x\".pdf").contains("\""));
+        assertEquals("evilname_x.pdf", DocumentAuditController.sanitizeFilename("evil\r\n\"name;x\".pdf"));
     }
 
     private static String signRs256Jwt(RSAKey rsaKey, String issuer, List<String> audiences) throws Exception {

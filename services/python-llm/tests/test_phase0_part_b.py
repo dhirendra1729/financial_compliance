@@ -356,3 +356,47 @@ def test_extract_upload_cleans_temp_file_when_extraction_raises(
         assert list(allowed_dir.glob("upload_*")) == []
     finally:
         main_mod.app.dependency_overrides.clear()
+
+
+def test_parse_multipart_upload_rejects_crlf_duplicates_and_bad_cte() -> None:
+    boundary = "----kfs-test-boundary"
+    ct = f"multipart/form-data; boundary={boundary}"
+    single_file_body = (
+        f"--{boundary}\r\n"
+        'Content-Disposition: form-data; name="file"; filename="kfs\x01\x7f.txt"\r\n'
+        "Content-Type: text/plain\r\n\r\n"
+        "APR 18%\r\n"
+        f"--{boundary}--\r\n"
+    ).encode("utf-8")
+
+    fname, data, _, _ = main_mod._parse_multipart_upload(ct, single_file_body)
+    assert fname == "kfs.txt"
+    assert data == b"APR 18%"
+
+    with pytest.raises(ValueError, match="CR or LF"):
+        main_mod._parse_multipart_upload(f"{ct}\r\nX-Injected: 1", single_file_body)
+
+    with pytest.raises(ValueError, match="boundary"):
+        main_mod._parse_multipart_upload("multipart/form-data; boundary=" + ("b" * 201), single_file_body)
+
+    duplicate_body = (
+        f"--{boundary}\r\n"
+        'Content-Disposition: form-data; name="file"; filename="a.txt"\r\n\r\n'
+        "one\r\n"
+        f"--{boundary}\r\n"
+        'Content-Disposition: form-data; name="file"; filename="b.txt"\r\n\r\n'
+        "two\r\n"
+        f"--{boundary}--\r\n"
+    ).encode("utf-8")
+    with pytest.raises(ValueError, match="Duplicate"):
+        main_mod._parse_multipart_upload(ct, duplicate_body)
+
+    bad_cte_body = (
+        f"--{boundary}\r\n"
+        'Content-Disposition: form-data; name="file"; filename="a.txt"\r\n'
+        "Content-Transfer-Encoding: base64\r\n\r\n"
+        "QVBSIDE4JQ==\r\n"
+        f"--{boundary}--\r\n"
+    ).encode("utf-8")
+    with pytest.raises(ValueError, match="Content-Transfer-Encoding"):
+        main_mod._parse_multipart_upload(ct, bad_cte_body)

@@ -143,5 +143,46 @@ func TestEntryAuthBodyLimitAndKeyPermissions(t *testing.T) {
 	if resp.StatusCode != http.StatusCreated {
 		t.Fatalf("expected 201 in explicit dev no-auth mode, got %d", resp.StatusCode)
 	}
+
+	// Error responses must be sanitized static messages (no internal details leaked)
+	resp, err = http.Post(ts.URL+"/v1/entries", "application/json", strings.NewReader("{not-json"))
+	if err != nil {
+		t.Fatalf("POST invalid json: %v", err)
+	}
+	var badReq map[string]string
+	_ = json.NewDecoder(resp.Body).Decode(&badReq)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest || badReq["error"] != "invalid request payload" {
+		t.Fatalf("expected sanitized invalid request payload error, got status=%d body=%v", resp.StatusCode, badReq)
+	}
+
+	resp, err = http.Get(ts.URL + "/v1/proofs/inclusion?index=999999")
+	if err != nil {
+		t.Fatalf("GET out-of-range proof: %v", err)
+	}
+	var proofErr map[string]string
+	_ = json.NewDecoder(resp.Body).Decode(&proofErr)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusNotFound || proofErr["error"] != "inclusion proof not found" {
+		t.Fatalf("expected sanitized inclusion proof error, got status=%d body=%v", resp.StatusCode, proofErr)
+	}
+}
+
+func TestOpenRefusesSymlinkSignerKey(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	dataDir := t.TempDir()
+	target := filepath.Join(t.TempDir(), "real_signer.key")
+	if err := os.WriteFile(target, []byte("secret\n"), 0o600); err != nil {
+		t.Fatalf("write target key: %v", err)
+	}
+	if err := os.Symlink(target, filepath.Join(dataDir, "tessera_signer.key")); err != nil {
+		t.Fatalf("create symlink: %v", err)
+	}
+
+	if _, err := Open(ctx, dataDir, DefaultOrigin, "", ""); err == nil || !strings.Contains(err.Error(), "symlink") {
+		t.Fatalf("expected Open to refuse symlink signer key, got err=%v", err)
+	}
 }
 
