@@ -18,6 +18,7 @@ import com.kfs.privacy.AuditLedgerRepository;
 import com.kfs.privacy.AuditLedgerService;
 import com.kfs.privacy.CustomerIdentityVaultService;
 import com.kfs.privacy.CustomerIdentityVaultService.DecryptedIdentity;
+import com.kfs.privacy.KfsProofBundleService;
 import com.kfs.privacy.TesseraClient;
 import com.kfs.ruleset.MakerCheckerViolationException;
 import com.kfs.ruleset.RuleLifecycleService;
@@ -79,6 +80,9 @@ class SecurityAuthAndRbacTest {
 
     @MockitoBean
     private TesseraClient tesseraClient;
+
+    @MockitoBean
+    private KfsProofBundleService kfsProofBundleService;
 
     @MockitoBean
     private KnowledgeBaseService knowledgeBaseService;

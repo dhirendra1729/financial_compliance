@@ -8,6 +8,8 @@ import com.kfs.privacy.AuditLedgerService.ChainVerificationResult;
 import com.kfs.privacy.CustomerIdentityVaultService;
 import com.kfs.privacy.CustomerIdentityVaultService.DecryptedIdentity;
 import com.kfs.privacy.CustomerIdentityVaultService.VaultedIdentityReceipt;
+import com.kfs.privacy.KfsProofBundleService;
+import com.kfs.privacy.KfsProofBundleService.KfsProofBundle;
 import com.kfs.privacy.TesseraClient;
 import com.kfs.privacy.TesseraClient.TesseraAnchorRow;
 import com.kfs.privacy.TesseraClient.TesseraCheckpointResponse;
@@ -16,7 +18,9 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -44,17 +48,20 @@ public class PrivacyVaultController {
     private final AuditLedgerService ledgerService;
     private final AuditLedgerRepository ledgerRepository;
     private final TesseraClient tesseraClient;
+    private final KfsProofBundleService kfsProofBundleService;
 
     public PrivacyVaultController(
             CustomerIdentityVaultService vaultService,
             AuditLedgerService ledgerService,
             AuditLedgerRepository ledgerRepository,
-            TesseraClient tesseraClient
+            TesseraClient tesseraClient,
+            KfsProofBundleService kfsProofBundleService
     ) {
         this.vaultService = vaultService;
         this.ledgerService = ledgerService;
         this.ledgerRepository = ledgerRepository;
         this.tesseraClient = tesseraClient;
+        this.kfsProofBundleService = kfsProofBundleService;
     }
 
     @PostMapping("/privacy/vault")
@@ -132,6 +139,17 @@ public class PrivacyVaultController {
     @PreAuthorize("hasAnyRole('VIEWER','ANALYST','COMPLIANCE_OFFICER','APPROVER','ADMIN','AUDITOR','DPO')")
     public ResponseEntity<TesseraInclusionProofResponse> tesseraProof(@PathVariable UUID eventId) {
         return ResponseEntity.ok(tesseraClient.verifyInclusionProofForEvent(eventId));
+    }
+
+    @GetMapping("/privacy/tessera/bundles/{chainId}")
+    @PreAuthorize("hasAnyRole('COMPLIANCE_OFFICER','APPROVER','AUDITOR','DPO','ADMIN')")
+    public ResponseEntity<KfsProofBundle> exportKfsProofBundle(@PathVariable String chainId) {
+        KfsProofBundle bundle = kfsProofBundleService.exportBundle(chainId);
+        String filename = KfsProofBundleService.sanitizeFilename(chainId) + ".kfsproof.json";
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_JSON)
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
+                .body(bundle);
     }
 
     @GetMapping("/privacy/tessera/health")

@@ -1,5 +1,6 @@
 package com.kfs.api;
 
+import com.kfs.decisions.IdempotencyConflictException;
 import com.kfs.ruleset.MakerCheckerViolationException;
 import com.kfs.settings.LlmSettingsVaultService;
 import java.util.Map;
@@ -63,6 +64,19 @@ public class ApiExceptionHandler {
                         "code", "FORBIDDEN",
                         "error", "Forbidden",
                         "message", msg
+                ));
+    }
+
+    @ExceptionHandler(IdempotencyConflictException.class)
+    public ResponseEntity<Map<String, Object>> handleIdempotencyConflict(IdempotencyConflictException ex) {
+        String correlationId = UUID.randomUUID().toString();
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(Map.of(
+                        "status", 409,
+                        "code", "IDEMPOTENCY_CONFLICT",
+                        "error", "IDEMPOTENCY_CONFLICT",
+                        "message", ex.getMessage(),
+                        "correlationId", correlationId
                 ));
     }
 

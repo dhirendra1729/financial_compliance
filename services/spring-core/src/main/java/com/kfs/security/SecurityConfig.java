@@ -87,7 +87,13 @@ public class SecurityConfig {
                         .hasAnyRole("COMPLIANCE_OFFICER", "ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/v1/packs", "/api/v1/packs/**")
                         .hasAnyRole("VIEWER", "ANALYST", "COMPLIANCE_OFFICER", "APPROVER", "ADMIN", "AUDITOR", "DPO")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/privacy/tessera/bundles/**")
+                        .hasAnyRole("COMPLIANCE_OFFICER", "APPROVER", "AUDITOR", "DPO", "ADMIN")
                         .requestMatchers("/api/v1/**").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/api/v2/decisions/evaluate")
+                        .hasAnyRole("ANALYST", "COMPLIANCE_OFFICER", "APPROVER", "ADMIN")
+                        .requestMatchers(HttpMethod.GET, "/api/v2/decisions/idempotency/**")
+                        .hasAnyRole("VIEWER", "ANALYST", "COMPLIANCE_OFFICER", "APPROVER", "ADMIN", "AUDITOR", "DPO")
                         .anyRequest().denyAll()
                 )
                 .oauth2ResourceServer(oauth2 -> oauth2
@@ -186,7 +192,7 @@ public class SecurityConfig {
                 "X-Requested-With",
                 "Idempotency-Key"
         ));
-        config.setExposedHeaders(List.of("Content-Disposition"));
+        config.setExposedHeaders(List.of("Content-Disposition", "X-Idempotency-Replayed"));
         config.setMaxAge(3600L);
 
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
