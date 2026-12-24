@@ -57,17 +57,28 @@ type BundleEvent struct {
 	LeafDataJson     string   `json:"leafDataJson,omitempty"`
 }
 
+// VerifyOptions controls trust-anchoring and partial-chain verification behavior.
+type VerifyOptions struct {
+	VerifierKeyOverride string
+	ExpectedOrigin      string
+	TrustEmbeddedKey    bool
+	AllowPartial        bool
+}
+
 // VerificationReport summarizes the offline cryptographic verification outcome.
 type VerificationReport struct {
-	Valid          bool   `json:"valid"`
-	FormatVersion  string `json:"formatVersion"`
-	ChainID        string `json:"chainId"`
-	Origin         string `json:"origin"`
-	TreeSize       uint64 `json:"treeSize"`
-	RootHashHex    string `json:"rootHashHex"`
-	EventsVerified int    `json:"eventsVerified"`
-	FailingSeq     *int64 `json:"failingSeq,omitempty"`
-	Error          string `json:"error,omitempty"`
+	Valid           bool   `json:"valid"`
+	FormatVersion   string `json:"formatVersion"`
+	ChainID         string `json:"chainId"`
+	Origin          string `json:"origin"`
+	TreeSize        uint64 `json:"treeSize"`
+	RootHashHex     string `json:"rootHashHex"`
+	EventsVerified  int    `json:"eventsVerified"`
+	KeyPinned       bool   `json:"keyPinned"`
+	GenesisVerified bool   `json:"genesisVerified"`
+	Warning         string `json:"warning,omitempty"`
+	FailingSeq      *int64 `json:"failingSeq,omitempty"`
+	Error           string `json:"error,omitempty"`
 }
 
 // FormatJavaISOInstantMillis formats t in UTC truncated to milliseconds to match Java's
@@ -91,12 +102,24 @@ func ComputeEntryHash(chainID, prevHash string, occurredAt time.Time, canonicalJ
 	return hex.EncodeToString(sum[:])
 }
 
-// VerifyProofBundle performs zero-network cryptographic verification of a kfsproof.v1 bundle:
-//  1. Envelope & optional origin validation
-//  2. C2SP signed checkpoint verification via Ed25519 note verifier
-//  3. Per-event hash-chain continuity, kfs.audit.v1 entryHash recomputation, leaf JSON check,
-//     RFC 6962 leaf hash check, and Merkle inclusion proof verification against the checkpoint root
+// VerifyProofBundle performs zero-network cryptographic verification of a kfsproof.v1 bundle
+// using fail-closed defaults: verifierKeyOverride is required and the first event must link to genesis.
 func VerifyProofBundle(bundle *ProofBundle, verifierKeyOverride string, expectedOrigin string) *VerificationReport {
+	return VerifyProofBundleWithOptions(bundle, VerifyOptions{
+		VerifierKeyOverride: verifierKeyOverride,
+		ExpectedOrigin:      expectedOrigin,
+		TrustEmbeddedKey:    false,
+		AllowPartial:        false,
+	})
+}
+
+// VerifyProofBundleWithOptions performs zero-network cryptographic verification of a kfsproof.v1 bundle:
+//  1. Envelope, origin, and key-pinning validation
+//  2. C2SP signed checkpoint verification via Ed25519 note verifier (strict integer & base64 parsing)
+//  3. Per-event genesis link, strictly increasing seq (multi-tenant safe), hash-chain continuity,
+//     kfs.audit.v1 entryHash recomputation, leaf JSON check, RFC 6962 leaf hash check, and Merkle
+//     inclusion proof verification against the checkpoint root
+func VerifyProofBundleWithOptions(bundle *ProofBundle, opts VerifyOptions) *VerificationReport {
 	report := &VerificationReport{}
 	if bundle == nil {
 		report.Error = "proof bundle is nil"
@@ -122,19 +145,31 @@ func VerifyProofBundle(bundle *ProofBundle, verifierKeyOverride string, expected
 		report.Error = "origin must not be empty"
 		return report
 	}
-	if expectedOrigin != "" && bundle.Origin != expectedOrigin {
-		report.Error = fmt.Sprintf("origin mismatch: bundle has %q, expected %q", bundle.Origin, expectedOrigin)
+	if opts.ExpectedOrigin != "" && bundle.Origin != opts.ExpectedOrigin {
+		report.Error = fmt.Sprintf("origin mismatch: bundle has %q, expected %q", bundle.Origin, opts.ExpectedOrigin)
 		return report
 	}
 
-	effectiveVerifierKey := strings.TrimSpace(verifierKeyOverride)
-	if effectiveVerifierKey == "" {
+	var warnings []string
+	overrideKey := strings.TrimSpace(opts.VerifierKeyOverride)
+	var effectiveVerifierKey string
+	if overrideKey != "" {
+		effectiveVerifierKey = overrideKey
+		report.KeyPinned = true
+	} else if opts.TrustEmbeddedKey {
 		effectiveVerifierKey = strings.TrimSpace(bundle.VerifierKey)
-	}
-	if effectiveVerifierKey == "" {
-		report.Error = "verifierKey must not be empty"
+		if effectiveVerifierKey == "" {
+			report.Error = "verifierKey must not be empty"
+			return report
+		}
+		report.KeyPinned = false
+		warnings = append(warnings, "using unpinned verifier key embedded in bundle (--trust-embedded-key)")
+		report.Warning = strings.Join(warnings, "; ")
+	} else {
+		report.Error = "verifierKeyOverride is required unless TrustEmbeddedKey is enabled (refusing unpinned embedded key)"
 		return report
 	}
+
 	if bundle.CheckpointText == "" {
 		report.Error = "checkpointText must not be empty"
 		return report
@@ -182,13 +217,19 @@ func VerifyProofBundle(bundle *ProofBundle, verifierKeyOverride string, expected
 		}
 
 		if i == 0 {
-			if ev.Seq == 1 && !constantTimeEqualStr(ev.PrevHash, GenesisPrevHash) {
-				return failEvent("genesis event seq=1 has non-genesis prevHash")
+			if constantTimeEqualStr(ev.PrevHash, GenesisPrevHash) {
+				report.GenesisVerified = true
+			} else if !opts.AllowPartial {
+				return failEvent("first event has non-genesis prevHash (use AllowPartial/--allow-partial for partial chains)")
+			} else {
+				report.GenesisVerified = false
+				warnings = append(warnings, "genesis link not verified (--allow-partial)")
+				report.Warning = strings.Join(warnings, "; ")
 			}
 		} else {
 			prev := bundle.Events[i-1]
-			if ev.Seq != prev.Seq+1 {
-				return failEvent(fmt.Sprintf("non-contiguous seq: expected %d after %d, got %d", prev.Seq+1, prev.Seq, ev.Seq))
+			if ev.Seq <= prev.Seq {
+				return failEvent(fmt.Sprintf("non-increasing seq: expected > %d, got %d", prev.Seq, ev.Seq))
 			}
 			if !constantTimeEqualStr(ev.PrevHash, prev.EntryHash) {
 				return failEvent(fmt.Sprintf("broken hash chain at seq=%d: prevHash does not match seq=%d entryHash", ev.Seq, prev.Seq))
@@ -282,6 +323,9 @@ func verifyC2SPCheckpoint(checkpointText, verifierKey, expectedOrigin string, ex
 		return fmt.Errorf("checkpoint origin mismatch: signed %q, bundle %q", cpOrigin, expectedOrigin)
 	}
 
+	if lines[1] == "" || (len(lines[1]) > 1 && lines[1][0] == '0') {
+		return fmt.Errorf("checkpoint treeSize %q must not have leading zeros", lines[1])
+	}
 	cpTreeSize, err := strconv.ParseUint(lines[1], 10, 64)
 	if err != nil {
 		return fmt.Errorf("checkpoint treeSize parse failed: %w", err)
@@ -290,7 +334,7 @@ func verifyC2SPCheckpoint(checkpointText, verifierKey, expectedOrigin string, ex
 		return fmt.Errorf("checkpoint treeSize mismatch: signed %d, bundle %d", cpTreeSize, expectedTreeSize)
 	}
 
-	cpRoot, err := base64.StdEncoding.DecodeString(lines[2])
+	cpRoot, err := base64.StdEncoding.Strict().DecodeString(lines[2])
 	if err != nil {
 		return fmt.Errorf("checkpoint root hash base64 decode failed: %w", err)
 	}

@@ -29,8 +29,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 
 	bundlePath := fs.String("bundle", "", "path to a .kfsproof.v1 JSON bundle file")
-	verifierKey := fs.String("verifier-key", "", "optional Ed25519 note verifier key override")
+	verifierKey := fs.String("verifier-key", "", "Ed25519 note verifier key override (required unless --trust-embedded-key is set)")
 	expectedOrigin := fs.String("expected-origin", "", "optional expected C2SP checkpoint origin")
+	trustEmbeddedKey := fs.Bool("trust-embedded-key", false, "trust unpinned verifier key embedded in bundle (unsafe)")
+	allowPartial := fs.Bool("allow-partial", false, "allow partial chains whose first event does not link to genesis prevHash")
 	jsonOut := fs.Bool("json", false, "emit VerificationReport as JSON")
 
 	if err := fs.Parse(args); err != nil {
@@ -45,7 +47,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	if targetPath == "" {
 		if len(posArgs) != 1 {
-			fmt.Fprintln(stderr, "usage: kfs-verify [--bundle <path> | <path>] [--verifier-key <key>] [--expected-origin <origin>] [--json]")
+			fmt.Fprintln(stderr, "usage: kfs-verify [--bundle <path> | <path>] [--verifier-key <key>] [--expected-origin <origin>] [--trust-embedded-key] [--allow-partial] [--json]")
 			return exitUsageOrIO
 		}
 		targetPath = strings.TrimSpace(posArgs[0])
@@ -67,7 +69,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return exitUsageOrIO
 	}
 
-	report := anchor.VerifyProofBundle(&bundle, *verifierKey, *expectedOrigin)
+	report := anchor.VerifyProofBundleWithOptions(&bundle, anchor.VerifyOptions{
+		VerifierKeyOverride: *verifierKey,
+		ExpectedOrigin:      *expectedOrigin,
+		TrustEmbeddedKey:    *trustEmbeddedKey,
+		AllowPartial:        *allowPartial,
+	})
 	if *jsonOut {
 		enc := json.NewEncoder(stdout)
 		enc.SetIndent("", "  ")
@@ -76,6 +83,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return exitUsageOrIO
 		}
 	} else if report.Valid {
+		if !report.KeyPinned {
+			fmt.Fprintln(stderr, "WARNING: verifier key is NOT pinned (trusted embedded key from bundle)")
+		}
+		if !report.GenesisVerified {
+			fmt.Fprintln(stderr, "WARNING: genesis link was NOT verified (partial chain allowed)")
+		}
 		fmt.Fprintf(stdout, "VALID chain=%s origin=%s treeSize=%d root=%s events=%d\n",
 			report.ChainID, report.Origin, report.TreeSize, report.RootHashHex, report.EventsVerified)
 	} else {

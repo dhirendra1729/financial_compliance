@@ -58,6 +58,7 @@ public class DecisionGateRepository {
                        latency_ms, created_at, expires_at
                 FROM compliance.decision_idempotency
                 WHERE idempotency_key = ?
+                  AND expires_at > now()
                 """,
                 this::mapRow,
                 idempotencyKey

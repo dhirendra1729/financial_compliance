@@ -47,6 +47,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
 import tools.jackson.databind.ObjectMapper;
 
 class DecisionGateAndBundleUnitTest {
@@ -336,6 +338,73 @@ class DecisionGateAndBundleUnitTest {
     @Test
     void sanitizeFilenameStripsColonsAndUnsafeChars() {
         assertEquals("decisions_tenant_alpha-1.0", KfsProofBundleService.sanitizeFilename("decisions:tenant_alpha-1.0"));
+    }
+
+    @Test
+    void evaluateRejectsOversizedSerializedResponseJson() {
+        String hugeReason = "x".repeat(DecisionGateService.MAX_RESPONSE_JSON_BYTES + 1024);
+        TraceNode hugeTrace = new TraceNode(
+                "root", "GTE", Verdict.PASS, hugeReason, List.of(), Map.of(), List.of());
+        RuleEvaluationResult evalResult = new RuleEvaluationResult(
+                "R_HUGE", UUID.randomUUID(), 1, "IN-MH", "Sec 1",
+                new ApplicabilityDecision(true, Verdict.PASS, hugeTrace), hugeTrace);
+
+        when(decisionRepo.findByIdempotencyKey("key-huge")).thenReturn(Optional.empty());
+        when(ruleLifecycleService.evaluateAsOf(any())).thenReturn(List.of(evalResult));
+        when(auditLedgerService.appendEvent(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(sampleAuditEvent(UUID.randomUUID(), "decisions-TENANT_ALPHA", 1L));
+
+        IllegalArgumentException ex = assertThrows(
+                IllegalArgumentException.class,
+                () -> decisionGateService.evaluate("key-huge", baseRequest(Map.of("apr", 12), false))
+        );
+        assertTrue(ex.getMessage().contains(String.valueOf(DecisionGateService.MAX_RESPONSE_JSON_BYTES)));
+        verify(decisionRepo, never()).insertIfAbsent(any(), any(), any(), any(), any(), any(), anyInt());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void findByIdempotencyKeyFiltersOutExpiredEntries() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        when(jdbc.query(any(String.class), any(RowMapper.class), eq("idem-exp"))).thenReturn(List.of());
+        DecisionGateRepository realRepo = new DecisionGateRepository(jdbc);
+
+        assertTrue(realRepo.findByIdempotencyKey("idem-exp").isEmpty());
+
+        ArgumentCaptor<String> sqlCaptor = ArgumentCaptor.forClass(String.class);
+        verify(jdbc).query(sqlCaptor.capture(), any(RowMapper.class), eq("idem-exp"));
+        assertTrue(sqlCaptor.getValue().contains("expires_at > now()"),
+                "Expected findByIdempotencyKey SQL to exclude expired rows: " + sqlCaptor.getValue());
+    }
+
+    @Test
+    void partialBundleExportBreaksAtFirstUnanchoredEventToKeepContiguousPrefix() {
+        UUID ev1Id = UUID.fromString("11111111-1111-1111-1111-111111111111");
+        UUID ev2Id = UUID.fromString("22222222-2222-2222-2222-222222222222");
+        UUID ev3Id = UUID.fromString("33333333-3333-3333-3333-333333333333");
+        AuditEventRow ev1 = sampleAuditEvent(ev1Id, "partial-chain", 1L);
+        AuditEventRow ev2 = sampleAuditEvent(ev2Id, "partial-chain", 2L);
+        AuditEventRow ev3 = sampleAuditEvent(ev3Id, "partial-chain", 3L);
+        String rootHex = "a".repeat(64);
+        String leafHex = "b".repeat(64);
+
+        when(auditLedgerRepository.findChainEvents("partial-chain")).thenReturn(List.of(ev1, ev2, ev3));
+        when(auditLedgerService.verifyChain("partial-chain"))
+                .thenReturn(new ChainVerificationResult("partial-chain", true, 3, null, "ok"));
+        when(tesseraClient.fetchLatestCheckpoint()).thenReturn(new TesseraCheckpointResponse(
+                "kfs.audit.log", 2L, rootHex, "cp", "vk"));
+        when(tesseraClient.findAnchorForEvent(ev1Id)).thenReturn(Optional.of(new TesseraAnchorRow(
+                UUID.randomUUID(), ev1Id, "partial-chain", ev1.entryHash(), 0L, 2L, rootHex, "cp", ev1.occurredAt())));
+        when(tesseraClient.findAnchorForEvent(ev2Id)).thenReturn(Optional.empty());
+        when(tesseraClient.findAnchorForEvent(ev3Id)).thenReturn(Optional.of(new TesseraAnchorRow(
+                UUID.randomUUID(), ev3Id, "partial-chain", ev3.entryHash(), 1L, 2L, rootHex, "cp", ev3.occurredAt())));
+        when(tesseraClient.verifyInclusionProofForEvent(ev1Id)).thenReturn(new TesseraInclusionProofResponse(
+                true, 0L, 2L, rootHex, leafHex, List.of(), "cp"));
+
+        KfsProofBundle bundle = bundleService.exportBundle("partial-chain", false);
+        assertEquals(1, bundle.events().size(), "Must stop at first unanchored event instead of skipping");
+        assertEquals(1L, bundle.events().getFirst().seq());
+        verify(tesseraClient, never()).findAnchorForEvent(ev3Id);
     }
 
     private static DecisionEvaluateRequest baseRequest(Map<String, Object> facts, boolean holdOnIndeterminate) {

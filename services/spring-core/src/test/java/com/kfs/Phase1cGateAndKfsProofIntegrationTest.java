@@ -449,9 +449,12 @@ class Phase1cGateAndKfsProofIntegrationTest {
                     tesseraClient
             );
 
-            // 2. Evaluate 2 real pre-disbursal decisions under TENANT_ALPHA on a unique chainId
+            // 2. Evaluate 2 real pre-disbursal decisions under TENANT_ALPHA on a unique chainId,
+            //    with an interleaved TENANT_BETA decision in between so TENANT_ALPHA's global seq has a real gap!
             String chainId = chainPrefix + "BUNDLE";
+            String betaChainId = chainPrefix + "BETA_INTERLEAVE";
             String key1 = "p1c-" + runTag + "-bundle-1";
+            String keyBeta = "p1c-" + runTag + "-beta-interleave";
             String key2 = "p1c-" + runTag + "-bundle-2";
             LocalDate asOf = LocalDate.of(2026, 6, 15);
 
@@ -460,14 +463,24 @@ class Phase1cGateAndKfsProofIntegrationTest {
                     "IN", "MH", "RBI", "NBFC_ML", "INR", "SPONSOR_P1C",
                     true, "ptok_bundle_1", chainId, Map.of("stated_apr_pct", 17.5)
             );
+            DecisionEvaluateRequest betaInterleaveReq = new DecisionEvaluateRequest(
+                    "CO_BETA", "NBFC", List.of("KA"), "KA", asOf,
+                    "IN", "KA", "RBI", "NBFC_BL", "INR", "SPONSOR_BETA",
+                    false, "ptok_beta_interleave", betaChainId, Map.of("stated_apr_pct", 16.0)
+            );
             DecisionEvaluateRequest req2 = new DecisionEvaluateRequest(
                     "CO_ALPHA", "NBFC", List.of("MH"), "MH", asOf,
                     "IN", "MH", "RBI", "NBFC_ML", "INR", "SPONSOR_P1C",
                     false, "ptok_bundle_2", chainId, Map.of("stated_apr_pct", 19.25)
             );
 
+            DecisionEvaluateResponse d1 = TenantContext.runAs(TENANT_ALPHA, "ADMIN", "p1c-bundle-alpha",
+                    () -> decisionGateService.evaluate(key1, req1));
+            DecisionEvaluateResponse dBeta = TenantContext.runAs(TENANT_BETA, "ADMIN", "p1c-bundle-beta",
+                    () -> decisionGateService.evaluate(keyBeta, betaInterleaveReq));
+            assertNotNull(dBeta.auditEventId());
+
             KfsProofBundle bundle = TenantContext.runAs(TENANT_ALPHA, "ADMIN", "p1c-bundle-alpha", () -> {
-                DecisionEvaluateResponse d1 = decisionGateService.evaluate(key1, req1);
                 DecisionEvaluateResponse d2 = decisionGateService.evaluate(key2, req2);
                 assertNotNull(d1.auditEventId());
                 assertNotNull(d2.auditEventId());
@@ -485,6 +498,10 @@ class Phase1cGateAndKfsProofIntegrationTest {
             assertEquals("kfsproof.v1", bundle.formatVersion());
             assertEquals(chainId, bundle.chainId());
             assertEquals(2, bundle.events().size());
+            long seq0 = bundle.events().get(0).seq();
+            long seq1 = bundle.events().get(1).seq();
+            assertTrue(seq1 > seq0 + 1,
+                    "Expected real global seq gap between interleaved TENANT_ALPHA events, got seq0=" + seq0 + ", seq1=" + seq1);
 
             // 5. Verify TENANT_BETA fails closed and cannot export TENANT_ALPHA's chain
             assertThrows(IllegalArgumentException.class, () ->
@@ -500,10 +517,19 @@ class Phase1cGateAndKfsProofIntegrationTest {
             String bundleJson = objectMapper.writeValueAsString(bundle);
             Files.writeString(bundleFile, bundleJson, StandardCharsets.UTF_8);
 
-            CliResult validRes = runKfsVerify(kfsVerifyBin, bundleFile);
+            // 6a. Running WITHOUT --verifier-key must fail closed (exit 1, valid=false)
+            CliResult unpinnedRes = runKfsVerify(kfsVerifyBin, bundleFile, null);
+            assertEquals(1, unpinnedRes.exitCode(), "Expected kfs-verify exit 1 without --verifier-key, stdout=" + unpinnedRes.stdout() + " stderr=" + unpinnedRes.stderr());
+            JsonNode unpinnedReport = objectMapper.readTree(unpinnedRes.stdout());
+            assertFalse(unpinnedReport.get("valid").asBoolean(), "Expected valid=false without --verifier-key: " + unpinnedRes.stdout());
+
+            // 6b. Running WITH pinned --verifier-key verifies gapped interleaved chain offline
+            CliResult validRes = runKfsVerify(kfsVerifyBin, bundleFile, bundle.verifierKey());
             assertEquals(0, validRes.exitCode(), "Expected kfs-verify exit 0, stdout=" + validRes.stdout() + " stderr=" + validRes.stderr());
             JsonNode validReport = objectMapper.readTree(validRes.stdout());
             assertTrue(validReport.get("valid").asBoolean(), "Expected valid=true: " + validRes.stdout());
+            assertTrue(validReport.get("keyPinned").asBoolean(), "Expected keyPinned=true: " + validRes.stdout());
+            assertTrue(validReport.get("genesisVerified").asBoolean(), "Expected genesisVerified=true: " + validRes.stdout());
             assertEquals(2, validReport.get("eventsVerified").asInt());
 
             // 7. Tamper a single character inside canonicalJcsJson and verify offline rejection (exit 1, valid=false)
@@ -520,7 +546,7 @@ class Phase1cGateAndKfsProofIntegrationTest {
             Path tamperedFile = tempDir.resolve("tampered.kfsproof.json");
             Files.writeString(tamperedFile, objectMapper.writeValueAsString(tamperedRoot), StandardCharsets.UTF_8);
 
-            CliResult tamperedRes = runKfsVerify(kfsVerifyBin, tamperedFile);
+            CliResult tamperedRes = runKfsVerify(kfsVerifyBin, tamperedFile, bundle.verifierKey());
             assertEquals(1, tamperedRes.exitCode(), "Expected kfs-verify exit 1 on tampered bundle, stdout=" + tamperedRes.stdout() + " stderr=" + tamperedRes.stderr());
             JsonNode tamperedReport = objectMapper.readTree(tamperedRes.stdout());
             assertFalse(tamperedReport.get("valid").asBoolean(), "Expected valid=false on tampered bundle: " + tamperedRes.stdout());
@@ -547,9 +573,17 @@ class Phase1cGateAndKfsProofIntegrationTest {
         }
     }
 
-    private static CliResult runKfsVerify(Path kfsVerifyBin, Path bundleFile) throws Exception {
-        ProcessBuilder pb = new ProcessBuilder(
-                kfsVerifyBin.toString(), "--bundle", bundleFile.toString(), "--json");
+    private static CliResult runKfsVerify(Path kfsVerifyBin, Path bundleFile, String verifierKey) throws Exception {
+        java.util.ArrayList<String> cmd = new java.util.ArrayList<>();
+        cmd.add(kfsVerifyBin.toString());
+        cmd.add("--bundle");
+        cmd.add(bundleFile.toString());
+        if (verifierKey != null && !verifierKey.isBlank()) {
+            cmd.add("--verifier-key");
+            cmd.add(verifierKey);
+        }
+        cmd.add("--json");
+        ProcessBuilder pb = new ProcessBuilder(cmd);
         Process p = pb.start();
         String stdout = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         String stderr = new String(p.getErrorStream().readAllBytes(), StandardCharsets.UTF_8);

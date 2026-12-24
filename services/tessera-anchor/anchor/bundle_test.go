@@ -3,6 +3,8 @@ package anchor
 import (
 	"context"
 	"crypto/rand"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"go/parser"
@@ -16,6 +18,11 @@ import (
 
 func buildLiveTestBundle(t *testing.T) (*ProofBundle, string) {
 	t.Helper()
+	return buildLiveTestBundleWithSeqs(t, "OFFLINE_VERIFY_CHAIN_1", []int64{1, 2, 3})
+}
+
+func buildLiveTestBundleWithSeqs(t *testing.T, chainID string, seqs []int64) (*ProofBundle, string) {
+	t.Helper()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
@@ -26,16 +33,25 @@ func buildLiveTestBundle(t *testing.T) (*ProofBundle, string) {
 	}
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
-	chainID := "OFFLINE_VERIFY_CHAIN_1"
-	specs := []struct {
+	type spec struct {
 		seq        int64
 		eventID    string
 		occurredAt string
 		verdict    string
-	}{
-		{1, "01950000-0000-7000-8000-000000000001", "2026-06-15T10:20:30.000Z", "PASS"},
-		{2, "01950000-0000-7000-8000-000000000002", "2026-06-15T10:20:31.500Z", "PASS"},
-		{3, "01950000-0000-7000-8000-000000000003", "2026-06-15T10:20:32.345Z", "REVIEW"},
+	}
+	verdicts := []string{"PASS", "PASS", "REVIEW"}
+	specs := make([]spec, 0, len(seqs))
+	for i, seq := range seqs {
+		ts := time.Date(2026, 6, 15, 10, 20, 30+i, (i*500%1000)*1_000_000, time.UTC)
+		if i == 2 {
+			ts = time.Date(2026, 6, 15, 10, 20, 32, 345_000_000, time.UTC)
+		}
+		specs = append(specs, spec{
+			seq:        seq,
+			eventID:    fmt.Sprintf("01950000-0000-7000-8000-%012d", i+1),
+			occurredAt: FormatJavaISOInstantMillis(ts),
+			verdict:    verdicts[i%len(verdicts)],
+		})
 	}
 
 	type staged struct {
@@ -183,13 +199,22 @@ func TestJavaISOInstantAndEntryHashInteropVectors(t *testing.T) {
 func TestVerifyProofBundleValidAndTamperMatrix(t *testing.T) {
 	baseBundle, verifierKey := buildLiveTestBundle(t)
 
-	// Happy path
-	okReport := VerifyProofBundle(baseBundle, "", DefaultOrigin)
+	// Happy path (pinned verifier key + genesis verified)
+	okReport := VerifyProofBundle(baseBundle, verifierKey, DefaultOrigin)
 	if !okReport.Valid {
 		t.Fatalf("expected valid report, got error=%q failingSeq=%v", okReport.Error, okReport.FailingSeq)
 	}
 	if okReport.EventsVerified != 3 {
 		t.Fatalf("expected 3 verified events, got %d", okReport.EventsVerified)
+	}
+	if !okReport.KeyPinned {
+		t.Fatalf("expected KeyPinned=true when verifierKeyOverride is supplied")
+	}
+	if !okReport.GenesisVerified {
+		t.Fatalf("expected GenesisVerified=true when first event links to genesis")
+	}
+	if okReport.Warning != "" {
+		t.Fatalf("expected empty warning for pinned genesis-verified bundle, got %q", okReport.Warning)
 	}
 
 	// Happy path with explicit verifierKeyOverride and omitted optional leafDataJson
@@ -198,7 +223,7 @@ func TestVerifyProofBundleValidAndTamperMatrix(t *testing.T) {
 	for i := range noLeafData.Events {
 		noLeafData.Events[i].LeafDataJson = ""
 	}
-	if rep := VerifyProofBundle(noLeafData, verifierKey, DefaultOrigin); !rep.Valid || rep.EventsVerified != 3 {
+	if rep := VerifyProofBundle(noLeafData, verifierKey, DefaultOrigin); !rep.Valid || rep.EventsVerified != 3 || !rep.KeyPinned || !rep.GenesisVerified {
 		t.Fatalf("expected valid report with override key and empty leafDataJson, got: %+v", rep)
 	}
 
@@ -303,16 +328,16 @@ func TestVerifyProofBundleValidAndTamperMatrix(t *testing.T) {
 			mutate: func(b *ProofBundle) {
 				b.Events[1].Seq = 1
 			},
-			wantErrSubstr: "non-contiguous seq",
+			wantErrSubstr: "non-increasing seq",
 			wantFailSeq:   int64Ptr(1),
 		},
 		{
-			name: "11b_gap_seq",
+			name: "11b_decreasing_seq",
 			mutate: func(b *ProofBundle) {
-				b.Events[2].Seq = 4
+				b.Events[2].Seq = 1
 			},
-			wantErrSubstr: "non-contiguous seq",
-			wantFailSeq:   int64Ptr(4),
+			wantErrSubstr: "non-increasing seq",
+			wantFailSeq:   int64Ptr(1),
 		},
 		{
 			name:           "expected_origin_mismatch",
@@ -363,7 +388,11 @@ func TestVerifyProofBundleValidAndTamperMatrix(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			mutated := cloneBundle(t, baseBundle)
 			tc.mutate(mutated)
-			rep := VerifyProofBundle(mutated, tc.overrideKey, tc.expectedOrigin)
+			key := tc.overrideKey
+			if key == "" {
+				key = verifierKey
+			}
+			rep := VerifyProofBundle(mutated, key, tc.expectedOrigin)
 			if rep.Valid {
 				t.Fatalf("expected invalid report for %s, got valid: %+v", tc.name, rep)
 			}
@@ -376,6 +405,154 @@ func TestVerifyProofBundleValidAndTamperMatrix(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestHigh1InterleavedGappedSeqPasses(t *testing.T) {
+	bundle, verifierKey := buildLiveTestBundleWithSeqs(t, "INTERLEAVED_TENANT_CHAIN", []int64{10, 14, 27})
+	rep := VerifyProofBundle(bundle, verifierKey, DefaultOrigin)
+	if !rep.Valid {
+		t.Fatalf("expected interleaved gapped seq [10,14,27] to pass, got error=%q failingSeq=%v", rep.Error, rep.FailingSeq)
+	}
+	if rep.EventsVerified != 3 || !rep.KeyPinned || !rep.GenesisVerified {
+		t.Fatalf("unexpected report: %+v", rep)
+	}
+}
+
+func TestMedium1KeyPinningFailClosedAndTrustEmbeddedKey(t *testing.T) {
+	bundle, _ := buildLiveTestBundle(t)
+
+	// Default VerifyProofBundle without override fails closed
+	rep := VerifyProofBundle(bundle, "", DefaultOrigin)
+	if rep.Valid {
+		t.Fatalf("expected unpinned VerifyProofBundle call to fail closed, got valid: %+v", rep)
+	}
+	if rep.KeyPinned {
+		t.Fatalf("expected KeyPinned=false when no override provided")
+	}
+
+	// Explicit TrustEmbeddedKey: false fails closed
+	repFalse := VerifyProofBundleWithOptions(bundle, VerifyOptions{
+		ExpectedOrigin:   DefaultOrigin,
+		TrustEmbeddedKey: false,
+	})
+	if repFalse.Valid || repFalse.KeyPinned {
+		t.Fatalf("expected TrustEmbeddedKey=false to fail closed, got %+v", repFalse)
+	}
+
+	// Explicit TrustEmbeddedKey: true succeeds with KeyPinned=false and warning
+	repTrue := VerifyProofBundleWithOptions(bundle, VerifyOptions{
+		ExpectedOrigin:   DefaultOrigin,
+		TrustEmbeddedKey: true,
+	})
+	if !repTrue.Valid {
+		t.Fatalf("expected TrustEmbeddedKey=true to pass, got error=%q", repTrue.Error)
+	}
+	if repTrue.KeyPinned {
+		t.Fatalf("expected KeyPinned=false when trusting embedded key")
+	}
+	if !repTrue.GenesisVerified {
+		t.Fatalf("expected GenesisVerified=true")
+	}
+	if repTrue.Warning == "" {
+		t.Fatalf("expected non-empty warning when trusting embedded key")
+	}
+}
+
+func TestMedium2PartialChainRejectedByDefaultAndAllowedExplicitly(t *testing.T) {
+	bundle, verifierKey := buildLiveTestBundle(t)
+	partial := cloneBundle(t, bundle)
+	partial.Events = partial.Events[1:] // drop event seq=1; first event now has non-genesis prevHash
+
+	// Default fails closed
+	repDefault := VerifyProofBundle(partial, verifierKey, DefaultOrigin)
+	if repDefault.Valid {
+		t.Fatalf("expected prefix-truncated bundle to fail by default, got valid: %+v", repDefault)
+	}
+	if !strings.Contains(strings.ToLower(repDefault.Error), "non-genesis prevhash") {
+		t.Fatalf("expected non-genesis prevHash error, got %q", repDefault.Error)
+	}
+
+	// Explicit AllowPartial: true succeeds with GenesisVerified=false and warning
+	repPartial := VerifyProofBundleWithOptions(partial, VerifyOptions{
+		VerifierKeyOverride: verifierKey,
+		ExpectedOrigin:      DefaultOrigin,
+		AllowPartial:        true,
+	})
+	if !repPartial.Valid {
+		t.Fatalf("expected AllowPartial=true to pass, got error=%q", repPartial.Error)
+	}
+	if repPartial.GenesisVerified {
+		t.Fatalf("expected GenesisVerified=false for partial chain")
+	}
+	if !repPartial.KeyPinned {
+		t.Fatalf("expected KeyPinned=true when override provided")
+	}
+	if repPartial.EventsVerified != 2 {
+		t.Fatalf("expected 2 events verified, got %d", repPartial.EventsVerified)
+	}
+	if repPartial.Warning == "" {
+		t.Fatalf("expected non-empty warning for partial chain")
+	}
+}
+
+func TestLow2CheckpointStrictTreeSizeAndBase64(t *testing.T) {
+	sKey, vKey, err := note.GenerateKey(rand.Reader, DefaultOrigin)
+	if err != nil {
+		t.Fatalf("generate key: %v", err)
+	}
+	signer, err := note.NewSigner(sKey)
+	if err != nil {
+		t.Fatalf("new signer: %v", err)
+	}
+	root := make([]byte, sha256BytesLen)
+	for i := range root {
+		root[i] = byte(i + 1)
+	}
+	validB64 := base64.StdEncoding.EncodeToString(root)
+
+	// 1. Leading zero on treeSize ("03") must be rejected
+	leadingZeroBody := fmt.Sprintf("%s\n03\n%s\n", DefaultOrigin, validB64)
+	signedLeadingZero, err := note.Sign(&note.Note{Text: leadingZeroBody}, signer)
+	if err != nil {
+		t.Fatalf("sign leading-zero checkpoint: %v", err)
+	}
+	if err := verifyC2SPCheckpoint(string(signedLeadingZero), vKey, DefaultOrigin, 3, root); err == nil {
+		t.Fatalf("expected leading zero treeSize '03' to be rejected")
+	} else if !strings.Contains(err.Error(), "leading zeros") {
+		t.Fatalf("unexpected error for leading zero treeSize: %v", err)
+	}
+
+	// 2. Non-strict base64 padding bits (32 bytes = 44 chars ending in '='; modify the char before '=' padding bits)
+	// For 32 bytes, the last 2 bytes produce 3 base64 chars + '=', leaving 2 unused trailing bits in char index 42.
+	rawB64 := []byte(validB64)
+	if rawB64[43] != '=' {
+		t.Fatalf("expected '=' padding on 32-byte base64, got %q", validB64)
+	}
+	// Flip unused low bit of base64 char at index 42 using standard alphabet lookup.
+	alphabet := "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+	idx := strings.IndexByte(alphabet, rawB64[42])
+	if idx < 0 {
+		t.Fatalf("unexpected base64 char %q", rawB64[42])
+	}
+	rawB64[42] = alphabet[idx^1]
+	nonStrictB64 := string(rawB64)
+	if nonStrictB64 == validB64 {
+		t.Fatalf("failed to mutate base64 padding bits")
+	}
+	// Sanity-check that non-strict DecodeString would have accepted it
+	if decoded, err := base64.StdEncoding.DecodeString(nonStrictB64); err != nil || hex.EncodeToString(decoded) != hex.EncodeToString(root) {
+		t.Fatalf("expected non-strict base64 to decode identically: err=%v", err)
+	}
+	nonStrictBody := fmt.Sprintf("%s\n3\n%s\n", DefaultOrigin, nonStrictB64)
+	signedNonStrict, err := note.Sign(&note.Note{Text: nonStrictBody}, signer)
+	if err != nil {
+		t.Fatalf("sign non-strict base64 checkpoint: %v", err)
+	}
+	if err := verifyC2SPCheckpoint(string(signedNonStrict), vKey, DefaultOrigin, 3, root); err == nil {
+		t.Fatalf("expected non-strict base64 padding to be rejected")
+	} else if !strings.Contains(err.Error(), "base64") {
+		t.Fatalf("unexpected error for non-strict base64: %v", err)
 	}
 }
 

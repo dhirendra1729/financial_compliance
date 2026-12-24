@@ -40,6 +40,7 @@ public class DecisionGateService {
 
     public static final Pattern IDEMPOTENCY_KEY_PATTERN = Pattern.compile("^[A-Za-z0-9._:-]{1,128}$");
     public static final Pattern CHAIN_ID_PATTERN = Pattern.compile("^[A-Za-z0-9._:-]{1,128}$");
+    public static final int MAX_RESPONSE_JSON_BYTES = 2 * 1024 * 1024;
 
     public record DecisionEvaluateRequest(
             String companyId,
@@ -163,6 +164,11 @@ public class DecisionGateService {
                 results
         );
         String responseJson = objectMapper.writeValueAsString(freshResponse);
+        int responseBytes = responseJson.getBytes(StandardCharsets.UTF_8).length;
+        if (responseBytes > MAX_RESPONSE_JSON_BYTES) {
+            throw new IllegalArgumentException(
+                    "Serialized decision response exceeds maximum allowed size of " + MAX_RESPONSE_JSON_BYTES + " bytes");
+        }
 
         // Defense-in-depth ON CONFLICT guard against concurrent insert or advisory lock hash collision.
         Optional<DecisionIdempotencyRow> inserted = repository.insertIfAbsent(

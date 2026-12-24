@@ -102,7 +102,8 @@ public class KfsProofBundleService {
                 if (requireAllAnchored) {
                     throw new IllegalStateException("Chain contains unanchored event: " + ev.eventId());
                 }
-                continue;
+                // Stop at the first unanchored event to preserve a contiguous prevHash chain prefix.
+                break;
             }
             TesseraAnchorRow anchor = anchorOpt.get();
             if (!ev.entryHash().equals(anchor.entryHash()) || !ev.chainId().equals(anchor.chainId())) {
