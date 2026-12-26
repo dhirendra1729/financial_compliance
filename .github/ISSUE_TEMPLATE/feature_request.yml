@@ -1,0 +1,56 @@
+name: Feature Request
+description: Propose a new jurisdiction pack, math kernel, connector, API, or improvement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check the Implemented vs. Planned matrix in `README.md` and `docs/commercial/` first to see if this is already on the Phase 2–3 roadmap.
+
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      description: Which area does this request primarily belong to?
+      options:
+        - spring-core
+        - python-llm
+        - tessera-anchor / kfs-verify
+        - web-dashboard
+        - rule-packs
+        - docs
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem Statement
+      description: What compliance, engineering, or audit problem does this solve? Include regulatory citation (statute, circular, section) if applicable.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution
+      description: Describe the desired behavior, AST/schema/API contract, or math kernel specification.
+    validations:
+      required: true
+
+  - type: textarea
+    id: invariants
+    attributes:
+      label: Determinism & Safety Considerations
+      description: How does this maintain zero LLM verdicts in production, fail-closed `INDETERMINATE`, `BigDecimal` precision, and `FORCE RLS` tenant isolation?
+      placeholder: |
+        - Missing data behavior:
+        - Tenant isolation impact:
+        - Test fixtures needed:
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives Considered
+      description: Optional notes on other approaches considered.

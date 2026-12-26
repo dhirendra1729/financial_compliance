@@ -1,0 +1,68 @@
+name: Bug Report
+description: Report a bug in rule evaluation, extraction, proofs, API, UI, or docs
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! For security vulnerabilities, **do not** use this form—follow `SECURITY.md` instead.
+
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      description: Which part of Code-as-Auditor is affected?
+      options:
+        - spring-core
+        - python-llm
+        - tessera-anchor / kfs-verify
+        - web-dashboard
+        - rule-packs
+        - docs
+    validations:
+      required: true
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Describe the bug clearly, including expected vs. actual behavior (e.g., verdict returned `PASS` instead of `INDETERMINATE`).
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Reproduction Steps
+      description: Minimal command, API request, rule AST, or synthetic fixture to reproduce the issue. Do NOT paste live PII, real loan PDFs, or API keys.
+      placeholder: |
+        1. Run `...`
+        2. Send payload `...`
+        3. Observe `...`
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant Logs or CLI Output
+      description: Paste sanitized stack traces, `kfs-verify` output/exit code, or failing test logs.
+      render: shell
+
+  - type: input
+    id: commit
+    attributes:
+      label: Commit SHA / Branch
+      placeholder: "e.g., 090cf57 (main)"
+
+  - type: textarea
+    id: env
+    attributes:
+      label: Environment
+      description: OS, Java/Python/Go/Node versions, mode (`AIRGAPPED` vs `BYOK`), and whether running locally or in Docker Compose.
+      placeholder: |
+        - OS:
+        - Java / Python / Go / Node:
+        - Deployment: local / Docker Compose
+        - LLM Mode: none / AIRGAPPED (qwen2.5:7b) / BYOK
