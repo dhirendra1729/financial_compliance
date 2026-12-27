@@ -84,6 +84,8 @@ export function OverviewCorridor({
           <button
             type="button"
             onClick={onToggleSidebar}
+            aria-expanded={!sidebarCollapsed}
+            aria-controls="workbench-sidebar"
             aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
             title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
             className="hidden h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] text-[var(--wb-ink-2)] transition hover:border-[var(--wb-input-border-hover)] hover:text-[var(--wb-ink)] lg:inline-flex"
@@ -182,7 +184,7 @@ export function OverviewCorridor({
           type="button"
           onClick={onQuickLoadPacks}
           disabled={loadingOverview}
-          className="signal-transition inline-flex h-7 shrink-0 cursor-pointer items-center justify-center rounded-md bg-[var(--wb-accent)] px-2.5 text-[11px] font-semibold whitespace-nowrap text-white hover:bg-[var(--wb-accent-hover)] disabled:cursor-not-allowed disabled:opacity-45"
+          className="signal-transition inline-flex h-7 shrink-0 cursor-pointer items-center justify-center rounded-md bg-[var(--wb-accent)] px-2.5 text-[11px] font-semibold whitespace-nowrap text-white hover:bg-[var(--wb-accent-btn-hover)] disabled:cursor-not-allowed disabled:opacity-45"
         >
           {loadingOverview ? "Loading…" : "+ Load Rule Packs"}
         </button>
@@ -192,6 +194,7 @@ export function OverviewCorridor({
             type="button"
             onClick={onToggleTheme}
             aria-label="Toggle color theme"
+            aria-pressed={theme === "dark"}
             title={theme === "dark" ? "Switch to Crisp Light theme" : "Switch to IDE Dark theme"}
             className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] text-[var(--wb-ink-2)] transition hover:border-[var(--wb-input-border-hover)] hover:text-[var(--wb-ink)]"
           >

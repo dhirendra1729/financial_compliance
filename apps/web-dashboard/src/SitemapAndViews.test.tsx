@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import { setAuthToken } from "./lib/api";
@@ -83,7 +83,9 @@ function baseHealthResponses(url: string): Response | null {
 describe("Complete 15-route sitemap & Stage 1 backend-to-frontend wiring", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    window.localStorage.clear();
     window.sessionStorage.clear();
+    window.scrollTo = vi.fn();
     setAuthToken(null);
     window.location.hash = "#rules";
   });
@@ -209,8 +211,10 @@ describe("Complete 15-route sitemap & Stage 1 backend-to-frontend wiring", () =>
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: /Pre-Disbursal Decision Gate/i })).toBeInTheDocument();
     });
+    const lookupTab = await screen.findByRole("tab", { name: /Lookup Receipt/i });
 
     // Check 404 lookup stays inline and clean
+    fireEvent.click(lookupTab);
     fireEvent.change(screen.getByLabelText("Idempotency key to look up"), {
       target: { value: "missing-key" },
     });
@@ -219,7 +223,8 @@ describe("Complete 15-route sitemap & Stage 1 backend-to-frontend wiring", () =>
       expect(screen.getByText(/No stored decision/i)).toBeInTheDocument();
     });
 
-    // Run evaluation with preset and custom idempotency key
+    // Switch back to Evaluate Disbursal tab and run evaluation with preset and custom idempotency key
+    fireEvent.click(screen.getByRole("tab", { name: /Evaluate Disbursal/i }));
     fireEvent.click(screen.getByRole("button", { name: /APR Overcharge Block/i }));
     fireEvent.change(screen.getByLabelText(/Idempotency-Key/i), {
       target: { value: "idem-test-99" },
@@ -533,14 +538,16 @@ describe("Complete 15-route sitemap & Stage 1 backend-to-frontend wiring", () =>
       expect(screen.getByRole("heading", { name: /Webhooks & Dead-Letter Queue/i })).toBeInTheDocument();
     });
 
-    fireEvent.change(screen.getByLabelText(/Subscription Name/i), {
+    fireEvent.click(await screen.findByRole("button", { name: /New Subscription/i }));
+    const createSubDialog = screen.getByRole("dialog");
+    fireEvent.change(within(createSubDialog).getByLabelText(/Subscription Name/i), {
       target: { value: "SIEM Alerts" },
     });
-    fireEvent.change(screen.getByLabelText(/HTTPS Target URL/i), {
+    fireEvent.change(within(createSubDialog).getByLabelText(/HTTPS Target URL/i), {
       target: { value: "https://hooks.bank.example/kfs" },
     });
-    fireEvent.click(screen.getByRole("button", { name: /^Select All$/i }));
-    fireEvent.click(screen.getByRole("button", { name: /Create Subscription/i }));
+    fireEvent.click(within(createSubDialog).getByRole("button", { name: /^Select All$/i }));
+    fireEvent.click(within(createSubDialog).getByRole("button", { name: /Create Subscription/i }));
 
     await waitFor(() => {
       expect(screen.getByText(/whsec_onetime_secret_XYZ/)).toBeInTheDocument();
@@ -558,12 +565,14 @@ describe("Complete 15-route sitemap & Stage 1 backend-to-frontend wiring", () =>
       expect(replayed).toBe(true);
     });
 
-    // Switch to Async Jobs (#jobs) and enqueue a job
+    // Switch to Async Jobs (#jobs) and enqueue a job via SlideOverDrawer
     fireEvent.click(screen.getByRole("button", { name: /Async Jobs/i }));
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: /Async Background Jobs/i })).toBeInTheDocument();
     });
-    fireEvent.click(screen.getByRole("button", { name: /Enqueue Job/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /Enqueue Job/i }));
+    const enqueueDialog = screen.getByRole("dialog");
+    fireEvent.click(within(enqueueDialog).getByRole("button", { name: /Enqueue Job/i }));
     await waitFor(() => {
       expect(screen.getAllByText(/job-42/i).length).toBeGreaterThanOrEqual(1);
     });
@@ -659,5 +668,93 @@ describe("Complete 15-route sitemap & Stage 1 backend-to-frontend wiring", () =>
       expect(screen.getAllByText("Async Jobs").length).toBeGreaterThanOrEqual(2);
       expect(screen.getAllByText("Open Cases").length).toBeGreaterThanOrEqual(1);
     });
+  });
+
+  it("supports IDE dark/light theme toggle, collapsible sidebar, Ctrl+K CommandPalette navigation, UnderlineTabs keyboard nav, and SlideOverDrawer Escape close", async () => {
+    window.location.hash = "#gate";
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const auth = mockDevAuth(url, init);
+        if (auth) return auth;
+        const base = baseHealthResponses(url);
+        if (base) return base;
+        return new Response(JSON.stringify([]), { status: 200 });
+      })
+    );
+
+    const { container } = render(<App />);
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { name: /Pre-Disbursal Decision Gate/i })).toBeInTheDocument();
+    });
+
+    // 1. Default dark theme -> toggle to Crisp Light theme
+    const shell = container.querySelector(".wb-shell");
+    expect(shell).not.toBeNull();
+    expect(shell).toHaveAttribute("data-wb-theme", "dark");
+
+    const themeBtn = screen.getByRole("button", { name: /Toggle color theme/i });
+    expect(themeBtn).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(themeBtn);
+    expect(shell).toHaveAttribute("data-wb-theme", "light");
+    expect(themeBtn).toHaveAttribute("aria-pressed", "false");
+
+    // 2. Collapsible sidebar toggle updates aria-expanded cleanly
+    const collapseBtn = screen.getByRole("button", { name: /Collapse sidebar/i });
+    expect(collapseBtn).toHaveAttribute("aria-expanded", "true");
+    expect(collapseBtn).toHaveAttribute("aria-controls", "workbench-sidebar");
+    fireEvent.click(collapseBtn);
+    const expandBtn = screen.getByRole("button", { name: /Expand sidebar/i });
+    expect(expandBtn).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(expandBtn);
+    expect(screen.getByRole("button", { name: /Collapse sidebar/i })).toHaveAttribute(
+      "aria-expanded",
+      "true"
+    );
+
+    // 3. UnderlineTabs keyboard navigation (ArrowRight -> Lookup Receipt, ArrowLeft -> Evaluate Disbursal)
+    const evaluateTab = await screen.findByRole("tab", { name: /Evaluate Disbursal/i });
+    const lookupTab = screen.getByRole("tab", { name: /Lookup Receipt/i });
+    expect(evaluateTab).toHaveAttribute("aria-selected", "true");
+    evaluateTab.focus();
+    fireEvent.keyDown(evaluateTab, { key: "ArrowRight" });
+    expect(lookupTab).toHaveAttribute("aria-selected", "true");
+    expect(document.activeElement).toBe(lookupTab);
+    fireEvent.keyDown(lookupTab, { key: "ArrowLeft" });
+    expect(evaluateTab).toHaveAttribute("aria-selected", "true");
+
+    // 4. Open CommandPalette via Ctrl+K, filter "webhooks", press Enter -> navigates to #webhooks
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    const paletteDialog = await screen.findByRole("dialog", { name: /Command palette/i });
+    const searchInput = within(paletteDialog).getByRole("combobox", { name: /Search commands/i });
+    expect(document.activeElement).toBe(searchInput);
+
+    fireEvent.change(searchInput, { target: { value: "webhooks" } });
+    fireEvent.keyDown(window, { key: "Enter" });
+
+    await waitFor(() => {
+      expect(window.location.hash).toBe("#webhooks");
+      expect(screen.queryByRole("dialog", { name: /Command palette/i })).toBeNull();
+    });
+    expect(
+      await screen.findByRole("heading", { name: /Webhooks & Dead-Letter Queue/i })
+    ).toBeInTheDocument();
+
+    // 5. Open SlideOverDrawer (New Subscription) -> verify initial focus -> press Escape -> closes & restores focus
+    const newSubBtn = await screen.findByRole("button", { name: /New Subscription/i });
+    newSubBtn.focus();
+    fireEvent.click(newSubBtn);
+
+    const drawer = await screen.findByRole("dialog");
+    expect(drawer).toHaveAttribute("aria-modal", "true");
+    expect(drawer.contains(document.activeElement)).toBe(true);
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    expect(document.activeElement).toBe(newSubBtn);
   });
 });

@@ -604,6 +604,8 @@ function AppShell() {
               type="button"
               onClick={toggleTheme}
               aria-label="Toggle color theme"
+              aria-pressed={theme === "dark"}
+              title={theme === "dark" ? "Switch to Crisp Light theme" : "Switch to IDE Dark theme"}
               className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] text-[var(--wb-ink-2)] hover:border-[var(--wb-input-border-hover)] hover:text-[var(--wb-ink)]"
             >
               {theme === "dark" ? (
@@ -662,6 +664,8 @@ function AppShell() {
               type="button"
               onClick={toggleTheme}
               aria-label="Toggle color theme"
+              aria-pressed={theme === "dark"}
+              title={theme === "dark" ? "Switch to Crisp Light theme" : "Switch to IDE Dark theme"}
               className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] text-[var(--wb-ink-2)] hover:text-[var(--wb-ink)]"
             >
               {theme === "dark" ? (
@@ -764,9 +768,17 @@ function AppShell() {
       className="wb-shell flex min-h-dvh flex-col"
       data-wb-theme={theme}
     >
+      <a
+        href="#workbench-main"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-[var(--wb-accent)] focus:px-3 focus:py-1.5 focus:text-xs focus:font-semibold focus:text-white"
+      >
+        Skip to main workspace
+      </a>
       <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
         {/* Zone 1: Collapsible Left IDE Sidebar (228px expanded / 52px collapsed) */}
         <aside
+          id="workbench-sidebar"
+          aria-label="Workspace sidebar"
           className={`flex shrink-0 flex-col justify-between border-b border-[var(--wb-border)] bg-[var(--wb-surface)] lg:sticky lg:top-0 lg:h-[calc(100dvh-26px)] lg:border-r lg:border-b-0 ${
             sidebarCollapsed ? "lg:w-[52px]" : "lg:w-[228px]"
           }`}
@@ -781,6 +793,7 @@ function AppShell() {
               <button
                 type="button"
                 onClick={() => selectRoute("home")}
+                aria-label="Code-as-Auditor — Back to landing page"
                 title="Back to landing page"
                 className="flex cursor-pointer items-center gap-2 text-left"
               >
@@ -954,6 +967,7 @@ function AppShell() {
             <button
               type="button"
               onClick={() => selectRoute("demo")}
+              aria-label="Rule Sandbox"
               title="Rule Sandbox"
               className={`hidden h-8 w-full cursor-pointer items-center rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] text-xs font-medium text-[var(--wb-ink-2)] transition hover:border-[var(--wb-input-border-hover)] hover:text-[var(--wb-ink)] lg:flex ${
                 sidebarCollapsed ? "justify-center px-1" : "justify-between px-2.5"
@@ -964,7 +978,7 @@ function AppShell() {
                   className="h-3.5 w-3.5 shrink-0 text-[var(--wb-accent-hover)]"
                   aria-hidden="true"
                 />
-                {!sidebarCollapsed && <span>Rule Sandbox</span>}
+                <span className={sidebarCollapsed ? "sr-only" : undefined}>Rule Sandbox</span>
               </span>
               {!sidebarCollapsed && <ArrowRight className="h-3 w-3" aria-hidden="true" />}
             </button>
@@ -991,7 +1005,7 @@ function AppShell() {
           <div className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-4 sm:px-6">
             {statusBanners}
 
-            <main>
+            <main id="workbench-main" tabIndex={-1} className="focus:outline-none">
               <ViewErrorBoundary resetKey={activeScopeKey}>
                 <Suspense fallback={<ViewLoadingFallback />}>
                   <div key={activeScopeKey}>

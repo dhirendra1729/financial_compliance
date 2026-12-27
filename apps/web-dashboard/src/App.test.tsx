@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 import { setAuthToken } from "./lib/api";
@@ -67,6 +67,7 @@ function handleMockDevAuth(url: string, init?: RequestInit): Response | null {
 describe("Code-as-Auditor Midnight Transit Enamel Workbench", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    window.localStorage.clear();
     window.sessionStorage.clear();
     setAuthToken(null);
   });
@@ -182,7 +183,7 @@ describe("Code-as-Auditor Midnight Transit Enamel Workbench", () => {
     fireEvent.click(screen.getAllByRole("button", { name: /Open Workbench/i })[0]);
     expect(screen.getByRole("heading", { name: /Rules & Approval/i })).toBeInTheDocument();
     expect(
-      screen.getByRole("heading", { name: /Add Custom Rule or Regulation/i })
+      await screen.findByRole("heading", { name: /Add Custom Rule or Regulation/i })
     ).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: /Built-in Rule Packs/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Upload Text File/i })).toBeInTheDocument();
@@ -192,18 +193,18 @@ describe("Code-as-Auditor Midnight Transit Enamel Workbench", () => {
     ).toBe("State Retail Lending Cap Amendment");
     const dock = screen.getByRole("navigation", { name: "Compliance workspaces" });
     expect(dock.querySelectorAll("button")).toHaveLength(13);
-    expect(screen.getByText("Decision Gate")).toBeInTheDocument();
-    expect(screen.getByText("Rules & Approval")).toBeInTheDocument();
-    expect(screen.getByText("Jurisdiction Packs")).toBeInTheDocument();
-    expect(screen.getByText("Exceptions & Waivers")).toBeInTheDocument();
-    expect(screen.getByText("Document Checks")).toBeInTheDocument();
-    expect(screen.getByText("Spreadsheet Batch")).toBeInTheDocument();
-    expect(screen.getByText("Rule Impact")).toBeInTheDocument();
-    expect(screen.getByText("Policy Chat")).toBeInTheDocument();
-    expect(screen.getByText("Logs & Privacy")).toBeInTheDocument();
-    expect(screen.getByText("Webhooks & DLQ")).toBeInTheDocument();
-    expect(screen.getByText("Async Jobs")).toBeInTheDocument();
-    expect(screen.getByText("System Health")).toBeInTheDocument();
+    expect(within(dock).getByText("Decision Gate")).toBeInTheDocument();
+    expect(within(dock).getByText("Rules & Approval")).toBeInTheDocument();
+    expect(within(dock).getByText("Jurisdiction Packs")).toBeInTheDocument();
+    expect(within(dock).getByText("Exceptions & Waivers")).toBeInTheDocument();
+    expect(within(dock).getByText("Document Checks")).toBeInTheDocument();
+    expect(within(dock).getByText("Spreadsheet Batch")).toBeInTheDocument();
+    expect(within(dock).getByText("Rule Impact")).toBeInTheDocument();
+    expect(within(dock).getByText("Policy Chat")).toBeInTheDocument();
+    expect(within(dock).getByText("Logs & Privacy")).toBeInTheDocument();
+    expect(within(dock).getByText("Webhooks & DLQ")).toBeInTheDocument();
+    expect(within(dock).getByText("Async Jobs")).toBeInTheDocument();
+    expect(within(dock).getByText("System Health")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Rule Demo/i })).toBeNull();
 
     const headerBar = screen.getByRole("region", { name: "Workspace Header Bar" });
@@ -217,7 +218,7 @@ describe("Code-as-Auditor Midnight Transit Enamel Workbench", () => {
     });
 
     fireEvent.click(screen.getByText("Document Checks"));
-    fireEvent.click(screen.getByText("Check Document"));
+    fireEvent.click(await screen.findByRole("button", { name: /Check Document/i }));
 
     await waitFor(() => {
       expect(
@@ -227,7 +228,7 @@ describe("Code-as-Auditor Midnight Transit Enamel Workbench", () => {
     expect(screen.getByText(/ITEST_MH_MLA_CAP v2/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByText("Policy Chat"));
-    fireEvent.change(screen.getByLabelText("Compliance chat message"), {
+    fireEvent.change(await screen.findByLabelText("Compliance chat message"), {
       target: { value: "What is the simple interest cap?" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
@@ -669,10 +670,10 @@ describe("Code-as-Auditor Midnight Transit Enamel Workbench", () => {
     render(<App />);
 
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: /Upload PDF \/ TXT/i })).toBeInTheDocument();
+      expect(screen.getByRole("tab", { name: /Upload PDF \/ TXT/i })).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByRole("button", { name: /Upload PDF \/ TXT/i }));
+    fireEvent.click(screen.getByRole("tab", { name: /Upload PDF \/ TXT/i }));
     expect(screen.getByRole("button", { name: /Upload & Check Document/i })).toBeDisabled();
 
     // Reject unsupported .docx extension client-side

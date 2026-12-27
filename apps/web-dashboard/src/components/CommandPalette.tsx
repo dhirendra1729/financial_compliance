@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   Activity,
   CornerDownLeft,
@@ -199,6 +199,8 @@ export function CommandPalette({
   const [query, setQuery] = useState("");
   const [selectedIndex, setSelectedIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const listboxId = useId();
 
   const items = useMemo<CommandPaletteItem[]>(() => {
     const list: CommandPaletteItem[] = WORKSPACE_ROUTES.map((item) => ({
@@ -283,12 +285,22 @@ export function CommandPalette({
 
   useEffect(() => {
     if (!open) return;
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setQuery("");
     setSelectedIndex(0);
+    inputRef.current?.focus({ preventScroll: true });
     const raf = window.requestAnimationFrame(() => {
-      inputRef.current?.focus();
+      inputRef.current?.focus({ preventScroll: true });
     });
-    return () => window.cancelAnimationFrame(raf);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      const prev = previousFocusRef.current;
+      previousFocusRef.current = null;
+      if (prev && prev.isConnected) {
+        prev.focus({ preventScroll: true });
+      }
+    };
   }, [open]);
 
   useEffect(() => {
@@ -303,6 +315,10 @@ export function CommandPalette({
       if (e.key === "Escape") {
         e.preventDefault();
         onClose();
+      } else if (e.key === "Tab") {
+        // Keep keyboard focus trapped on the command combobox while open
+        e.preventDefault();
+        inputRef.current?.focus({ preventScroll: true });
       } else if (e.key === "ArrowDown") {
         e.preventDefault();
         setSelectedIndex((prev) => (filtered.length > 0 ? (prev + 1) % filtered.length : 0));
@@ -326,6 +342,10 @@ export function CommandPalette({
 
   if (!open) return null;
 
+  const activeOptionId = filtered[selectedIndex]
+    ? `${listboxId}-opt-${filtered[selectedIndex].id}`
+    : undefined;
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-start justify-center bg-black/60 px-4 pt-[12vh] backdrop-blur-[1px]"
@@ -342,6 +362,11 @@ export function CommandPalette({
           <input
             ref={inputRef}
             type="text"
+            role="combobox"
+            aria-expanded="true"
+            aria-controls={listboxId}
+            aria-autocomplete="list"
+            aria-activedescendant={activeOptionId}
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
@@ -356,7 +381,12 @@ export function CommandPalette({
           </kbd>
         </div>
 
-        <div className="scroll-thin max-h-[360px] overflow-y-auto p-1.5" role="listbox">
+        <div
+          id={listboxId}
+          aria-label="Command results"
+          className="scroll-thin max-h-[360px] overflow-y-auto p-1.5"
+          role="listbox"
+        >
           {filtered.length === 0 ? (
             <p className="px-3 py-6 text-center text-xs text-[var(--wb-ink-2)]">
               No matching commands for &ldquo;{query}&rdquo;.
@@ -375,8 +405,10 @@ export function CommandPalette({
                     </div>
                   )}
                   <button
+                    id={`${listboxId}-opt-${item.id}`}
                     type="button"
                     role="option"
+                    tabIndex={-1}
                     aria-selected={isSelected}
                     onMouseEnter={() => setSelectedIndex(idx)}
                     onClick={() => {

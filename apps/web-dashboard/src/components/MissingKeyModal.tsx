@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, KeyRound, ShieldAlert, X } from "lucide-react";
 import {
   complianceApi,
@@ -58,16 +58,58 @@ export function MissingKeyModal({
   const [consentChecked, setConsentChecked] = useState(Boolean(settings?.consentAccepted));
   const [busy, setBusy] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
+  const dialogPanelRef = useRef<HTMLDivElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     if (!open) return;
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setConsentChecked(Boolean(settings?.consentAccepted));
     setLocalError(null);
+
+    const panel = dialogPanelRef.current;
+    if (panel) {
+      const firstInput = panel.querySelector<HTMLElement>(
+        'input:not([disabled]):not([type="hidden"]), select:not([disabled]), button:not([disabled])'
+      );
+      (firstInput ?? panel).focus({ preventScroll: true });
+    }
+
+    const focusableSelector =
+      'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onClose();
+        return;
+      }
+      if (e.key === "Tab" && dialogPanelRef.current) {
+        const focusables = Array.from(
+          dialogPanelRef.current.querySelectorAll<HTMLElement>(focusableSelector)
+        );
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus({ preventScroll: true });
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus({ preventScroll: true });
+        }
+      }
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      const prev = previousFocusRef.current;
+      previousFocusRef.current = null;
+      if (prev && prev.isConnected) {
+        prev.focus({ preventScroll: true });
+      }
+    };
   }, [open, settings?.consentAccepted, onClose]);
 
   if (!open) return null;
@@ -144,7 +186,11 @@ export function MissingKeyModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-[540px] overflow-hidden rounded-md border border-[var(--wb-border)] bg-[var(--wb-surface)] text-[var(--wb-ink)] shadow-2xl">
+      <div
+        ref={dialogPanelRef}
+        tabIndex={-1}
+        className="w-full max-w-[540px] overflow-hidden rounded-md border border-[var(--wb-border)] bg-[var(--wb-surface)] text-[var(--wb-ink)] shadow-2xl focus:outline-none"
+      >
         <div className="flex items-start justify-between gap-3 border-b border-[var(--wb-border)] bg-[var(--wb-surface-2)] px-4 py-3">
           <div className="flex items-center gap-2.5">
             <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] text-[var(--wb-accent-hover)]">
@@ -234,10 +280,14 @@ export function MissingKeyModal({
             <form onSubmit={(e) => void handleCreateAndActivate(e)} className="mt-4 space-y-3">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-[var(--wb-ink-2)]">
+                  <label
+                    htmlFor="byok-provider"
+                    className="mb-1 block text-xs font-medium text-[var(--wb-ink-2)]"
+                  >
                     Provider
                   </label>
                   <select
+                    id="byok-provider"
                     value={dialect}
                     onChange={(e) => handleDialectChange(e.target.value as ProviderDialect)}
                     className={SELECT_CLS}
@@ -251,10 +301,14 @@ export function MissingKeyModal({
                   </select>
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-[var(--wb-ink-2)]">
+                  <label
+                    htmlFor="byok-label"
+                    className="mb-1 block text-xs font-medium text-[var(--wb-ink-2)]"
+                  >
                     Nickname
                   </label>
                   <input
+                    id="byok-label"
                     value={label}
                     onChange={(e) => setLabel(e.target.value)}
                     className={INPUT_CLS}
@@ -265,20 +319,28 @@ export function MissingKeyModal({
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-[var(--wb-ink-2)]">
+                  <label
+                    htmlFor="byok-model"
+                    className="mb-1 block text-xs font-medium text-[var(--wb-ink-2)]"
+                  >
                     Model ID
                   </label>
                   <input
+                    id="byok-model"
                     value={modelId}
                     onChange={(e) => setModelId(e.target.value)}
                     className={`${INPUT_CLS} font-mono text-xs`}
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-[var(--wb-ink-2)]">
+                  <label
+                    htmlFor="byok-base-url"
+                    className="mb-1 block text-xs font-medium text-[var(--wb-ink-2)]"
+                  >
                     Endpoint URL (HTTPS only)
                   </label>
                   <input
+                    id="byok-base-url"
                     value={baseUrl}
                     onChange={(e) => setBaseUrl(e.target.value)}
                     readOnly={dialect !== "openai_compatible"}
@@ -290,10 +352,14 @@ export function MissingKeyModal({
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-medium text-[var(--wb-ink-2)]">
+                <label
+                  htmlFor="byok-api-key"
+                  className="mb-1 block text-xs font-medium text-[var(--wb-ink-2)]"
+                >
                   API Key
                 </label>
                 <input
+                  id="byok-api-key"
                   type="password"
                   autoComplete="off"
                   value={apiKey}

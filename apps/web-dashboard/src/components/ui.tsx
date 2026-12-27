@@ -1,4 +1,12 @@
-import { Component, useEffect, useId, type ErrorInfo, type ReactNode } from "react";
+import {
+  Component,
+  useEffect,
+  useId,
+  useRef,
+  type ErrorInfo,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+} from "react";
 import { AlertTriangle, CheckCircle2, ChevronDown, Clock3, ShieldX, X } from "lucide-react";
 
 export type WorkbenchTabId =
@@ -574,21 +582,48 @@ export function UnderlineTabs<T extends string>({
   onChange: (id: T) => void;
   ariaLabel: string;
 }) {
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  function handleTabKeyDown(e: ReactKeyboardEvent<HTMLButtonElement>, idx: number) {
+    if (tabs.length <= 1) return;
+    let nextIdx: number | null = null;
+    if (e.key === "ArrowRight") {
+      nextIdx = (idx + 1) % tabs.length;
+    } else if (e.key === "ArrowLeft") {
+      nextIdx = (idx - 1 + tabs.length) % tabs.length;
+    } else if (e.key === "Home") {
+      nextIdx = 0;
+    } else if (e.key === "End") {
+      nextIdx = tabs.length - 1;
+    }
+    if (nextIdx !== null) {
+      e.preventDefault();
+      const targetTab = tabs[nextIdx];
+      onChange(targetTab.id);
+      tabRefs.current[nextIdx]?.focus();
+    }
+  }
+
   return (
     <div
       role="tablist"
       aria-label={ariaLabel}
       className="flex items-center gap-1 overflow-x-auto border-b border-[var(--wb-border)]"
     >
-      {tabs.map((tab) => {
+      {tabs.map((tab, idx) => {
         const active = tab.id === activeTab;
         return (
           <button
             key={tab.id}
+            ref={(el) => {
+              tabRefs.current[idx] = el;
+            }}
             type="button"
             role="tab"
             aria-selected={active}
+            tabIndex={active ? 0 : -1}
             onClick={() => onChange(tab.id)}
+            onKeyDown={(e) => handleTabKeyDown(e, idx)}
             className={`signal-transition -mb-px inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 border-b-2 px-3 text-xs whitespace-nowrap ${
               active
                 ? "border-[var(--wb-accent)] font-semibold text-[var(--wb-ink)]"
@@ -609,6 +644,9 @@ export function UnderlineTabs<T extends string>({
   );
 }
 
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 export function SlideOverDrawer({
   open,
   onClose,
@@ -627,14 +665,59 @@ export function SlideOverDrawer({
   children: ReactNode;
 }) {
   const titleId = useId();
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     if (!open) return;
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+
+    const panel = panelRef.current;
+    if (panel) {
+      const firstInput = panel.querySelector<HTMLElement>(
+        'input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled])'
+      );
+      const firstFocusable =
+        firstInput ?? panel.querySelector<HTMLElement>(FOCUSABLE_SELECTOR) ?? panel;
+      firstFocusable.focus({ preventScroll: true });
+    }
+
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onClose();
+        return;
+      }
+      if (e.key === "Tab" && panelRef.current) {
+        const focusables = Array.from(
+          panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)
+        );
+        if (focusables.length === 0) {
+          e.preventDefault();
+          panelRef.current.focus({ preventScroll: true });
+          return;
+        }
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && (document.activeElement === first || document.activeElement === panelRef.current)) {
+          e.preventDefault();
+          last.focus({ preventScroll: true });
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus({ preventScroll: true });
+        }
+      }
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      const prev = previousFocusRef.current;
+      previousFocusRef.current = null;
+      if (prev && prev.isConnected) {
+        prev.focus({ preventScroll: true });
+      }
+    };
   }, [open, onClose]);
 
   if (!open) return null;
@@ -650,7 +733,9 @@ export function SlideOverDrawer({
       }}
     >
       <div
-        className={`flex h-full w-full ${widthClass} flex-col border-l border-[var(--wb-border)] bg-[var(--wb-surface)] text-[var(--wb-ink)] shadow-2xl`}
+        ref={panelRef}
+        tabIndex={-1}
+        className={`flex h-full w-full ${widthClass} flex-col border-l border-[var(--wb-border)] bg-[var(--wb-surface)] text-[var(--wb-ink)] shadow-2xl focus:outline-none`}
       >
         <header className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-[var(--wb-border)] bg-[var(--wb-surface-2)] px-4 py-3">
           <div className="min-w-0">
@@ -797,7 +882,7 @@ export const TEXTAREA_CLS =
   "wb-input scroll-thin w-full rounded-md px-3 py-2 text-[13px] font-normal leading-relaxed text-[var(--wb-ink)] placeholder:text-[var(--wb-ink-3)] disabled:cursor-not-allowed disabled:opacity-55";
 
 export const BTN_PRIMARY =
-  "signal-transition inline-flex h-8 min-h-[32px] w-fit cursor-pointer items-center justify-center gap-1.5 rounded-md bg-[var(--wb-accent)] px-3 py-1 text-xs font-semibold text-white hover:bg-[var(--wb-accent-hover)] disabled:cursor-not-allowed disabled:opacity-45";
+  "signal-transition inline-flex h-8 min-h-[32px] w-fit cursor-pointer items-center justify-center gap-1.5 rounded-md bg-[var(--wb-accent)] px-3 py-1 text-xs font-semibold text-white hover:bg-[var(--wb-accent-btn-hover)] disabled:cursor-not-allowed disabled:opacity-45";
 
 export const BTN_SECONDARY =
   "signal-transition inline-flex h-8 min-h-[32px] w-fit cursor-pointer items-center justify-center gap-1.5 rounded-md border border-[var(--wb-border)] bg-[var(--wb-surface)] px-3 py-1 text-xs font-medium text-[var(--wb-ink)] hover:border-[var(--wb-input-border-hover)] hover:bg-[var(--wb-surface-2)] disabled:cursor-not-allowed disabled:opacity-45";
