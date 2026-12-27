@@ -60,12 +60,16 @@ export function MissingKeyModal({
   const [localError, setLocalError] = useState<string | null>(null);
   const dialogPanelRef = useRef<HTMLDivElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const initialConsentRef = useRef(Boolean(settings?.consentAccepted));
+  initialConsentRef.current = Boolean(settings?.consentAccepted);
 
   useEffect(() => {
     if (!open) return;
     previousFocusRef.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    setConsentChecked(Boolean(settings?.consentAccepted));
+    setConsentChecked(initialConsentRef.current);
     setLocalError(null);
 
     const panel = dialogPanelRef.current;
@@ -82,7 +86,7 @@ export function MissingKeyModal({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
-        onClose();
+        onCloseRef.current();
         return;
       }
       if (e.key === "Tab" && dialogPanelRef.current) {
@@ -110,7 +114,7 @@ export function MissingKeyModal({
         prev.focus({ preventScroll: true });
       }
     };
-  }, [open, settings?.consentAccepted, onClose]);
+  }, [open]);
 
   if (!open) return null;
 

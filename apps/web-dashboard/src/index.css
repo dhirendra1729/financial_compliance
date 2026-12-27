@@ -454,9 +454,9 @@ button {
   --wb-p-green-400: #3FB950;
   --wb-p-green-bg: rgba(46, 160, 67, 0.15);
   --wb-p-green-line: rgba(63, 185, 80, 0.4);
-  --wb-p-red-400: #F85149;
+  --wb-p-red-400: #FF7B72;
   --wb-p-red-bg: rgba(248, 81, 73, 0.15);
-  --wb-p-red-line: rgba(248, 81, 73, 0.4);
+  --wb-p-red-line: rgba(255, 123, 114, 0.45);
   --wb-p-amber-400: #D29922;
   --wb-p-amber-bg: rgba(210, 153, 34, 0.15);
   --wb-p-amber-line: rgba(210, 153, 34, 0.4);

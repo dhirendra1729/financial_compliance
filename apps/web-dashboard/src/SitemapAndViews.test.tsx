@@ -742,7 +742,7 @@ describe("Complete 15-route sitemap & Stage 1 backend-to-frontend wiring", () =>
       await screen.findByRole("heading", { name: /Webhooks & Dead-Letter Queue/i })
     ).toBeInTheDocument();
 
-    // 5. Open SlideOverDrawer (New Subscription) -> verify initial focus -> press Escape -> closes & restores focus
+    // 5. Open SlideOverDrawer (New Subscription) -> verify initial focus -> type in 2nd input -> stays focused -> press Escape -> closes & restores focus
     const newSubBtn = await screen.findByRole("button", { name: /New Subscription/i });
     newSubBtn.focus();
     fireEvent.click(newSubBtn);
@@ -750,6 +750,11 @@ describe("Complete 15-route sitemap & Stage 1 backend-to-frontend wiring", () =>
     const drawer = await screen.findByRole("dialog");
     expect(drawer).toHaveAttribute("aria-modal", "true");
     expect(drawer.contains(document.activeElement)).toBe(true);
+
+    const urlInput = within(drawer).getByLabelText(/HTTPS Target URL/i);
+    urlInput.focus();
+    fireEvent.change(urlInput, { target: { value: "https://hooks.bank.example/focus-test" } });
+    expect(document.activeElement).toBe(urlInput);
 
     fireEvent.keyDown(window, { key: "Escape" });
     await waitFor(() => {
