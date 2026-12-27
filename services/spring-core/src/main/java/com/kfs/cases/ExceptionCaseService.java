@@ -12,6 +12,7 @@ import com.kfs.ruleset.RuleVersionRecord;
 import com.kfs.security.KfsPrincipal;
 import com.kfs.security.KfsSecurityContext;
 import com.kfs.security.TenantContext;
+import com.kfs.webhooks.WebhookService;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -83,6 +84,7 @@ public class ExceptionCaseService {
     private final RuleRepository ruleRepository;
     private final PythonLlmClient pythonLlmClient;
     private final AuditLedgerService auditLedgerService;
+    private final WebhookService webhookService;
     private final ObjectMapper objectMapper;
     private final Clock clock;
 
@@ -94,7 +96,7 @@ public class ExceptionCaseService {
             AuditLedgerService auditLedgerService,
             ObjectMapper objectMapper
     ) {
-        this(caseRepository, waiverRepository, ruleRepository, pythonLlmClient, auditLedgerService, objectMapper, Clock.systemUTC());
+        this(caseRepository, waiverRepository, ruleRepository, pythonLlmClient, auditLedgerService, null, objectMapper, Clock.systemUTC());
     }
 
     @Autowired
@@ -104,6 +106,7 @@ public class ExceptionCaseService {
             RuleRepository ruleRepository,
             ObjectProvider<PythonLlmClient> pythonLlmClientProvider,
             AuditLedgerService auditLedgerService,
+            ObjectProvider<WebhookService> webhookServiceProvider,
             ObjectMapper objectMapper
     ) {
         this(
@@ -112,6 +115,7 @@ public class ExceptionCaseService {
                 ruleRepository,
                 pythonLlmClientProvider != null ? pythonLlmClientProvider.getIfAvailable() : null,
                 auditLedgerService,
+                webhookServiceProvider != null ? webhookServiceProvider.getIfAvailable() : null,
                 objectMapper,
                 Clock.systemUTC()
         );
@@ -126,11 +130,25 @@ public class ExceptionCaseService {
             ObjectMapper objectMapper,
             Clock clock
     ) {
+        this(caseRepository, waiverRepository, ruleRepository, pythonLlmClient, auditLedgerService, null, objectMapper, clock);
+    }
+
+    public ExceptionCaseService(
+            ExceptionCaseRepository caseRepository,
+            WaiverRepository waiverRepository,
+            RuleRepository ruleRepository,
+            PythonLlmClient pythonLlmClient,
+            AuditLedgerService auditLedgerService,
+            WebhookService webhookService,
+            ObjectMapper objectMapper,
+            Clock clock
+    ) {
         this.caseRepository = caseRepository;
         this.waiverRepository = waiverRepository;
         this.ruleRepository = ruleRepository;
         this.pythonLlmClient = pythonLlmClient;
         this.auditLedgerService = auditLedgerService;
+        this.webhookService = webhookService;
         this.objectMapper = objectMapper;
         this.clock = clock != null ? clock : Clock.systemUTC();
     }
@@ -254,6 +272,18 @@ public class ExceptionCaseService {
                     "waivable", waivable,
                     "slaDueAt", slaDueAt.toString()
             ));
+            if (webhookService != null) {
+                webhookService.enqueueEvent("case.opened", Map.of(
+                        "caseId", saved.caseId().toString(),
+                        "originType", originType,
+                        "originRefId", originRefId.toString(),
+                        "ruleId", effectiveRuleId,
+                        "verdictOutcome", verdictOutcome,
+                        "severity", severity,
+                        "waivable", waivable,
+                        "slaDueAt", slaDueAt.toString()
+                ));
+            }
         }
         return saved;
     }

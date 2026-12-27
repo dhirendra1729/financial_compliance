@@ -19,6 +19,8 @@ at your option:
 
   - services/                  (spring-core, python-llm, tessera-anchor, kfs-verify)
   - apps/                      (web-dashboard workbench)
+  - sdks/                      (TypeScript, Python, Java Pre-Disbursal Gate SDKs)
+  - benchmarks/                (k6 load test suites & performance harnesses)
   - rule-packs/central/        (core starter central rule pack)
   - rule-packs/states/         (core starter state rule packs)
   - docs/benchmarks/           (published benchmark reports)

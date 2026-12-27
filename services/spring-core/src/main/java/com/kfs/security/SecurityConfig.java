@@ -78,12 +78,15 @@ public class SecurityConfig {
                         .hasAnyRole("COMPLIANCE_OFFICER", "APPROVER", "ADMIN")
                         .requestMatchers(HttpMethod.DELETE, "/api/v1/packs/subscriptions/**")
                         .hasAnyRole("COMPLIANCE_OFFICER", "APPROVER", "ADMIN")
+                        .requestMatchers(HttpMethod.POST, "/api/v1/packs/*/verify-fixtures")
+                        .hasAnyRole("COMPLIANCE_OFFICER", "APPROVER", "AUDITOR", "ADMIN")
                         .requestMatchers(HttpMethod.POST,
                                 "/api/v1/packs/keys",
                                 "/api/v1/packs/keys/*/revoke",
                                 "/api/v1/packs/schemas",
                                 "/api/v1/packs/register",
-                                "/api/v1/packs/*/status")
+                                "/api/v1/packs/*/status",
+                                "/api/v1/packs/*/install")
                         .hasAnyRole("COMPLIANCE_OFFICER", "ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/v1/packs", "/api/v1/packs/**")
                         .hasAnyRole("VIEWER", "ANALYST", "COMPLIANCE_OFFICER", "APPROVER", "ADMIN", "AUDITOR", "DPO")
@@ -106,6 +109,16 @@ public class SecurityConfig {
                         .hasAnyRole("APPROVER", "COMPLIANCE_OFFICER", "ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/v2/waivers", "/api/v2/waivers/sweep-expired")
                         .hasAnyRole("ANALYST", "COMPLIANCE_OFFICER", "APPROVER", "ADMIN")
+                        .requestMatchers(HttpMethod.GET, "/api/v2/webhooks/subscriptions", "/api/v2/webhooks/deliveries", "/api/v2/webhooks/dlq")
+                        .hasAnyRole("VIEWER", "ANALYST", "COMPLIANCE_OFFICER", "APPROVER", "ADMIN", "AUDITOR", "DPO")
+                        .requestMatchers(HttpMethod.POST, "/api/v2/webhooks/dlq/*/replay")
+                        .hasAnyRole("COMPLIANCE_OFFICER", "APPROVER", "ADMIN")
+                        .requestMatchers(HttpMethod.POST, "/api/v2/webhooks/subscriptions", "/api/v2/webhooks/subscriptions/*/rotate-secret", "/api/v2/webhooks/dispatch-now")
+                        .hasAnyRole("COMPLIANCE_OFFICER", "ADMIN")
+                        .requestMatchers(HttpMethod.PATCH, "/api/v2/webhooks/subscriptions/*")
+                        .hasAnyRole("COMPLIANCE_OFFICER", "ADMIN")
+                        .requestMatchers(HttpMethod.DELETE, "/api/v2/webhooks/subscriptions/*")
+                        .hasAnyRole("COMPLIANCE_OFFICER", "ADMIN")
                         .anyRequest().denyAll()
                 )
                 .oauth2ResourceServer(oauth2 -> oauth2

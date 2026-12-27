@@ -70,6 +70,7 @@ public class BatchComplianceRunner {
     private final com.kfs.privacy.AuditLedgerService auditLedgerService;
     private final ObjectMapper objectMapper;
     private final ExceptionCaseService exceptionCaseService;
+    private final com.kfs.webhooks.WebhookService webhookService;
     private final int chunkSize;
     private final int maxConcurrency;
 
@@ -92,7 +93,8 @@ public class BatchComplianceRunner {
                 safeCsvExporter,
                 auditLedgerService,
                 objectMapper,
-                null,
+                (ExceptionCaseService) null,
+                (com.kfs.webhooks.WebhookService) null,
                 chunkSize,
                 maxConcurrency
         );
@@ -108,8 +110,37 @@ public class BatchComplianceRunner {
             com.kfs.privacy.AuditLedgerService auditLedgerService,
             ObjectMapper objectMapper,
             ObjectProvider<ExceptionCaseService> exceptionCaseServiceProvider,
+            ObjectProvider<com.kfs.webhooks.WebhookService> webhookServiceProvider,
             @Value("${kfs.batch.chunk-size:1000}") int chunkSize,
             @Value("${kfs.batch.max-concurrency:8}") int maxConcurrency
+    ) {
+        this(
+                batchRepository,
+                ruleCacheService,
+                applicabilityEvaluator,
+                ruleEvaluator,
+                safeCsvExporter,
+                auditLedgerService,
+                objectMapper,
+                exceptionCaseServiceProvider != null ? exceptionCaseServiceProvider.getIfAvailable() : null,
+                webhookServiceProvider != null ? webhookServiceProvider.getIfAvailable() : null,
+                chunkSize,
+                maxConcurrency
+        );
+    }
+
+    public BatchComplianceRunner(
+            BatchComplianceRepository batchRepository,
+            RuleCacheService ruleCacheService,
+            RuleApplicabilityEvaluator applicabilityEvaluator,
+            RuleEvaluator ruleEvaluator,
+            SafeCsvExporter safeCsvExporter,
+            com.kfs.privacy.AuditLedgerService auditLedgerService,
+            ObjectMapper objectMapper,
+            ExceptionCaseService exceptionCaseService,
+            com.kfs.webhooks.WebhookService webhookService,
+            int chunkSize,
+            int maxConcurrency
     ) {
         this.batchRepository = batchRepository;
         this.ruleCacheService = ruleCacheService;
@@ -118,9 +149,8 @@ public class BatchComplianceRunner {
         this.safeCsvExporter = safeCsvExporter;
         this.auditLedgerService = auditLedgerService;
         this.objectMapper = objectMapper;
-        this.exceptionCaseService = exceptionCaseServiceProvider != null
-                ? exceptionCaseServiceProvider.getIfAvailable()
-                : null;
+        this.exceptionCaseService = exceptionCaseService;
+        this.webhookService = webhookService;
         this.chunkSize = Math.max(100, chunkSize);
         this.maxConcurrency = Math.max(1, maxConcurrency);
     }
@@ -231,6 +261,14 @@ public class BatchComplianceRunner {
                     summaries.add(new BatchRuleFailureSummary(rid, batchRuleVersions.get(rid), fc[0], fc[1]));
                 }
                 exceptionCaseService.openBatchExceptionCases(batchId, batch.companyId(), summaries);
+            }
+            if (webhookService != null) {
+                webhookService.enqueueEvent("batch.completed", Map.of(
+                        "batchId", batchId.toString(),
+                        "evaluatedRecords", evaluatedRecords,
+                        "verdictsCopied", verdictsCopied,
+                        "verdictCounts", countsOut
+                ));
             }
 
             long elapsedMs = (System.nanoTime() - startNs) / 1_000_000L;

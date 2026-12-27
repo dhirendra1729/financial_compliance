@@ -1,6 +1,7 @@
 package com.kfs.audit;
 
 import com.kfs.cases.ExceptionCaseService;
+import com.kfs.webhooks.WebhookService;
 import com.kfs.client.PythonLlmClient;
 import com.kfs.client.PythonLlmClient.AuditDocumentInputDto;
 import com.kfs.client.PythonLlmClient.AuditExtractRequest;
@@ -54,6 +55,7 @@ public class DocumentAuditService {
     private final com.kfs.privacy.AuditLedgerService auditLedgerService;
     private final ObjectMapper objectMapper;
     private final ExceptionCaseService exceptionCaseService;
+    private final WebhookService webhookService;
 
     public DocumentAuditService(
             PythonLlmClient pythonLlmClient,
@@ -62,7 +64,8 @@ public class DocumentAuditService {
             com.kfs.privacy.AuditLedgerService auditLedgerService,
             ObjectMapper objectMapper
     ) {
-        this(pythonLlmClient, ruleLifecycleService, auditRepository, auditLedgerService, objectMapper, (ExceptionCaseService) null);
+        this(pythonLlmClient, ruleLifecycleService, auditRepository, auditLedgerService, objectMapper,
+                (ExceptionCaseService) null, (WebhookService) null);
     }
 
     @Autowired
@@ -72,7 +75,8 @@ public class DocumentAuditService {
             DocumentAuditRepository auditRepository,
             com.kfs.privacy.AuditLedgerService auditLedgerService,
             ObjectMapper objectMapper,
-            ObjectProvider<ExceptionCaseService> exceptionCaseServiceProvider
+            ObjectProvider<ExceptionCaseService> exceptionCaseServiceProvider,
+            ObjectProvider<WebhookService> webhookServiceProvider
     ) {
         this(
                 pythonLlmClient,
@@ -80,7 +84,8 @@ public class DocumentAuditService {
                 auditRepository,
                 auditLedgerService,
                 objectMapper,
-                exceptionCaseServiceProvider != null ? exceptionCaseServiceProvider.getIfAvailable() : null
+                exceptionCaseServiceProvider != null ? exceptionCaseServiceProvider.getIfAvailable() : null,
+                webhookServiceProvider != null ? webhookServiceProvider.getIfAvailable() : null
         );
     }
 
@@ -92,12 +97,26 @@ public class DocumentAuditService {
             ObjectMapper objectMapper,
             ExceptionCaseService exceptionCaseService
     ) {
+        this(pythonLlmClient, ruleLifecycleService, auditRepository, auditLedgerService, objectMapper,
+                exceptionCaseService, null);
+    }
+
+    public DocumentAuditService(
+            PythonLlmClient pythonLlmClient,
+            RuleLifecycleService ruleLifecycleService,
+            DocumentAuditRepository auditRepository,
+            com.kfs.privacy.AuditLedgerService auditLedgerService,
+            ObjectMapper objectMapper,
+            ExceptionCaseService exceptionCaseService,
+            WebhookService webhookService
+    ) {
         this.pythonLlmClient = pythonLlmClient;
         this.ruleLifecycleService = ruleLifecycleService;
         this.auditRepository = auditRepository;
         this.auditLedgerService = auditLedgerService;
         this.objectMapper = objectMapper;
         this.exceptionCaseService = exceptionCaseService;
+        this.webhookService = webhookService;
     }
 
     @Transactional
@@ -333,6 +352,15 @@ public class DocumentAuditService {
         );
 
         openDocumentExceptionCases(runId, companyId, docSha256, ipiFlags, results);
+        if (webhookService != null && ipiFlags != null && !ipiFlags.isEmpty()) {
+            webhookService.enqueueEvent("document.ipi_threat_detected", Map.of(
+                    "auditRunId", runId.toString(),
+                    "docSha256", docSha256,
+                    "ipiFlagCount", ipiFlags.size(),
+                    "severity", "CRITICAL",
+                    "waivable", false
+            ));
+        }
 
         return new DocumentAuditResult(
                 runId,

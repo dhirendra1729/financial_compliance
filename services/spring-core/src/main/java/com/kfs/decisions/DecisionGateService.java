@@ -15,6 +15,7 @@ import com.kfs.ruleset.RuleLifecycleService;
 import com.kfs.ruleset.RuleLifecycleService.RuleEvaluationResult;
 import com.kfs.security.KfsSecurityContext;
 import com.kfs.security.TenantContext;
+import com.kfs.webhooks.WebhookService;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -118,6 +119,7 @@ public class DecisionGateService {
     private final ObjectMapper objectMapper;
     private final ExceptionCaseService exceptionCaseService;
     private final WaiverService waiverService;
+    private final WebhookService webhookService;
 
     public DecisionGateService(
             DecisionGateRepository repository,
@@ -133,7 +135,8 @@ public class DecisionGateService {
                 canonicalizer,
                 objectMapper,
                 (ExceptionCaseService) null,
-                (WaiverService) null
+                (WaiverService) null,
+                (WebhookService) null
         );
     }
 
@@ -145,7 +148,8 @@ public class DecisionGateService {
             JcsCanonicalizer canonicalizer,
             ObjectMapper objectMapper,
             ObjectProvider<ExceptionCaseService> exceptionCaseServiceProvider,
-            ObjectProvider<WaiverService> waiverServiceProvider
+            ObjectProvider<WaiverService> waiverServiceProvider,
+            ObjectProvider<WebhookService> webhookServiceProvider
     ) {
         this(
                 repository,
@@ -154,7 +158,8 @@ public class DecisionGateService {
                 canonicalizer,
                 objectMapper,
                 exceptionCaseServiceProvider != null ? exceptionCaseServiceProvider.getIfAvailable() : null,
-                waiverServiceProvider != null ? waiverServiceProvider.getIfAvailable() : null
+                waiverServiceProvider != null ? waiverServiceProvider.getIfAvailable() : null,
+                webhookServiceProvider != null ? webhookServiceProvider.getIfAvailable() : null
         );
     }
 
@@ -167,6 +172,19 @@ public class DecisionGateService {
             ExceptionCaseService exceptionCaseService,
             WaiverService waiverService
     ) {
+        this(repository, ruleLifecycleService, auditLedgerService, canonicalizer, objectMapper, exceptionCaseService, waiverService, null);
+    }
+
+    public DecisionGateService(
+            DecisionGateRepository repository,
+            RuleLifecycleService ruleLifecycleService,
+            AuditLedgerService auditLedgerService,
+            JcsCanonicalizer canonicalizer,
+            ObjectMapper objectMapper,
+            ExceptionCaseService exceptionCaseService,
+            WaiverService waiverService,
+            WebhookService webhookService
+    ) {
         this.repository = repository;
         this.ruleLifecycleService = ruleLifecycleService;
         this.auditLedgerService = auditLedgerService;
@@ -174,6 +192,7 @@ public class DecisionGateService {
         this.objectMapper = objectMapper;
         this.exceptionCaseService = exceptionCaseService;
         this.waiverService = waiverService;
+        this.webhookService = webhookService;
     }
 
     @Transactional
@@ -312,6 +331,8 @@ public class DecisionGateService {
                 latencyMs
         );
         if (inserted.isPresent()) {
+            emitDecisionWebhook(decisionId, idempotencyKey, overallVerdict, effectiveAsOfDate, requestSha256,
+                    results, waivedRuleIds, openedCaseIds);
             return freshResponse;
         }
         DecisionIdempotencyRow winner = repository.findByIdempotencyKey(idempotencyKey)
@@ -486,6 +507,40 @@ public class DecisionGateService {
                 null,
                 extraDetails
         );
+    }
+
+    private void emitDecisionWebhook(
+            UUID decisionId,
+            String idempotencyKey,
+            String overallVerdict,
+            LocalDate asOfDate,
+            String requestSha256,
+            List<RuleEvaluationResult> results,
+            Set<String> waivedRuleIds,
+            Set<UUID> openedCaseIds
+    ) {
+        if (webhookService == null) {
+            return;
+        }
+        String eventType;
+        if ("FAIL".equals(overallVerdict)) {
+            eventType = "decision.blocked";
+        } else if ("INDETERMINATE".equals(overallVerdict) || "HOLD_FOR_REVIEW".equals(overallVerdict)) {
+            eventType = "decision.indeterminate";
+        } else {
+            return;
+        }
+        // Strictly zero-PII payload: never include facts or observedValues
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("decisionId", decisionId.toString());
+        data.put("idempotencyKey", idempotencyKey);
+        data.put("overallVerdict", overallVerdict);
+        data.put("asOfDate", asOfDate.toString());
+        data.put("rulesEvaluated", results.size());
+        data.put("requestSha256", requestSha256);
+        data.put("waivedRuleIds", List.copyOf(waivedRuleIds));
+        data.put("openedCaseIds", openedCaseIds.stream().map(UUID::toString).toList());
+        webhookService.enqueueEvent(eventType, data);
     }
 
     private static Verdict extractVerdict(RuleEvaluationResult result) {

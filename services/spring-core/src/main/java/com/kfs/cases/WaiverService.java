@@ -6,6 +6,8 @@ import com.kfs.ruleset.MakerCheckerViolationException;
 import com.kfs.security.KfsPrincipal;
 import com.kfs.security.KfsSecurityContext;
 import com.kfs.security.TenantContext;
+import com.kfs.webhooks.WebhookService;
+import org.springframework.beans.factory.ObjectProvider;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -44,6 +46,7 @@ public class WaiverService {
     private final WaiverRepository waiverRepository;
     private final ExceptionCaseRepository caseRepository;
     private final AuditLedgerService auditLedgerService;
+    private final WebhookService webhookService;
     private final ObjectMapper objectMapper;
     private final Clock clock;
 
@@ -52,9 +55,21 @@ public class WaiverService {
             WaiverRepository waiverRepository,
             ExceptionCaseRepository caseRepository,
             AuditLedgerService auditLedgerService,
+            ObjectProvider<WebhookService> webhookServiceProvider,
             ObjectMapper objectMapper
     ) {
-        this(waiverRepository, caseRepository, auditLedgerService, objectMapper, Clock.systemUTC());
+        this(waiverRepository, caseRepository, auditLedgerService,
+                webhookServiceProvider != null ? webhookServiceProvider.getIfAvailable() : null,
+                objectMapper, Clock.systemUTC());
+    }
+
+    public WaiverService(
+            WaiverRepository waiverRepository,
+            ExceptionCaseRepository caseRepository,
+            AuditLedgerService auditLedgerService,
+            ObjectMapper objectMapper
+    ) {
+        this(waiverRepository, caseRepository, auditLedgerService, null, objectMapper, Clock.systemUTC());
     }
 
     public WaiverService(
@@ -64,9 +79,21 @@ public class WaiverService {
             ObjectMapper objectMapper,
             Clock clock
     ) {
+        this(waiverRepository, caseRepository, auditLedgerService, null, objectMapper, clock);
+    }
+
+    public WaiverService(
+            WaiverRepository waiverRepository,
+            ExceptionCaseRepository caseRepository,
+            AuditLedgerService auditLedgerService,
+            WebhookService webhookService,
+            ObjectMapper objectMapper,
+            Clock clock
+    ) {
         this.waiverRepository = waiverRepository;
         this.caseRepository = caseRepository;
         this.auditLedgerService = auditLedgerService;
+        this.webhookService = webhookService;
         this.objectMapper = objectMapper;
         this.clock = clock != null ? clock : Clock.systemUTC();
     }
@@ -181,6 +208,15 @@ public class WaiverService {
                 now
         );
         appendAuditEvent(approved, "WAIVER_APPROVED");
+        if (webhookService != null) {
+            webhookService.enqueueEvent("waiver.approved", Map.of(
+                    "waiverId", approved.waiverId().toString(),
+                    "caseId", approved.caseId().toString(),
+                    "ruleId", approved.ruleId(),
+                    "scopeKey", approved.scopeKey(),
+                    "expiresAt", approved.expiresAt().toString()
+            ));
+        }
         return approved;
     }
 
@@ -267,6 +303,15 @@ public class WaiverService {
                     now
             );
             appendAuditEvent(w, "WAIVER_EXPIRED");
+            if (webhookService != null) {
+                webhookService.enqueueEvent("waiver.expired", Map.of(
+                        "waiverId", w.waiverId().toString(),
+                        "caseId", w.caseId().toString(),
+                        "ruleId", w.ruleId(),
+                        "scopeKey", w.scopeKey(),
+                        "expiredAt", w.expiresAt().toString()
+                ));
+            }
         }
         return expired;
     }
