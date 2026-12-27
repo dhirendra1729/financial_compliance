@@ -14,11 +14,11 @@ import type {
 } from "../lib/api";
 import type { OverviewMetrics } from "./OverviewCorridor";
 import {
-  SOFT_PILL_BTN_CLS,
+  BTN_SECONDARY,
   StatTile,
-  SurfaceCard,
   TraceDisclosure,
   VerdictPill,
+  WorkbenchPane,
   type TabId,
 } from "./ui";
 
@@ -67,28 +67,28 @@ export function HealthView({
   const serviceCards = [
     {
       name: "Core Rule Engine",
-      role: "Runs compliance checks, rule approvals, and encrypted keys",
+      role: "Compliance checks, approvals, and encrypted keys",
       status: backendUp ? "UP" : "OFFLINE",
       detail: backendUp ? "Connected (:8080)" : "Service disconnected (:8080)",
       icon: Server,
     },
     {
       name: "Compliance Database",
-      role: "Stores rules, document history, and private company policies",
+      role: "Rules, document audits, and tenant-isolated policies",
       status: pgUp ? "UP" : backendUp ? health?.postgres ?? "UNKNOWN" : "OFFLINE",
-      detail: pgUp ? "Connected and ready" : "Database disconnected",
+      detail: pgUp ? "PostgreSQL 18 ready" : "Database disconnected",
       icon: Database,
     },
     {
       name: "AI & Document Reader",
-      role: "Reads documents, turns circulars into rules, and powers chat",
+      role: "Extraction, rule drafting, and grounded chat",
       status: pyStatus === "ok" || pyStatus === "UP" ? "UP" : pyStatus.toUpperCase(),
-      detail: `Model: ${pyModel} (${pyProvider})`,
+      detail: `${pyModel} (${pyProvider})`,
       icon: Cpu,
     },
     {
       name: "Proof Receipt Log",
-      role: "Saves tamper-proof compliance receipts",
+      role: "Tamper-proof Tessera Merkle receipts",
       status: tesseraUp ? "ONLINE" : "OFFLINE",
       detail: checkpoint
         ? `${checkpoint.treeSize} receipts recorded`
@@ -184,18 +184,17 @@ export function HealthView({
   ];
 
   return (
-    <div className="wb-view-enter space-y-5">
-      <SurfaceCard
+    <div className="wb-view-enter space-y-4">
+      <WorkbenchPane
         title="Service Health"
-        highlightWord="Health"
-        titleIcon={<Activity className="h-4 w-4 text-[#1D4ED8]" aria-hidden="true" />}
-        subtitle="Live status of every background service and AI connection."
+        subtitle="Live status of core services, PostgreSQL storage, AI runtime, and Tessera proof log."
+        icon={<Activity className="h-4 w-4 text-[var(--wb-accent-hover)]" aria-hidden="true" />}
         actions={
           <button
             type="button"
             disabled={refreshing}
             onClick={onRefresh}
-            className={SOFT_PILL_BTN_CLS}
+            className={BTN_SECONDARY}
           >
             <RefreshCw
               className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`}
@@ -204,39 +203,13 @@ export function HealthView({
             <span>{refreshing ? "Refreshing…" : "Refresh Status"}</span>
           </button>
         }
-        bodyClassName="p-0"
-      >
-        <div className="grid gap-4 p-5 sm:grid-cols-2">
-          {serviceCards.map((svc) => {
-            const Icon = svc.icon;
-            return (
-              <div key={svc.name} className="ft-well rounded-xl p-4">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-2.5">
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-[#1D4ED8]">
-                      <Icon className="h-4 w-4" aria-hidden="true" />
-                    </span>
-                    <div>
-                      <h3 className="text-sm font-bold text-slate-900">{svc.name}</h3>
-                      <p className="text-xs font-medium text-slate-500">{svc.role}</p>
-                    </div>
-                  </div>
-                  <VerdictPill status={svc.status} />
-                </div>
-                <p className="mt-3 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700">
-                  {svc.detail}
-                </p>
-              </div>
-            );
-          })}
-        </div>
-
-        <div className="border-t border-slate-100 bg-[#F8FAFC] px-5 py-3.5">
+        bodyClassName="p-4"
+        footer={
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-bold text-slate-700">Active AI Mode:</span>
-              <VerdictPill status={isByok ? "BYOK_API" : "VERIFIED"} />
-              <span className="font-semibold text-slate-800">
+              <span className="font-semibold text-[var(--wb-ink-2)]">Active AI Mode:</span>
+              <VerdictPill status={isByok ? "BYOK_API" : "LOCAL_OLLAMA"} />
+              <span className="font-mono text-[11px] font-medium text-[var(--wb-ink)]">
                 {isByok
                   ? activeKey
                     ? `${activeKey.label} (${activeKey.providerDialect} · ${activeKey.modelId})`
@@ -247,22 +220,54 @@ export function HealthView({
             <button
               type="button"
               onClick={() => onNavigate("settings")}
-              className="inline-flex cursor-pointer items-center gap-1 font-bold text-[#1D4ED8] hover:underline"
+              className="inline-flex cursor-pointer items-center gap-1 text-xs font-semibold text-[var(--wb-accent-hover)] hover:underline"
             >
               <span>Manage AI &amp; Keys</span>
               <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
           </div>
-        </div>
-      </SurfaceCard>
-
-      <SurfaceCard
-        title="Workspace Numbers"
-        highlightWord="Numbers"
-        subtitle="Quick summary across rules, checks, and proof logs."
-        bodyClassName="space-y-4 p-5"
+        }
       >
-        <dl className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          {serviceCards.map((svc) => {
+            const Icon = svc.icon;
+            return (
+              <div
+                key={svc.name}
+                className="ft-well flex flex-col justify-between gap-3 rounded-md p-3.5"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex min-w-0 items-start gap-2.5">
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[var(--wb-border)] bg-[var(--wb-surface-2)] text-[var(--wb-accent-hover)]">
+                      <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                    </span>
+                    <div className="min-w-0">
+                      <h3 className="truncate text-xs font-semibold text-[var(--wb-ink)]">
+                        {svc.name}
+                      </h3>
+                      <p className="mt-0.5 text-[11px] leading-snug text-[var(--wb-ink-2)]">
+                        {svc.role}
+                      </p>
+                    </div>
+                  </div>
+                  <VerdictPill status={svc.status} />
+                </div>
+                <p className="truncate rounded border border-[var(--wb-border-subtle)] bg-[var(--wb-surface)] px-2.5 py-1 font-mono text-[11px] text-[var(--wb-ink)]">
+                  {svc.detail}
+                </p>
+              </div>
+            );
+          })}
+        </div>
+      </WorkbenchPane>
+
+      <WorkbenchPane
+        title="Workspace Telemetry"
+        count={telemetryMetrics.length}
+        subtitle="Operational counts across rules, exceptions, signed packs, queues, and audit logs."
+        bodyClassName="space-y-4 p-4"
+      >
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-5">
           {telemetryMetrics.map((item) => (
             <StatTile
               key={item.label}
@@ -273,7 +278,7 @@ export function HealthView({
                 <button
                   type="button"
                   onClick={() => onNavigate(item.tab)}
-                  className="inline-flex cursor-pointer items-center gap-1 text-xs font-bold text-[#1D4ED8] hover:underline"
+                  className="inline-flex cursor-pointer items-center gap-1 text-xs font-semibold text-[var(--wb-accent-hover)] hover:underline"
                 >
                   <span>{item.cta}</span>
                   <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -281,52 +286,50 @@ export function HealthView({
               }
             />
           ))}
-        </dl>
-
-        <div className="pt-1">
-          <TraceDisclosure label="Technical diagnostics (for support)" badge="JSON">
-            <div className="grid gap-4 lg:grid-cols-2">
-              <div>
-                <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                  Proof Log Checkpoint
-                </p>
-                <pre className="max-h-52 overflow-auto rounded-lg border border-slate-200 bg-white p-3 font-mono text-[11px] text-slate-800">
-                  {checkpoint
-                    ? JSON.stringify(
-                        {
-                          origin: checkpoint.origin,
-                          treeSize: checkpoint.treeSize,
-                          rootHashHex: checkpoint.rootHashHex,
-                          verifierKey: checkpoint.verifierKey,
-                        },
-                        null,
-                        2
-                      )
-                    : "No checkpoint available."}
-                </pre>
-              </div>
-              <div>
-                <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                  System Health Details
-                </p>
-                <pre className="max-h-52 overflow-auto rounded-lg border border-slate-200 bg-white p-3 font-mono text-[11px] text-slate-800">
-                  {health ? JSON.stringify(health, null, 2) : "Core service offline."}
-                </pre>
-              </div>
-              <div className="lg:col-span-2">
-                <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                  Tessera Service Health
-                </p>
-                <pre className="max-h-52 overflow-auto rounded-lg border border-slate-200 bg-white p-3 font-mono text-[11px] text-slate-800">
-                  {tesseraHealth
-                    ? JSON.stringify(tesseraHealth, null, 2)
-                    : "Tessera health endpoint unavailable."}
-                </pre>
-              </div>
-            </div>
-          </TraceDisclosure>
         </div>
-      </SurfaceCard>
+
+        <TraceDisclosure label="Technical diagnostics (for support)" badge="JSON">
+          <div className="grid gap-3 lg:grid-cols-2">
+            <div>
+              <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--wb-ink-3)]">
+                Proof Log Checkpoint
+              </p>
+              <pre className="scroll-thin max-h-52 overflow-auto rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] p-3 font-mono text-[11px] text-[var(--wb-ink)]">
+                {checkpoint
+                  ? JSON.stringify(
+                      {
+                        origin: checkpoint.origin,
+                        treeSize: checkpoint.treeSize,
+                        rootHashHex: checkpoint.rootHashHex,
+                        verifierKey: checkpoint.verifierKey,
+                      },
+                      null,
+                      2
+                    )
+                  : "No checkpoint available."}
+              </pre>
+            </div>
+            <div>
+              <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--wb-ink-3)]">
+                System Health Details
+              </p>
+              <pre className="scroll-thin max-h-52 overflow-auto rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] p-3 font-mono text-[11px] text-[var(--wb-ink)]">
+                {health ? JSON.stringify(health, null, 2) : "Core service offline."}
+              </pre>
+            </div>
+            <div className="lg:col-span-2">
+              <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--wb-ink-3)]">
+                Tessera Service Health
+              </p>
+              <pre className="scroll-thin max-h-52 overflow-auto rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] p-3 font-mono text-[11px] text-[var(--wb-ink)]">
+                {tesseraHealth
+                  ? JSON.stringify(tesseraHealth, null, 2)
+                  : "Tessera health endpoint unavailable."}
+              </pre>
+            </div>
+          </div>
+        </TraceDisclosure>
+      </WorkbenchPane>
     </div>
   );
 }

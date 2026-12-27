@@ -4,8 +4,11 @@ import {
   CheckCircle2,
   Cpu,
   KeyRound,
+  Lock,
+  Pencil,
   Plus,
   RefreshCw,
+  ShieldCheck,
   Trash2,
 } from "lucide-react";
 import {
@@ -17,16 +20,19 @@ import {
   type SavedApiKeyDto,
 } from "../lib/api";
 import {
-  DARK_PILL_BTN_CLS,
+  BTN_ACCENT_SOFT,
+  BTN_DANGER,
+  BTN_PRIMARY,
+  BTN_SECONDARY,
   FieldGroup,
   INPUT_CLS,
-  MOSS_PILL_BTN_CLS,
-  SOFT_PILL_BTN_CLS,
+  SELECT_CLS,
   SectionEmpty,
-  SurfaceCard,
+  SlideOverDrawer,
   TraceDisclosure,
   VerdictPill,
-  WorkspaceSplit,
+  ViewToolbar,
+  WorkbenchPane,
 } from "./ui";
 
 interface LlmSettingsViewProps {
@@ -64,6 +70,7 @@ export function LlmSettingsView({
   onError,
   onRequireKeyModal,
 }: LlmSettingsViewProps) {
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingKeyId, setEditingKeyId] = useState<string | null>(null);
   const [label, setLabel] = useState("");
   const [dialect, setDialect] = useState<ProviderDialect>("openai");
@@ -71,6 +78,7 @@ export function LlmSettingsView({
   const [modelId, setModelId] = useState(DIALECT_PRESETS.openai.model);
   const [apiKeyInput, setApiKeyInput] = useState("");
   const [busy, setBusy] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [testingKeyId, setTestingKeyId] = useState<string | null>(null);
   const [probeBanner, setProbeBanner] = useState<{
     keyId: string;
@@ -96,6 +104,11 @@ export function LlmSettingsView({
     setApiKeyInput("");
   };
 
+  const openAddDrawer = () => {
+    resetForm();
+    setDrawerOpen(true);
+  };
+
   const startEdit = (item: SavedApiKeyDto) => {
     setEditingKeyId(item.keyId);
     setLabel(item.label);
@@ -103,12 +116,30 @@ export function LlmSettingsView({
     setBaseUrl(item.baseUrl);
     setModelId(item.modelId);
     setApiKeyInput("");
+    setDrawerOpen(true);
+  };
+
+  const closeDrawer = () => {
+    setDrawerOpen(false);
+    resetForm();
   };
 
   const handleDialectChange = (next: ProviderDialect) => {
     setDialect(next);
     setBaseUrl(DIALECT_PRESETS[next].baseUrl);
     setModelId(DIALECT_PRESETS[next].model);
+  };
+
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    try {
+      const latest = await complianceApi.getLlmSettings();
+      onSettingsChanged(latest);
+    } catch (err) {
+      onError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setRefreshing(false);
+    }
   };
 
   const handleSaveKey = async (e: React.FormEvent) => {
@@ -135,7 +166,7 @@ export function LlmSettingsView({
       }
       const latest = await complianceApi.getLlmSettings();
       onSettingsChanged(latest);
-      resetForm();
+      closeDrawer();
     } catch (err) {
       onError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -191,11 +222,20 @@ export function LlmSettingsView({
     }
   };
 
+  const handleSwitchByok = () => {
+    const firstKey = settings?.activeKeyId ?? settings?.keys[0]?.keyId;
+    if (!firstKey) {
+      onRequireKeyModal("missing_key");
+    } else {
+      void handleActivateKey(firstKey);
+    }
+  };
+
   const handleDeleteKey = async (keyId: string) => {
     setBusy(true);
     try {
       const next = await complianceApi.deleteLlmKey(keyId);
-      if (editingKeyId === keyId) resetForm();
+      if (editingKeyId === keyId) closeDrawer();
       onSettingsChanged(next);
     } catch (err) {
       onError(err instanceof Error ? err.message : String(err));
@@ -208,7 +248,7 @@ export function LlmSettingsView({
     setBusy(true);
     try {
       const next = await complianceApi.revokeAllLlmKeys();
-      resetForm();
+      closeDrawer();
       setConfirmRevokeAll(false);
       onSettingsChanged(next);
     } catch (err) {
@@ -219,297 +259,260 @@ export function LlmSettingsView({
   };
 
   const isByok = settings?.activeMode === "BYOK_API";
+  const keys = settings?.keys ?? [];
+  const activeKey = keys.find((k) => k.keyId === settings?.activeKeyId);
 
   return (
-    <WorkspaceSplit
-      ratio="5/7"
-      primary={
-        <SurfaceCard
-          title="AI Engine"
-          highlightWord="AI"
-          titleIcon={<KeyRound className="h-4 w-4 text-[#1D4ED8]" aria-hidden="true" />}
-          subtitle="Choose between running offline locally or using your own AI API key."
-          bodyClassName="space-y-4 p-5"
-        >
-          <div className="ft-well rounded-xl p-4">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                Current Mode
-              </span>
-              <VerdictPill status={isByok ? "BYOK_API" : "VERIFIED"} />
-            </div>
-            <p className="mt-2 flex items-center gap-2 text-base font-extrabold text-slate-900">
-              <Cpu className="h-4 w-4 shrink-0 text-[#1D4ED8]" aria-hidden="true" />
-              <span>
-                {isByok
-                  ? `API Key (${
-                      settings?.keys.find((k) => k.keyId === settings.activeKeyId)
-                        ?.providerDialect ?? "Saved Key"
-                    })`
-                  : `Local AI (${settings?.defaultLocalModel ?? "qwen2.5:7b"})`}
-              </span>
-            </p>
-            <p className="mt-1 text-xs font-medium leading-relaxed text-slate-600">
-              {isByok
-                ? "Document checks, policy chat, and plain-English testing use your saved API key."
-                : "Offline mode: every AI call stays strictly on your own machine."}
-            </p>
-
-            <div className="mt-4 flex flex-wrap gap-2">
-              <button
-                type="button"
-                disabled={busy || !isByok}
-                onClick={() => void handleSwitchLocal()}
-                className={MOSS_PILL_BTN_CLS}
+    <div className="wb-view-enter space-y-4">
+      <div className="overflow-hidden rounded-md border border-[var(--wb-border)] bg-[var(--wb-surface)]">
+        <ViewToolbar
+          className="border-b-0"
+          left={
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div
+                role="group"
+                aria-label="Active AI runtime mode"
+                className="inline-flex items-center rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] p-0.5"
               >
-                Use Local AI
-              </button>
-              <button
-                type="button"
-                disabled={busy || isByok}
-                onClick={() => {
-                  const firstKey = settings?.activeKeyId ?? settings?.keys[0]?.keyId;
-                  if (!firstKey) {
-                    onRequireKeyModal("missing_key");
-                  } else {
-                    void handleActivateKey(firstKey);
-                  }
-                }}
-                className={DARK_PILL_BTN_CLS}
-              >
-                Use API Key
-              </button>
-            </div>
-          </div>
-
-          <TraceDisclosure label="How your keys stay safe">
-            <p className="text-xs font-medium leading-relaxed text-slate-600">
-              API keys are encrypted before saving. Once saved, only a short masked preview (like{" "}
-              <code className="font-mono font-bold text-slate-900">sk-pro...1234</code>) is shown,
-              and only secure HTTPS endpoints are allowed.
-            </p>
-          </TraceDisclosure>
-
-          {settings && settings.keys.length > 0 && (
-            <div className="rounded-xl border border-amber-200 bg-[#FFFBEB] p-4">
-              {!confirmRevokeAll ? (
                 <button
                   type="button"
+                  disabled={busy}
+                  aria-pressed={!isByok}
+                  onClick={() => void handleSwitchLocal()}
+                  className={`signal-transition h-7 cursor-pointer rounded px-2.5 text-xs font-semibold ${
+                    !isByok
+                      ? "bg-[var(--wb-accent)] text-white"
+                      : "text-[var(--wb-ink-2)] hover:text-[var(--wb-ink)]"
+                  }`}
+                >
+                  Local Ollama
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  aria-pressed={isByok}
+                  onClick={handleSwitchByok}
+                  className={`signal-transition h-7 cursor-pointer rounded px-2.5 text-xs font-semibold ${
+                    isByok
+                      ? "bg-[var(--wb-accent)] text-white"
+                      : "text-[var(--wb-ink-2)] hover:text-[var(--wb-ink)]"
+                  }`}
+                >
+                  BYOK API Key
+                </button>
+              </div>
+
+              <span className="inline-flex items-center gap-1.5 rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] px-2.5 py-1 text-[11px] text-[var(--wb-ink-2)]">
+                <ShieldCheck
+                  className={`h-3.5 w-3.5 ${
+                    settings?.consentAccepted
+                      ? "text-[var(--wb-pass-ink)]"
+                      : "text-[var(--wb-warn-ink)]"
+                  }`}
+                  aria-hidden="true"
+                />
+                <span>
+                  External AI Consent:{" "}
+                  <strong className="font-semibold text-[var(--wb-ink)]">
+                    {settings?.consentAccepted ? "Accepted" : "Required for BYOK"}
+                  </strong>
+                </span>
+              </span>
+            </div>
+          }
+          right={
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="button" onClick={openAddDrawer} className={BTN_PRIMARY}>
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Add API Key</span>
+              </button>
+              {keys.length > 0 && !confirmRevokeAll && (
+                <button
+                  type="button"
+                  disabled={busy}
                   onClick={() => setConfirmRevokeAll(true)}
-                  className="inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-full border border-[#FECACA] bg-[#FEF2F2] px-4 py-1.5 text-xs font-bold text-[#991B1B] hover:bg-red-100"
+                  className={BTN_DANGER}
                 >
                   <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Delete All Saved Keys</span>
+                  <span>Revoke All Keys</span>
                 </button>
-              ) : (
-                <div className="space-y-2.5">
-                  <p className="text-xs font-bold text-slate-900">
-                    Delete all {settings.keys.length} saved API keys and switch back to Local AI?
-                  </p>
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void handleRevokeAll()}
-                      className="inline-flex min-h-[40px] cursor-pointer items-center rounded-full bg-[#DC2626] px-4 py-1.5 text-xs font-bold text-white hover:bg-red-700"
-                    >
-                      Confirm Delete All
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setConfirmRevokeAll(false)}
-                      className={SOFT_PILL_BTN_CLS}
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                </div>
               )}
-            </div>
-          )}
-        </SurfaceCard>
-      }
-      secondary={
-        <SurfaceCard
-          title={editingKeyId ? "Edit API Key" : "Add API Key"}
-          highlightWord="API Key"
-          titleIcon={<Plus className="h-4 w-4 text-[#1D4ED8]" aria-hidden="true" />}
-          actions={
-            editingKeyId ? (
-              <button type="button" onClick={resetForm} className={SOFT_PILL_BTN_CLS}>
-                Cancel Edit
-              </button>
-            ) : undefined
-          }
-        >
-          <form onSubmit={(e) => void handleSaveKey(e)} className="space-y-3">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <FieldGroup label="Provider" htmlFor="key-provider">
-                <select
-                  id="key-provider"
-                  value={dialect}
-                  onChange={(e) => handleDialectChange(e.target.value as ProviderDialect)}
-                  className={`${INPUT_CLS} min-h-[42px]`}
-                >
-                  <option value="openai">OpenAI</option>
-                  <option value="anthropic">Anthropic (Claude)</option>
-                  <option value="gemini">Google Gemini</option>
-                  <option value="openai_compatible">
-                    Other OpenAI-Compatible (Groq / OpenRouter / Mistral)
-                  </option>
-                </select>
-              </FieldGroup>
-              <FieldGroup label="Nickname" htmlFor="key-label">
-                <input
-                  id="key-label"
-                  value={label}
-                  onChange={(e) => setLabel(e.target.value)}
-                  placeholder="e.g. Work Gemini Key"
-                  className={`${INPUT_CLS} min-h-[42px]`}
-                />
-              </FieldGroup>
-            </div>
-
-            <FieldGroup
-              label={editingKeyId ? "New API Key (leave empty to keep current)" : "API Key"}
-              htmlFor="key-secret"
-            >
-              <input
-                id="key-secret"
-                type="password"
-                autoComplete="off"
-                value={apiKeyInput}
-                onChange={(e) => setApiKeyInput(e.target.value)}
-                placeholder={editingKeyId ? "Keep existing key" : "Paste your secret key"}
-                className={`${INPUT_CLS} min-h-[42px] font-mono text-xs`}
-              />
-            </FieldGroup>
-
-            <TraceDisclosure
-              label="Model & server address (optional)"
-              defaultOpen={dialect === "openai_compatible"}
-            >
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <FieldGroup label="Model Name" htmlFor="key-model">
-                  <input
-                    id="key-model"
-                    value={modelId}
-                    onChange={(e) => setModelId(e.target.value)}
-                    className={`${INPUT_CLS} min-h-[42px] font-mono text-xs`}
-                  />
-                </FieldGroup>
-                <FieldGroup label="Server URL (HTTPS)" htmlFor="key-url">
-                  <input
-                    id="key-url"
-                    value={baseUrl}
-                    onChange={(e) => setBaseUrl(e.target.value)}
-                    readOnly={dialect !== "openai_compatible"}
-                    className={`${INPUT_CLS} min-h-[42px] font-mono text-xs ${
-                      dialect !== "openai_compatible" ? "opacity-75" : ""
-                    }`}
-                  />
-                </FieldGroup>
-              </div>
-            </TraceDisclosure>
-
-            <div className="flex justify-end pt-1">
-              <button type="submit" disabled={busy} className={DARK_PILL_BTN_CLS}>
-                {busy ? "Saving…" : editingKeyId ? "Save Changes" : "Save API Key"}
-              </button>
-            </div>
-          </form>
-
-          <div className="mt-6 border-t border-slate-100 pt-5">
-            <div className="flex items-center justify-between gap-2">
-              <h4 className="text-sm font-bold text-slate-900">
-                Saved API Keys ({settings?.keys.length ?? 0})
-              </h4>
               <button
                 type="button"
-                onClick={() =>
-                  complianceApi
-                    .getLlmSettings()
-                    .then(onSettingsChanged)
-                    .catch((err) => onError(err instanceof Error ? err.message : String(err)))
-                }
-                className={SOFT_PILL_BTN_CLS}
+                disabled={refreshing}
+                onClick={() => void handleRefresh()}
+                className={BTN_SECONDARY}
               >
-                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`}
+                  aria-hidden="true"
+                />
                 <span>Refresh</span>
               </button>
             </div>
+          }
+        />
+      </div>
 
-            {probeBanner && (
-              <div
-                role="status"
-                className={`wb-item-enter mt-3 rounded-xl border p-3.5 text-xs ${
-                  probeBanner.result.ok
-                    ? "border-[#A7F3D0] bg-[#ECFDF5] text-[#065F46]"
-                    : "border-[#FECACA] bg-[#FEF2F2] text-[#991B1B]"
-                }`}
-              >
-                <div className="flex items-center gap-2 font-bold">
-                  {probeBanner.result.ok ? (
-                    <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  ) : (
-                    <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  )}
-                  <span>
-                    Probe {probeBanner.result.status}: {probeBanner.result.message}
-                  </span>
-                </div>
-                {probeBanner.result.availableModels.length > 0 && (
-                  <p className="mt-1 font-mono text-[11px] font-semibold">
-                    Available models: {probeBanner.result.availableModels.slice(0, 5).join(", ")}
-                  </p>
-                )}
-              </div>
+      {confirmRevokeAll && keys.length > 0 && (
+        <div
+          role="alert"
+          className="wb-item-enter flex flex-wrap items-center justify-between gap-3 rounded-md border border-[var(--wb-fail-border)] bg-[var(--wb-fail-bg)] px-4 py-3 text-xs text-[var(--wb-fail-ink)]"
+        >
+          <p className="font-semibold">
+            Revoke all {keys.length} saved API {keys.length === 1 ? "key" : "keys"} and switch back
+            to offline Local Ollama?
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleRevokeAll()}
+              className={BTN_DANGER}
+            >
+              Confirm Revoke All
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmRevokeAll(false)}
+              className={BTN_SECONDARY}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-[var(--wb-border)] bg-[var(--wb-surface-2)] px-4 py-2.5 text-xs text-[var(--wb-ink-2)]">
+        <div className="flex min-w-0 items-start gap-2.5">
+          {isByok ? (
+            <KeyRound
+              className="mt-0.5 h-4 w-4 shrink-0 text-[var(--wb-accent-hover)]"
+              aria-hidden="true"
+            />
+          ) : (
+            <Lock
+              className="mt-0.5 h-4 w-4 shrink-0 text-[var(--wb-pass-ink)]"
+              aria-hidden="true"
+            />
+          )}
+          <div className="min-w-0 leading-relaxed">
+            <span className="font-semibold text-[var(--wb-ink)]">
+              {isByok
+                ? `Active BYOK Engine: ${
+                    activeKey
+                      ? `${activeKey.label} (${activeKey.providerDialect} · ${activeKey.modelId})`
+                      : "Saved API Key"
+                  }`
+                : `Air-Gapped Local AI Active (${settings?.defaultLocalModel ?? "qwen2.5:7b"})`}
+            </span>
+            <span className="ml-2">
+              {isByok
+                ? "Keys are encrypted at rest with masked hints only; only HTTPS endpoints pass SSRF checks."
+                : "Offline mode: document parsing, rule compilation, and policy chat stay strictly on your local host."}
+            </span>
+          </div>
+        </div>
+        <span className="inline-flex items-center gap-1.5 font-mono text-[11px] text-[var(--wb-ink-2)]">
+          <Cpu className="h-3.5 w-3.5" aria-hidden="true" />
+          <VerdictPill status={isByok ? "BYOK_API" : "LOCAL_OLLAMA"} />
+        </span>
+      </div>
+
+      <WorkbenchPane
+        title="Saved API Keys"
+        count={keys.length}
+        subtitle="Encrypted BYOK provider credentials. Raw secrets are never returned after saving."
+        icon={<KeyRound className="h-4 w-4 text-[var(--wb-accent-hover)]" aria-hidden="true" />}
+        bodyClassName="space-y-3 p-4"
+      >
+        {probeBanner && (
+          <div
+            role="status"
+            className={`wb-item-enter rounded-md border p-3 text-xs ${
+              probeBanner.result.ok
+                ? "border-[var(--wb-pass-border)] bg-[var(--wb-pass-bg)] text-[var(--wb-pass-ink)]"
+                : "border-[var(--wb-fail-border)] bg-[var(--wb-fail-bg)] text-[var(--wb-fail-ink)]"
+            }`}
+          >
+            <div className="flex items-center gap-2 font-semibold">
+              {probeBanner.result.ok ? (
+                <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+              ) : (
+                <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+              )}
+              <span>
+                Probe {probeBanner.result.status}: {probeBanner.result.message}
+              </span>
+            </div>
+            {probeBanner.result.availableModels.length > 0 && (
+              <p className="mt-1 font-mono text-[11px]">
+                Available models: {probeBanner.result.availableModels.slice(0, 5).join(", ")}
+              </p>
             )}
+          </div>
+        )}
 
-            {!settings || settings.keys.length === 0 ? (
-              <div className="mt-3">
-                <SectionEmpty message="No API keys saved yet." />
-              </div>
-            ) : (
-              <ul className="mt-3 space-y-3">
-                {settings.keys.map((k) => {
-                  const isSelected =
-                    settings.activeMode === "BYOK_API" && settings.activeKeyId === k.keyId;
+        {keys.length === 0 ? (
+          <SectionEmpty
+            message="No API keys saved yet. Add a provider key to run cloud models or stay on air-gapped Local Ollama."
+            actionLabel="Add API Key"
+            onAction={openAddDrawer}
+          />
+        ) : (
+          <div className="ft-table-wrap scroll-thin">
+            <table className="ft-table">
+              <thead>
+                <tr>
+                  <th>Label</th>
+                  <th>Provider &amp; Model</th>
+                  <th>Masked Key</th>
+                  <th>Probe Status</th>
+                  <th className="text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {keys.map((k) => {
+                  const isSelected = isByok && settings?.activeKeyId === k.keyId;
                   return (
-                    <li
+                    <tr
                       key={k.keyId}
-                      className={`wb-item-enter rounded-xl border p-4 ${
-                        isSelected
-                          ? "border-[#1D4ED8] bg-[#EFF6FF]/55"
-                          : "border-slate-200 bg-slate-50/60"
-                      }`}
+                      className={isSelected ? "bg-[var(--wb-accent-soft)]/50" : undefined}
                     >
-                      <div className="flex flex-wrap items-start justify-between gap-2">
-                        <div>
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-sm font-bold text-slate-900">{k.label}</span>
-                            {isSelected && <VerdictPill status="ACTIVE" />}
-                            <VerdictPill status={k.lastProbeStatus || "UNVERIFIED"} />
-                          </div>
-                          <p className="mt-1.5 text-xs font-medium text-slate-600">
-                            {k.providerDialect} · <span className="font-mono">{k.modelId}</span> ·{" "}
-                            <span className="rounded-md border border-slate-200 bg-white px-2 py-0.5 font-mono font-bold text-slate-900">
-                              {k.keyHint}
-                            </span>
-                          </p>
-                          {k.lastProbeError && (
-                            <p className="mt-1.5 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-2.5 py-1 text-xs font-bold text-[#991B1B]">
-                              Connection issue: {k.lastProbeError}
-                            </p>
-                          )}
+                      <td>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-semibold text-[var(--wb-ink)]">{k.label}</span>
+                          {isSelected && <VerdictPill status="ACTIVE" />}
                         </div>
-
-                        <div className="flex flex-wrap items-center gap-2">
+                        {k.lastProbeError && (
+                          <p className="mt-1 rounded border border-[var(--wb-fail-border)] bg-[var(--wb-fail-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--wb-fail-ink)]">
+                            Connection issue: {k.lastProbeError}
+                          </p>
+                        )}
+                      </td>
+                      <td>
+                        <span className="block font-mono text-xs font-medium text-[var(--wb-ink)]">
+                          {k.modelId}
+                        </span>
+                        <span className="font-mono text-[11px] text-[var(--wb-ink-2)]">
+                          {k.providerDialect} · {k.baseUrl}
+                        </span>
+                      </td>
+                      <td>
+                        <span className="inline-block rounded border border-[var(--wb-border)] bg-[var(--wb-bg)] px-2 py-0.5 font-mono text-[11px] font-semibold text-[var(--wb-ink)]">
+                          {k.keyHint}
+                        </span>
+                      </td>
+                      <td>
+                        <VerdictPill status={k.lastProbeStatus || "UNVERIFIED"} />
+                      </td>
+                      <td className="text-right">
+                        <div className="flex flex-wrap justify-end gap-1.5">
                           <button
                             type="button"
                             disabled={testingKeyId === k.keyId || busy}
                             onClick={() => void handleTestKey(k.keyId)}
-                            className={SOFT_PILL_BTN_CLS}
+                            className={BTN_SECONDARY}
                           >
                             {testingKeyId === k.keyId ? "Testing…" : "Test Key"}
                           </button>
@@ -517,38 +520,132 @@ export function LlmSettingsView({
                             type="button"
                             disabled={busy || isSelected}
                             onClick={() => void handleActivateKey(k.keyId)}
-                            className={DARK_PILL_BTN_CLS}
+                            className={isSelected ? BTN_ACCENT_SOFT : BTN_PRIMARY}
                           >
-                            {isSelected ? "In Use" : "Use Key"}
+                            {isSelected ? "Active" : "Set Active"}
                           </button>
                           <button
                             type="button"
                             disabled={busy}
                             onClick={() => startEdit(k)}
-                            className={SOFT_PILL_BTN_CLS}
+                            className={BTN_SECONDARY}
                           >
-                            Edit
+                            <Pencil className="h-3 w-3" aria-hidden="true" />
+                            <span>Edit</span>
                           </button>
                           <button
                             type="button"
                             disabled={busy}
                             onClick={() => void handleDeleteKey(k.keyId)}
-                            aria-label={`Remove key ${k.label}`}
-                            className="inline-flex min-h-[40px] cursor-pointer items-center gap-1 rounded-full border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-1.5 text-xs font-bold text-[#991B1B] hover:bg-red-100"
+                            aria-label={`Delete key ${k.label}`}
+                            className={BTN_DANGER}
                           >
-                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>Remove</span>
+                            <Trash2 className="h-3 w-3" aria-hidden="true" />
+                            <span>Delete</span>
                           </button>
                         </div>
-                      </div>
-                    </li>
+                      </td>
+                    </tr>
                   );
                 })}
-              </ul>
-            )}
+              </tbody>
+            </table>
           </div>
-        </SurfaceCard>
-      }
-    />
+        )}
+      </WorkbenchPane>
+
+      <SlideOverDrawer
+        open={drawerOpen}
+        onClose={closeDrawer}
+        title={editingKeyId ? "Edit API Key" : "Add API Key"}
+        subtitle="Credentials are envelope-encrypted server-side; only masked previews remain visible."
+        footer={
+          <>
+            <button type="button" onClick={closeDrawer} className={BTN_SECONDARY}>
+              Cancel
+            </button>
+            <button
+              type="submit"
+              form="llm-key-form"
+              disabled={busy}
+              className={BTN_PRIMARY}
+            >
+              {busy ? "Saving…" : editingKeyId ? "Save Changes" : "Save API Key"}
+            </button>
+          </>
+        }
+      >
+        <form id="llm-key-form" onSubmit={(e) => void handleSaveKey(e)} className="space-y-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <FieldGroup label="Provider" htmlFor="key-provider">
+              <select
+                id="key-provider"
+                value={dialect}
+                onChange={(e) => handleDialectChange(e.target.value as ProviderDialect)}
+                className={SELECT_CLS}
+              >
+                <option value="openai">OpenAI</option>
+                <option value="anthropic">Anthropic (Claude)</option>
+                <option value="gemini">Google Gemini</option>
+                <option value="openai_compatible">
+                  Other OpenAI-Compatible (Groq / OpenRouter / Mistral)
+                </option>
+              </select>
+            </FieldGroup>
+            <FieldGroup label="Nickname" htmlFor="key-label">
+              <input
+                id="key-label"
+                value={label}
+                onChange={(e) => setLabel(e.target.value)}
+                placeholder="e.g. Work OpenAI Key"
+                className={INPUT_CLS}
+              />
+            </FieldGroup>
+          </div>
+
+          <FieldGroup
+            label={editingKeyId ? "New API Key (leave empty to keep current)" : "API Key"}
+            htmlFor="key-secret"
+          >
+            <input
+              id="key-secret"
+              type="password"
+              autoComplete="off"
+              value={apiKeyInput}
+              onChange={(e) => setApiKeyInput(e.target.value)}
+              placeholder={editingKeyId ? "Keep existing key" : "Paste your secret key"}
+              className={`${INPUT_CLS} font-mono text-xs`}
+            />
+          </FieldGroup>
+
+          <TraceDisclosure
+            label="Model & server address (optional)"
+            defaultOpen={dialect === "openai_compatible" || editingKeyId !== null}
+          >
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <FieldGroup label="Model Name" htmlFor="key-model">
+                <input
+                  id="key-model"
+                  value={modelId}
+                  onChange={(e) => setModelId(e.target.value)}
+                  className={`${INPUT_CLS} font-mono text-xs`}
+                />
+              </FieldGroup>
+              <FieldGroup label="Server URL (HTTPS)" htmlFor="key-url">
+                <input
+                  id="key-url"
+                  value={baseUrl}
+                  onChange={(e) => setBaseUrl(e.target.value)}
+                  readOnly={dialect !== "openai_compatible"}
+                  className={`${INPUT_CLS} font-mono text-xs ${
+                    dialect !== "openai_compatible" ? "opacity-75" : ""
+                  }`}
+                />
+              </FieldGroup>
+            </div>
+          </TraceDisclosure>
+        </form>
+      </SlideOverDrawer>
+    </div>
   );
 }

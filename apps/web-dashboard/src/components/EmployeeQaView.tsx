@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import {
   BookOpenCheck,
+  FilePlus2,
   Library,
   Lock,
+  MessageSquare,
   PlusCircle,
   RefreshCw,
   RotateCcw,
@@ -18,16 +20,21 @@ import {
 } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import {
-  DARK_PILL_BTN_CLS,
+  BTN_ACCENT_SOFT,
+  BTN_PRIMARY,
+  BTN_SECONDARY,
   FieldGroup,
   INPUT_CLS,
-  SOFT_PILL_BTN_CLS,
+  SELECT_CLS,
   SectionEmpty,
-  SurfaceCard,
+  SplitPaneLayout,
+  TEXTAREA_CLS,
   TableSkeleton,
   TraceDisclosure,
+  UnderlineTabs,
   VerdictPill,
-  WorkspaceSplit,
+  ViewToolbar,
+  WorkbenchPane,
 } from "./ui";
 
 interface Props {
@@ -45,6 +52,8 @@ interface ChatMessage {
   citations?: AssistantCitation[];
 }
 
+type InspectorTabId = "sources" | "kb" | "ingest";
+
 const STARTER_PROMPTS = [
   "What is the maximum simple interest cap or Key Fact Statement rule?",
   "When must late fees be disclosed upfront?",
@@ -61,7 +70,7 @@ function renderHumanReply(
 
   const lines = text.split("\n");
   return (
-    <div className="space-y-2">
+    <div className="space-y-1.5">
       {lines.map((line, lineIdx) => {
         if (!line.trim()) return null;
         const segments = line.split(/(\[CIT:[A-Za-z0-9_.:-]+\]|\*\*[^*]+\*\*)/g);
@@ -79,7 +88,7 @@ function renderHumanReply(
                     type="button"
                     onClick={() => onSelectCitation?.(cid)}
                     title={`Jump to source [${num}]`}
-                    className="mx-0.5 inline-flex h-5 min-w-[20px] cursor-pointer items-center justify-center rounded-md border border-blue-200 bg-[#EFF6FF] px-1.5 font-mono text-[10px] font-bold text-[#1D4ED8] hover:bg-blue-100"
+                    className="mx-0.5 inline-flex h-5 min-w-[20px] cursor-pointer items-center justify-center rounded border border-[var(--wb-accent)]/40 bg-[var(--wb-accent-soft)] px-1.5 font-mono text-[10px] font-semibold text-[var(--wb-accent-hover)] transition hover:border-[var(--wb-accent)]"
                   >
                     [{num}]
                   </button>
@@ -87,7 +96,7 @@ function renderHumanReply(
               }
               if (seg.startsWith("**") && seg.endsWith("**") && seg.length > 4) {
                 return (
-                  <strong key={segIdx} className="font-bold text-slate-900">
+                  <strong key={segIdx} className="font-semibold text-[var(--wb-ink)]">
                     {seg.slice(2, -2)}
                   </strong>
                 );
@@ -110,13 +119,17 @@ export function EmployeeQaView({ onError }: Props) {
   const [asOfDate, setAsOfDate] = useState(new Date().toISOString().slice(0, 10));
   const [includeHistory, setIncludeHistory] = useState(false);
 
+  const [rightTab, setRightTab] = useState<InspectorTabId>("sources");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [selectedTurnId, setSelectedTurnId] = useState<string | null>(null);
   const [highlightedChunkId, setHighlightedChunkId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
 
+  // Add Policy Chunk form state
   const [policyTitle, setPolicyTitle] = useState("Internal Grievance Turnaround SOP");
+  const [policyRoleAcl, setPolicyRoleAcl] = useState("ALL");
+  const [policyValidFrom, setPolicyValidFrom] = useState(new Date().toISOString().slice(0, 10));
   const [policyBody, setPolicyBody] = useState(
     `${tenantId} internal escalation requires resolving customer KFS disputes within 48 business hours.`
   );
@@ -191,6 +204,7 @@ export function EmployeeQaView({ onError }: Props) {
       setMessages((prev) => [...prev, assistantMsg]);
       setSelectedTurnId(assistantMsg.id);
       setHighlightedChunkId(null);
+      setRightTab("sources");
     } catch (err) {
       onError((err as Error).message);
     } finally {
@@ -211,16 +225,21 @@ export function EmployeeQaView({ onError }: Props) {
 
   async function handleAddPolicy(e: React.FormEvent) {
     e.preventDefault();
+    const parsedAcl = policyRoleAcl
+      .split(",")
+      .map((s) => s.trim().toUpperCase())
+      .filter(Boolean);
     setBusy(true);
+    setPolicySavedMsg(null);
     try {
       const res = await complianceApi.ingestPolicyChunk({
         tenantId,
-        roleAcl: ["ALL"],
-        validFrom: asOfDate,
+        roleAcl: parsedAcl.length > 0 ? parsedAcl : ["ALL"],
+        validFrom: policyValidFrom || asOfDate,
         sectionTitle: policyTitle,
         content: policyBody,
       });
-      setPolicySavedMsg(`Saved policy for ${res.tenantId}`);
+      setPolicySavedMsg(`Saved policy chunk for ${res.tenantId} (${policyTitle}).`);
       await refreshChunks();
     } catch (err) {
       onError((err as Error).message);
@@ -237,166 +256,133 @@ export function EmployeeQaView({ onError }: Props) {
   const activeCitations = activeAssistantTurn?.citations ?? [];
 
   return (
-    <WorkspaceSplit
-      ratio="4/8"
-      primary={
-        <>
-          <SurfaceCard
-            title="Chat Filters"
-            highlightWord="Filters"
-            actions={
-              <span className="inline-flex items-center gap-1 rounded-full bg-[#ECFDF5] px-2.5 py-0.5 text-[11px] font-bold text-[#065F46] ring-1 ring-[#A7F3D0]">
-                <Lock className="h-3 w-3" aria-hidden="true" />
-                Private
-              </span>
-            }
-            bodyClassName="space-y-3 p-5"
-          >
-            {session ? (
-              <div
-                aria-label="Verified workspace scope"
-                className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <span className="block text-[11px] font-semibold text-slate-500">
-                      Workspace Tenant
-                    </span>
-                    <span className="font-mono text-xs font-bold text-slate-900">{tenantId}</span>
-                  </div>
-                  <div className="text-right">
-                    <span className="block text-[11px] font-semibold text-slate-500">
-                      Verified Role
-                    </span>
-                    <span className="inline-flex rounded-full bg-[#EFF6FF] px-2.5 py-0.5 font-mono text-[11px] font-bold text-[#1D4ED8] ring-1 ring-blue-200">
-                      {role}
-                    </span>
-                  </div>
+    <div className="wb-view-enter space-y-4">
+      <div className="overflow-hidden rounded-md border border-[var(--wb-border)] bg-[var(--wb-surface)]">
+        <ViewToolbar
+          className="border-b-0"
+          left={
+            <div className="flex flex-wrap items-center gap-2">
+              {session ? (
+                <div
+                  aria-label="Verified workspace scope"
+                  className="inline-flex h-8 items-center gap-2 rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] px-2.5 text-xs"
+                >
+                  <Lock
+                    className="h-3.5 w-3.5 shrink-0 text-[var(--wb-pass-ink)]"
+                    aria-hidden="true"
+                  />
+                  <span className="font-mono font-semibold text-[var(--wb-ink)]">{tenantId}</span>
+                  <span className="text-[var(--wb-border)]" aria-hidden="true">
+                    ·
+                  </span>
+                  <span className="rounded border border-[var(--wb-accent)]/35 bg-[var(--wb-accent-soft)] px-1.5 py-0.25 font-mono text-[10px] font-semibold text-[var(--wb-accent-hover)]">
+                    {role}
+                  </span>
                 </div>
-              </div>
-            ) : (
-              <>
-                <FieldGroup label="Company" htmlFor="qa-tenant">
+              ) : (
+                <>
+                  <label htmlFor="qa-tenant" className="sr-only">
+                    Company
+                  </label>
                   <input
                     id="qa-tenant"
+                    aria-label="Company"
                     value={fallbackTenantId}
                     onChange={(e) => setFallbackTenantId(e.target.value)}
-                    className={`${INPUT_CLS} text-xs`}
+                    className={`${INPUT_CLS} h-8 w-36 py-1 font-mono text-xs`}
                   />
-                </FieldGroup>
-
-                <FieldGroup label="Your Role" htmlFor="qa-role">
+                  <label htmlFor="qa-role" className="sr-only">
+                    Your Role
+                  </label>
                   <select
                     id="qa-role"
+                    aria-label="Your Role"
                     value={fallbackRole}
                     onChange={(e) => setFallbackRole(e.target.value)}
-                    className={`${INPUT_CLS} text-xs`}
+                    className={`${SELECT_CLS} h-8 w-auto min-w-[110px] py-1 text-xs`}
                   >
                     <option value="ALL">Everyone</option>
                     <option value="ANALYST">Analyst</option>
                     <option value="OFFICER">Officer</option>
                     <option value="ADMIN">Admin</option>
                   </select>
-                </FieldGroup>
-              </>
-            )}
+                </>
+              )}
 
-            <FieldGroup label="As-Of Date" htmlFor="qa-date">
-              <input
-                id="qa-date"
-                type="date"
-                value={asOfDate}
-                onChange={(e) => setAsOfDate(e.target.value)}
-                className={`${INPUT_CLS} font-mono text-xs`}
-              />
-            </FieldGroup>
+              <div className="inline-flex items-center gap-1.5">
+                <label
+                  htmlFor="qa-date"
+                  className="text-[11px] font-medium text-[var(--wb-ink-2)]"
+                >
+                  As-Of
+                </label>
+                <input
+                  id="qa-date"
+                  type="date"
+                  value={asOfDate}
+                  onChange={(e) => setAsOfDate(e.target.value)}
+                  className={`${INPUT_CLS} h-8 w-auto py-1 font-mono text-xs`}
+                />
+              </div>
 
-            <label className="flex min-h-[38px] cursor-pointer items-center gap-2 pt-1 text-xs font-semibold text-slate-800">
-              <input
-                type="checkbox"
-                checked={includeHistory}
-                onChange={(e) => setIncludeHistory(e.target.checked)}
-                className="h-4 w-4 shrink-0"
-              />
-              Include old or removed rules
-            </label>
-          </SurfaceCard>
+              <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] px-2.5 text-xs font-medium text-[var(--wb-ink-2)] hover:text-[var(--wb-ink)]">
+                <input
+                  type="checkbox"
+                  checked={includeHistory}
+                  onChange={(e) => setIncludeHistory(e.target.checked)}
+                  className="h-3.5 w-3.5 shrink-0"
+                />
+                <span>Include historical</span>
+              </label>
+            </div>
+          }
+          right={
+            <div className="flex flex-wrap items-center gap-2">
+              {messages.length > 0 && (
+                <span className="rounded border border-[var(--wb-border)] bg-[var(--wb-bg)] px-2 py-0.5 font-mono text-[11px] font-medium text-[var(--wb-ink-2)] tabular-nums">
+                  {messages.length} {messages.length === 1 ? "msg" : "msgs"}
+                </span>
+              )}
+              <button
+                type="button"
+                disabled={busy || messages.length === 0}
+                onClick={handleClearChat}
+                className={BTN_SECONDARY}
+              >
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Clear Chat</span>
+              </button>
+            </div>
+          }
+        />
+      </div>
 
-          <section className="ft-card overflow-hidden rounded-2xl p-4">
-            <TraceDisclosure label={`Add Company Policy (${tenantId})`}>
-              <form onSubmit={handleAddPolicy} className="space-y-3">
-                <FieldGroup label="Policy Title" htmlFor="qa-policy-title">
-                  <input
-                    id="qa-policy-title"
-                    value={policyTitle}
-                    onChange={(e) => setPolicyTitle(e.target.value)}
-                    placeholder="Policy title"
-                    className={INPUT_CLS}
-                  />
-                </FieldGroup>
-                <FieldGroup label="Policy Text" htmlFor="qa-policy-body">
-                  <textarea
-                    id="qa-policy-body"
-                    rows={3}
-                    value={policyBody}
-                    onChange={(e) => setPolicyBody(e.target.value)}
-                    placeholder="Paste internal policy details"
-                    className={INPUT_CLS}
-                  />
-                </FieldGroup>
-                <button type="submit" disabled={busy} className={SOFT_PILL_BTN_CLS}>
-                  <PlusCircle className="h-3.5 w-3.5" aria-hidden="true" />
-                  Save Policy
-                </button>
-                {policySavedMsg && (
-                  <p className="rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-1.5 text-xs font-bold text-[#065F46]">
-                    {policySavedMsg}
-                  </p>
-                )}
-              </form>
-            </TraceDisclosure>
-          </section>
-        </>
-      }
-      secondary={
-        <>
-          <SurfaceCard
-            title="Policy & Rules Chat"
-            highlightWord="Chat"
-            subtitle="Ask follow-up questions in plain English. Answers stay grounded in verified rules."
-            actions={
-              messages.length > 0 ? (
-                <div className="flex items-center gap-2">
-                  <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600">
-                    {messages.length} {messages.length === 1 ? "message" : "messages"}
-                  </span>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={handleClearChat}
-                    className={SOFT_PILL_BTN_CLS}
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Clear Chat</span>
-                  </button>
-                </div>
-              ) : undefined
-            }
+      <SplitPaneLayout
+        ratio="7/5"
+        left={
+          <WorkbenchPane
+            title="Policy Chat"
+            subtitle="Ask follow-up questions in plain English. Every response is grounded in verified rules and SOPs."
+            icon={<MessageSquare className="h-4 w-4 text-[var(--wb-accent-hover)]" aria-hidden="true" />}
             bodyClassName="flex flex-col p-0"
           >
             <div
               aria-label="Compliance chat transcript"
-              className="max-h-[440px] min-h-[260px] space-y-4 overflow-y-auto p-5"
+              className="scroll-thin max-h-[500px] min-h-[340px] flex-1 space-y-3 overflow-y-auto p-4"
             >
               {messages.length === 0 ? (
-                <div className="space-y-4 py-4">
-                  <div className="ft-well rounded-xl p-4 text-sm text-slate-600">
-                    <p className="flex items-center gap-2 font-bold text-slate-900">
-                      <Sparkles className="h-4 w-4 text-[#1D4ED8]" aria-hidden="true" />
-                      Ask anything across active rules and company policies
+                <div className="space-y-4 py-2">
+                  <div className="ft-well rounded-md p-4 text-xs text-[var(--wb-ink-2)]">
+                    <p className="flex items-center gap-2 text-[13px] font-semibold text-[var(--wb-ink)]">
+                      <Sparkles
+                        className="h-4 w-4 text-[var(--wb-accent-hover)]"
+                        aria-hidden="true"
+                      />
+                      <span>Ask anything across active rules and company policies</span>
                     </p>
-                    <p className="mt-1 text-xs leading-relaxed text-slate-600">
-                      Ask to explain rules simply, compare policies, or follow up on earlier answers.
+                    <p className="mt-1 leading-relaxed">
+                      Query rate ceilings, disclosure clauses, cooling-off windows, or tenant SOPs.
+                      Citations link directly to indexed excerpts in the inspector pane.
                     </p>
                   </div>
                   <div className="flex flex-wrap gap-2">
@@ -406,7 +392,7 @@ export function EmployeeQaView({ onError }: Props) {
                         type="button"
                         disabled={busy}
                         onClick={() => void sendMessage(prompt)}
-                        className="cursor-pointer rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-left text-xs font-semibold text-slate-700 transition hover:border-[#1D4ED8] hover:bg-[#EFF6FF] hover:text-[#1D4ED8]"
+                        className="signal-transition cursor-pointer rounded-md border border-[var(--wb-border)] bg-[var(--wb-surface-2)] px-3 py-1.5 text-left text-xs font-medium text-[var(--wb-ink-2)] hover:border-[var(--wb-accent)] hover:bg-[var(--wb-accent-soft)] hover:text-[var(--wb-ink)] disabled:cursor-not-allowed disabled:opacity-45"
                       >
                         {prompt}
                       </button>
@@ -417,63 +403,83 @@ export function EmployeeQaView({ onError }: Props) {
                 messages.map((msg) => {
                   if (msg.role === "user") {
                     return (
-                      <div key={msg.id} className="wb-item-enter flex justify-end">
-                        <div className="max-w-[82%] rounded-2xl rounded-br-sm bg-[#1D4ED8] px-4 py-3 text-sm font-medium leading-relaxed text-white shadow-xs">
-                          {msg.content}
+                      <div
+                        key={msg.id}
+                        className="wb-item-enter rounded-md border border-[var(--wb-border)] border-l-2 border-l-[var(--wb-accent)] bg-[var(--wb-surface-2)] px-3.5 py-2.5 text-[13px] text-[var(--wb-ink)]"
+                      >
+                        <div className="mb-1 flex items-center justify-between gap-2 text-[10px] font-semibold uppercase tracking-wider text-[var(--wb-ink-3)]">
+                          <span>You · {role}</span>
+                          <span className="font-mono">{asOfDate}</span>
                         </div>
+                        <p className="leading-relaxed">{msg.content}</p>
                       </div>
                     );
                   }
+
                   const isSelected = activeAssistantTurn?.id === msg.id;
                   const turnCits = msg.citations ?? [];
                   return (
-                    <div key={msg.id} className="wb-item-enter flex justify-start">
-                      <div
-                        className={`max-w-[90%] rounded-2xl rounded-bl-sm border p-4 text-sm text-slate-800 ${
-                          isSelected
-                            ? "border-blue-200 bg-[#F8FAFC]"
-                            : "border-slate-200 bg-white"
-                        }`}
-                      >
-                        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
+                    <div
+                      key={msg.id}
+                      className={`wb-item-enter rounded-md border border-l-2 bg-[var(--wb-bg)] px-3.5 py-3 text-[13px] text-[var(--wb-ink)] ${
+                        msg.grounded
+                          ? "border-l-[var(--wb-pass-ink)]"
+                          : "border-l-[var(--wb-fail-ink)]"
+                      } ${
+                        isSelected
+                          ? "border-[var(--wb-accent)]/60"
+                          : "border-[var(--wb-border)]"
+                      }`}
+                    >
+                      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="flex items-center gap-1.5 text-xs font-semibold text-[var(--wb-ink)]">
                             {msg.grounded ? (
-                              <BookOpenCheck className="h-4 w-4 text-[#059669]" aria-hidden="true" />
+                              <BookOpenCheck
+                                className="h-3.5 w-3.5 text-[var(--wb-pass-ink)]"
+                                aria-hidden="true"
+                              />
                             ) : (
-                              <ShieldX className="h-4 w-4 text-[#DC2626]" aria-hidden="true" />
+                              <ShieldX
+                                className="h-3.5 w-3.5 text-[var(--wb-fail-ink)]"
+                                aria-hidden="true"
+                              />
                             )}
                             <span>
                               {msg.grounded ? "Verified Answer" : "No Matching Source"}
                             </span>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            {msg.modelUsed && (
-                              <span className="rounded-full border border-slate-200 bg-white px-2.5 py-0.5 font-mono text-[11px] font-semibold text-slate-600">
-                                {msg.modelUsed}
-                              </span>
-                            )}
-                            {turnCits.length > 0 && (
-                              <button
-                                type="button"
-                                onClick={() => setSelectedTurnId(msg.id)}
-                                className={`cursor-pointer rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-                                  isSelected
-                                    ? "bg-[#1D4ED8] text-white"
-                                    : "border border-slate-200 bg-white text-slate-700 hover:border-[#1D4ED8]"
-                                }`}
-                              >
-                                {turnCits.length} {turnCits.length === 1 ? "source" : "sources"}
-                              </button>
-                            )}
-                          </div>
+                          </span>
+                          <VerdictPill
+                            status={msg.grounded ? "GROUNDED" : "REFUSED_UNGROUNDED"}
+                          />
                         </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {msg.modelUsed && (
+                            <span className="rounded border border-[var(--wb-border)] bg-[var(--wb-surface-2)] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--wb-ink-2)]">
+                              {msg.modelUsed}
+                            </span>
+                          )}
+                          {turnCits.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedTurnId(msg.id);
+                                setRightTab("sources");
+                              }}
+                              className={isSelected ? BTN_ACCENT_SOFT : BTN_SECONDARY}
+                            >
+                              {turnCits.length} {turnCits.length === 1 ? "source" : "sources"}
+                            </button>
+                          )}
+                        </div>
+                      </div>
 
-                        <div className="text-sm font-medium text-slate-800">
-                          {renderHumanReply(msg.content, turnCits, (cid) => {
-                            setSelectedTurnId(msg.id);
-                            setHighlightedChunkId(cid);
-                          })}
-                        </div>
+                      <div className="text-[13px] text-[var(--wb-ink)]">
+                        {renderHumanReply(msg.content, turnCits, (cid) => {
+                          setSelectedTurnId(msg.id);
+                          setHighlightedChunkId(cid);
+                          setRightTab("sources");
+                        })}
                       </div>
                     </div>
                   );
@@ -481,11 +487,12 @@ export function EmployeeQaView({ onError }: Props) {
               )}
 
               {busy && (
-                <div className="wb-item-enter flex justify-start">
-                  <div className="inline-flex items-center gap-2 rounded-2xl rounded-bl-sm border border-slate-200 bg-[#F8FAFC] px-4 py-2.5 text-xs font-semibold text-slate-600">
-                    <span className="h-2 w-2 animate-pulse rounded-full bg-[#1D4ED8]" />
-                    <span>Reading rules &amp; replying…</span>
-                  </div>
+                <div className="wb-item-enter inline-flex items-center gap-2 rounded-md border border-[var(--wb-border)] bg-[var(--wb-surface-2)] px-3 py-2 text-xs font-medium text-[var(--wb-ink-2)]">
+                  <span
+                    className="h-2 w-2 animate-pulse rounded-full bg-[var(--wb-accent)]"
+                    aria-hidden="true"
+                  />
+                  <span>Retrieving grounded rules &amp; composing answer…</span>
                 </div>
               )}
               <div ref={threadEndRef} />
@@ -493,14 +500,15 @@ export function EmployeeQaView({ onError }: Props) {
 
             <form
               onSubmit={handleFormSubmit}
-              className="border-t border-slate-100 bg-[#F8FAFC] p-4"
+              className="sticky bottom-0 border-t border-[var(--wb-border)] bg-[var(--wb-surface-2)]/75 p-3"
             >
               <label className="sr-only" htmlFor="qa-question">
                 Compliance chat message
               </label>
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
                 <textarea
                   id="qa-question"
+                  aria-label="Compliance chat message"
                   rows={2}
                   value={draft}
                   onChange={(e) => setDraft(e.target.value)}
@@ -510,122 +518,239 @@ export function EmployeeQaView({ onError }: Props) {
                       void sendMessage();
                     }
                   }}
-                  placeholder="Ask a question or follow up… (Enter to send)"
-                  className={`${INPUT_CLS} flex-1 resize-none bg-white`}
+                  placeholder="Ask a compliance question or follow up… (Enter to send, Shift+Enter for newline)"
+                  className={`${TEXTAREA_CLS} flex-1 resize-none text-xs`}
                 />
                 <button
                   type="submit"
                   disabled={busy || !draft.trim()}
-                  className={`${DARK_PILL_BTN_CLS} shrink-0`}
+                  className={`${BTN_PRIMARY} shrink-0`}
                 >
                   <Send className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>{busy ? "Replying…" : "Send"}</span>
                 </button>
               </div>
             </form>
-          </SurfaceCard>
-
-          <SurfaceCard
-            title={`Sources Used (${activeCitations.length})`}
-            highlightWord="Sources"
-            subtitle={
-              activeAssistantTurn
-                ? `Exact rule excerpts for the selected answer (${activeAssistantTurn.asOfDate ?? asOfDate}).`
-                : undefined
-            }
+          </WorkbenchPane>
+        }
+        right={
+          <WorkbenchPane
+            title="Evidence & Knowledge Inspector"
+            subtitle={`Scoped to ${tenantId}${includeHistory ? " · including historical" : " · active only"}`}
+            icon={<Library className="h-4 w-4 text-[var(--wb-accent-hover)]" aria-hidden="true" />}
+            bodyClassName="flex flex-col p-0"
           >
-            {activeCitations.length === 0 ? (
-              <SectionEmpty message="Rule excerpts used in an answer appear here automatically." />
-            ) : (
-              <ul className="grid gap-3 sm:grid-cols-2">
-                {activeCitations.map((cit, idx) => {
-                  const isHighlighted = highlightedChunkId === cit.chunkId;
-                  return (
-                    <li
-                      key={cit.chunkId}
-                      className={`wb-item-enter ft-well rounded-xl p-4 text-xs transition ${
-                        isHighlighted ? "ring-2 ring-[#1D4ED8]" : ""
-                      }`}
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-mono font-bold text-slate-900">
-                          [{idx + 1}] {cit.ruleId ?? "COMPANY_POLICY"} · {cit.sectionTitle}
-                        </span>
-                        <VerdictPill status={cit.ruleStatus} />
-                      </div>
-                      <p className="mt-2 font-medium leading-relaxed text-slate-600">
-                        {cit.excerpt}
-                      </p>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </SurfaceCard>
+            <div className="bg-[var(--wb-surface-2)]/40 px-3 pt-1">
+              <UnderlineTabs<InspectorTabId>
+                ariaLabel="Policy chat inspector tabs"
+                activeTab={rightTab}
+                onChange={setRightTab}
+                tabs={[
+                  {
+                    id: "sources",
+                    label: "Sources Used",
+                    count: activeCitations.length,
+                    icon: <BookOpenCheck className="h-3.5 w-3.5" aria-hidden="true" />,
+                  },
+                  {
+                    id: "kb",
+                    label: "Knowledge Base",
+                    count: chunks.length,
+                    icon: <Library className="h-3.5 w-3.5" aria-hidden="true" />,
+                  },
+                  {
+                    id: "ingest",
+                    label: "Add Policy Chunk",
+                    icon: <FilePlus2 className="h-3.5 w-3.5" aria-hidden="true" />,
+                  },
+                ]}
+              />
+            </div>
 
-          <SurfaceCard
-            title={`Knowledge Base Chunks (${chunks.length})`}
-            highlightWord="Knowledge Base"
-            titleIcon={<Library className="h-4 w-4 text-[#1D4ED8]" aria-hidden="true" />}
-            subtitle={`Scoped to ${tenantId}${includeHistory ? " (including historical/repealed rules)" : " (active rules & policies only)"}.`}
-            actions={
-              <button
-                type="button"
-                disabled={loadingChunks}
-                onClick={() => void refreshChunks()}
-                className={SOFT_PILL_BTN_CLS}
-              >
-                <RefreshCw
-                  className={`h-3.5 w-3.5 ${loadingChunks ? "animate-spin" : ""}`}
-                  aria-hidden="true"
-                />
-                <span>Refresh</span>
-              </button>
-            }
-          >
-            <TraceDisclosure
-              label="Browse indexed chunks & ACL metadata"
-              badge={`${chunks.length} chunks`}
-            >
-              {loadingChunks ? (
-                <TableSkeleton rows={3} />
-              ) : chunks.length === 0 ? (
-                <SectionEmpty message="No knowledge base chunks indexed for this tenant and filter." />
-              ) : (
-                <ul className="scroll-thin max-h-96 space-y-2.5 overflow-y-auto pr-1 text-xs">
-                  {chunks.map((chunk) => (
-                    <li key={chunk.chunkId} className="ft-well rounded-xl p-3.5">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-bold text-slate-900">
-                          {chunk.sectionTitle || chunk.ruleId || "Untitled Chunk"}
-                        </span>
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="rounded-full border border-slate-200 bg-white px-2 py-0.5 font-mono text-[10px] font-bold text-slate-700">
-                            {chunk.sourceKind}
-                          </span>
-                          <VerdictPill status={chunk.ruleStatus} />
-                        </div>
-                      </div>
-                      <p className="mt-1 font-mono text-[11px] text-slate-500">
-                        {chunk.ruleId ? `${chunk.ruleId} · ` : ""}
-                        {chunk.validFrom ?? "—"} – {chunk.validTo ?? "present"} · ACL:{" "}
-                        {(chunk.roleAcl ?? []).join(", ") || "ALL"}
-                      </p>
-                      <div className="mt-2">
-                        <TraceDisclosure label="View chunk content">
-                          <p className="whitespace-pre-wrap leading-relaxed text-slate-700">
-                            {chunk.content}
-                          </p>
-                        </TraceDisclosure>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
+            <div className="p-4">
+              {rightTab === "sources" && (
+                <div className="space-y-3">
+                  {activeAssistantTurn && (
+                    <p className="text-[11px] text-[var(--wb-ink-2)]">
+                      Cited excerpts for the selected response (as of{" "}
+                      <span className="font-mono font-semibold text-[var(--wb-ink)]">
+                        {activeAssistantTurn.asOfDate ?? asOfDate}
+                      </span>
+                      ).
+                    </p>
+                  )}
+                  {activeCitations.length === 0 ? (
+                    <SectionEmpty message="Rule and SOP excerpts cited by an answer appear here automatically. Click any [1] chip to jump to its source." />
+                  ) : (
+                    <ul className="space-y-2.5">
+                      {activeCitations.map((cit, idx) => {
+                        const isHighlighted = highlightedChunkId === cit.chunkId;
+                        return (
+                          <li
+                            key={cit.chunkId}
+                            className={`wb-item-enter rounded-md border bg-[var(--wb-bg)] p-3 text-xs transition ${
+                              isHighlighted
+                                ? "border-[var(--wb-accent)] ring-2 ring-[var(--wb-accent-soft)]"
+                                : "border-[var(--wb-border)]"
+                            }`}
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="font-mono font-semibold text-[var(--wb-ink)]">
+                                [{idx + 1}] {cit.ruleId ?? "COMPANY_POLICY"} · {cit.sectionTitle}
+                              </span>
+                              <VerdictPill status={cit.ruleStatus} />
+                            </div>
+                            <p className="mt-2 leading-relaxed text-[var(--wb-ink-2)]">
+                              {cit.excerpt}
+                            </p>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </div>
               )}
-            </TraceDisclosure>
-          </SurfaceCard>
-        </>
-      }
-    />
+
+              {rightTab === "kb" && (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-[11px] text-[var(--wb-ink-2)]">
+                      Indexed chunks for{" "}
+                      <span className="font-mono font-semibold text-[var(--wb-ink)]">
+                        {tenantId}
+                      </span>
+                    </p>
+                    <button
+                      type="button"
+                      disabled={loadingChunks}
+                      onClick={() => void refreshChunks()}
+                      className={BTN_SECONDARY}
+                    >
+                      <RefreshCw
+                        className={`h-3.5 w-3.5 ${loadingChunks ? "animate-spin" : ""}`}
+                        aria-hidden="true"
+                      />
+                      <span>Refresh</span>
+                    </button>
+                  </div>
+
+                  {loadingChunks ? (
+                    <TableSkeleton rows={3} />
+                  ) : chunks.length === 0 ? (
+                    <SectionEmpty message="No knowledge base chunks indexed for this tenant and filter." />
+                  ) : (
+                    <ul className="scroll-thin max-h-[440px] space-y-2.5 overflow-y-auto pr-1 text-xs">
+                      {chunks.map((chunk) => (
+                        <li
+                          key={chunk.chunkId}
+                          className="rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] p-3"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-semibold text-[var(--wb-ink)]">
+                              {chunk.sectionTitle || chunk.ruleId || "Untitled Chunk"}
+                            </span>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="rounded border border-[var(--wb-border)] bg-[var(--wb-surface-2)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--wb-ink-2)]">
+                                {chunk.sourceKind}
+                              </span>
+                              <VerdictPill status={chunk.ruleStatus} />
+                            </div>
+                          </div>
+                          <p className="mt-1 font-mono text-[11px] text-[var(--wb-ink-2)]">
+                            {chunk.ruleId ? `${chunk.ruleId} · ` : ""}
+                            {chunk.validFrom ?? "—"} – {chunk.validTo ?? "present"} · ACL:{" "}
+                            {(chunk.roleAcl ?? []).join(", ") || "ALL"}
+                          </p>
+                          <div className="mt-2">
+                            <TraceDisclosure label="View chunk content">
+                              <p className="whitespace-pre-wrap leading-relaxed text-[var(--wb-ink-2)]">
+                                {chunk.content}
+                              </p>
+                            </TraceDisclosure>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+
+              {rightTab === "ingest" && (
+                <form onSubmit={(e) => void handleAddPolicy(e)} className="space-y-3">
+                  <FieldGroup label="Policy Title" htmlFor="qa-policy-title">
+                    <input
+                      id="qa-policy-title"
+                      value={policyTitle}
+                      onChange={(e) => setPolicyTitle(e.target.value)}
+                      placeholder="Policy title"
+                      required
+                      className={`${INPUT_CLS} text-xs`}
+                    />
+                  </FieldGroup>
+
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <FieldGroup
+                      label="Role ACL"
+                      htmlFor="qa-policy-acl"
+                      hint="Comma-separated roles or ALL."
+                    >
+                      <input
+                        id="qa-policy-acl"
+                        value={policyRoleAcl}
+                        onChange={(e) => setPolicyRoleAcl(e.target.value)}
+                        placeholder="ALL"
+                        className={`${INPUT_CLS} font-mono text-xs`}
+                      />
+                    </FieldGroup>
+
+                    <FieldGroup label="Valid From" htmlFor="qa-policy-valid-from">
+                      <input
+                        id="qa-policy-valid-from"
+                        type="date"
+                        value={policyValidFrom}
+                        onChange={(e) => setPolicyValidFrom(e.target.value)}
+                        required
+                        className={`${INPUT_CLS} font-mono text-xs`}
+                      />
+                    </FieldGroup>
+                  </div>
+
+                  <FieldGroup label="Policy Content" htmlFor="qa-policy-body">
+                    <textarea
+                      id="qa-policy-body"
+                      rows={5}
+                      value={policyBody}
+                      onChange={(e) => setPolicyBody(e.target.value)}
+                      placeholder="Paste internal SOP or compliance policy details"
+                      required
+                      className={`${TEXTAREA_CLS} text-xs`}
+                    />
+                  </FieldGroup>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <span className="font-mono text-[11px] text-[var(--wb-ink-3)]">
+                      Tenant: {tenantId}
+                    </span>
+                    <button type="submit" disabled={busy} className={BTN_PRIMARY}>
+                      <PlusCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>{busy ? "Saving…" : "Save Policy"}</span>
+                    </button>
+                  </div>
+
+                  {policySavedMsg && (
+                    <p
+                      role="status"
+                      className="rounded-md border border-[var(--wb-pass-border)] bg-[var(--wb-pass-bg)] px-3 py-2 text-xs font-semibold text-[var(--wb-pass-ink)]"
+                    >
+                      {policySavedMsg}
+                    </p>
+                  )}
+                </form>
+              )}
+            </div>
+          </WorkbenchPane>
+        }
+      />
+    </div>
   );
 }
