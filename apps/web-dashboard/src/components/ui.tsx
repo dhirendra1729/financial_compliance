@@ -3,10 +3,14 @@ import { AlertTriangle, CheckCircle2, ChevronDown, Clock3, ShieldX } from "lucid
 
 export type WorkbenchTabId =
   | "rules"
+  | "gate"
   | "cases"
   | "docs"
   | "batches"
   | "diff"
+  | "packs"
+  | "webhooks"
+  | "jobs"
   | "qa"
   | "trust"
   | "health"
@@ -88,7 +92,12 @@ export function VerdictPill({
     s === "MODELS_UNSUPPORTED_MANUAL_OK" ||
     s === "REMEDIATED_CLOSED" ||
     s === "APPROVED" ||
-    s === "LOW";
+    s === "LOW" ||
+    s === "ALLOW" ||
+    s === "DELIVERED" ||
+    s === "SUCCEEDED" ||
+    s === "SIGNED" ||
+    s === "INSTALLED";
   const isFail =
     s === "FAIL" ||
     s === "UNSAT_CONFLICT" ||
@@ -105,7 +114,12 @@ export function VerdictPill({
     s === "SLA_BREACHED" ||
     s === "REJECTED" ||
     s === "REVOKED" ||
-    s === "EXPIRED";
+    s === "EXPIRED" ||
+    s === "BLOCKED" ||
+    s === "DEAD_LETTERED" ||
+    s === "DEPRECATED" ||
+    s === "TAMPERED" ||
+    s === "INVALID";
   const isWarn =
     s === "INDETERMINATE" ||
     s === "REVIEW_PENDING" ||
@@ -125,7 +139,16 @@ export function VerdictPill({
     s === "VERIFICATION_PENDING" ||
     s === "PENDING" ||
     s === "HIGH" ||
-    s === "MEDIUM";
+    s === "MEDIUM" ||
+    s === "HOLD" ||
+    s === "HOLD_FOR_REVIEW" ||
+    s === "PROCESSING" ||
+    s === "PAUSED" ||
+    s === "QUEUED" ||
+    s === "RUNNING" ||
+    s === "RETRYING" ||
+    s === "PENDING_VERIFICATION" ||
+    s === "ENGINEERING_DRAFT_PENDING_COUNSEL";
 
   const label = (() => {
     if (s === "INDETERMINATE" || s === "REVIEW NEEDED") return "Needs Review";
@@ -146,6 +169,10 @@ export function VerdictPill({
     if (s === "VERIFICATION_PENDING") return "Verifying";
     if (s === "IN_TRIAGE") return "In Triage";
     if (s === "IPI_THREAT") return "IPI Threat";
+    if (s === "DEAD_LETTERED") return "Dead Letter";
+    if (s === "HOLD_FOR_REVIEW") return "Hold for Review";
+    if (s === "PENDING_VERIFICATION") return "Pending Verification";
+    if (s === "ENGINEERING_DRAFT_PENDING_COUNSEL") return "Draft (Pending Counsel)";
     return status;
   })();
 

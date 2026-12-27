@@ -7,6 +7,7 @@ import com.kfs.packs.JurisdictionPackRepository.FactSchemaRecord;
 import com.kfs.packs.JurisdictionPackRepository.JurisdictionPackRecord;
 import com.kfs.packs.JurisdictionPackRepository.PackSigningKeyRecord;
 import com.kfs.packs.JurisdictionPackRepository.TenantPackSubscriptionRecord;
+import com.kfs.packs.PackCatalogService.CatalogPackTemplate;
 import com.kfs.packs.PackFixtureVerifier.FixtureVerificationReport;
 import com.kfs.packs.PackFixtureVerifier.GoldenFixture;
 import com.kfs.packs.PackInstallService.PackInstallResult;
@@ -85,25 +86,40 @@ public class JurisdictionPackController {
 
     private final JurisdictionPackRegistryService registryService;
     private final PackInstallService packInstallService;
+    private final PackCatalogService packCatalogService;
 
     public JurisdictionPackController(JurisdictionPackRegistryService registryService) {
-        this(registryService, (PackInstallService) null);
+        this(registryService, (PackInstallService) null, (PackCatalogService) null);
     }
 
     @Autowired
     public JurisdictionPackController(
             JurisdictionPackRegistryService registryService,
-            ObjectProvider<PackInstallService> packInstallServiceProvider
+            ObjectProvider<PackInstallService> packInstallServiceProvider,
+            ObjectProvider<PackCatalogService> packCatalogServiceProvider
     ) {
-        this(registryService, packInstallServiceProvider != null ? packInstallServiceProvider.getIfAvailable() : null);
+        this(
+                registryService,
+                packInstallServiceProvider != null ? packInstallServiceProvider.getIfAvailable() : null,
+                packCatalogServiceProvider != null ? packCatalogServiceProvider.getIfAvailable() : null
+        );
     }
 
     public JurisdictionPackController(
             JurisdictionPackRegistryService registryService,
             PackInstallService packInstallService
     ) {
+        this(registryService, packInstallService, null);
+    }
+
+    public JurisdictionPackController(
+            JurisdictionPackRegistryService registryService,
+            PackInstallService packInstallService,
+            PackCatalogService packCatalogService
+    ) {
         this.registryService = registryService;
         this.packInstallService = packInstallService;
+        this.packCatalogService = packCatalogService;
     }
 
     // ---- Signing keys ----
@@ -194,6 +210,17 @@ public class JurisdictionPackController {
     public ResponseEntity<Void> deleteSubscription(@PathVariable UUID subscriptionId) {
         boolean deleted = registryService.deleteSubscription(subscriptionId);
         return deleted ? ResponseEntity.noContent().build() : ResponseEntity.notFound().build();
+    }
+
+    // ---- Catalog templates (declared before /{packRowId} for explicit precedence) ----
+
+    @GetMapping("/catalog")
+    @PreAuthorize("hasAnyRole('VIEWER','ANALYST','COMPLIANCE_OFFICER','APPROVER','ADMIN','AUDITOR','DPO')")
+    public List<CatalogPackTemplate> listCatalogTemplates() {
+        if (packCatalogService == null) {
+            throw new IllegalStateException("PackCatalogService is not configured");
+        }
+        return packCatalogService.listCatalogTemplates();
     }
 
     // ---- Packs ----

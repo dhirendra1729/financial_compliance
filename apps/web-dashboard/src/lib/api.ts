@@ -148,6 +148,51 @@ export interface TraceNodeDto {
   detail?: string;
   quotedSourceText?: string;
   missingFields?: string[];
+  observedValues?: Record<string, unknown>;
+  children?: TraceNodeDto[];
+}
+
+export interface ApplicabilityDecisionDto {
+  applicable: boolean;
+  status: string;
+  trace: TraceNodeDto | null;
+}
+
+export interface RuleEvaluationResult {
+  ruleId: string;
+  ruleVersionId: string;
+  versionNum: number;
+  jurisdiction: string;
+  citationRef: string;
+  applicability: ApplicabilityDecisionDto;
+  trace: TraceNodeDto | null;
+}
+
+export interface ManualDraftCommand {
+  ruleId: string;
+  issuer: string;
+  jurisdiction: string;
+  domainPack: string;
+  title: string;
+  citationRef: string;
+  validFrom: string;
+  validTo?: string | null;
+  amendmentType?: string;
+  supersedesVersionId?: string | null;
+  sourceText: string;
+  applicabilityAstJson: string;
+  ruleAstJson: string;
+  deoGenFixturesJson?: string;
+  compileMetricsJson?: string;
+}
+
+export interface EvaluateRulesRequest {
+  companyId?: string;
+  companyType: string;
+  operatingStates?: string[];
+  targetState?: string;
+  asOfDate?: string;
+  facts?: Record<string, unknown>;
 }
 
 export interface DocumentRuleResult {
@@ -179,6 +224,7 @@ export interface BatchRunRecord {
   companyId: string;
   companyType: string;
   sourceType: string;
+  mappingId?: string;
   asOfDate: string;
   status: string;
   totalRows: number;
@@ -186,6 +232,28 @@ export interface BatchRunRecord {
   quarantinedRows: number;
   verdictCountsJson: string;
   createdAt: string;
+  completedAt?: string | null;
+}
+
+export interface CustomerMappingRecord {
+  mappingId: string;
+  companyId: string;
+  versionNum: number;
+  sourceType: string;
+  headerAllowlistJson: string;
+  dateFormat: string;
+  jsonataExpr: string | null;
+  schemaVersion: string;
+  createdAt: string;
+}
+
+export interface BatchIngestionResult {
+  batchId: string;
+  companyId: string;
+  mappingId: string;
+  totalRows: number;
+  validRows: number;
+  quarantinedRows: number;
 }
 
 export interface QuarantineRow {
@@ -293,6 +361,333 @@ export interface TesseraInclusionProof {
   leafHashHex: string;
   proofHashesHex: string[];
   checkpointText: string;
+}
+
+export interface DecryptedIdentity {
+  customerPseudonymToken: string;
+  companyId: string;
+  piiJson: string;
+  legalRetentionUntil: string;
+}
+
+export interface KfsProofBundleEvent {
+  seq: number;
+  eventId: string;
+  prevHash: string;
+  entryHash: string;
+  occurredAt: string;
+  canonicalJcsJson: string;
+  leafIndex: number;
+  leafHashHex: string;
+  proofHashesHex: string[];
+  leafDataJson: string;
+}
+
+export interface KfsProofBundle {
+  formatVersion: string;
+  exportedAt: string;
+  chainId: string;
+  origin: string;
+  verifierKey: string;
+  checkpointText: string;
+  treeSize: number;
+  rootHashHex: string;
+  events: KfsProofBundleEvent[];
+}
+
+export interface DownloadedProofBundle {
+  bundle: KfsProofBundle;
+  filename: string;
+}
+
+export interface DecisionEvaluateRequest {
+  companyId?: string;
+  companyType?: string;
+  operatingStates?: string[];
+  targetState?: string;
+  asOfDate?: string | null;
+  countryCode?: string | null;
+  subdivisionCode?: string | null;
+  regulatorCode?: string | null;
+  entityTier?: string | null;
+  currencyCode?: string | null;
+  sponsorOrgId?: string | null;
+  holdOnIndeterminate?: boolean;
+  customerPseudonymToken?: string | null;
+  chainId?: string | null;
+  facts?: Record<string, unknown>;
+}
+
+export interface DecisionEvaluateResponse {
+  decisionId: string;
+  idempotencyKey: string;
+  overallVerdict: string;
+  replayed: boolean;
+  latencyMs: number;
+  asOfDate: string;
+  auditEventId: string | null;
+  chainId: string;
+  rulesEvaluated: number;
+  results: RuleEvaluationResult[];
+  waivedRuleIds: string[];
+  activeWaiverIds: string[];
+  openedCaseIds: string[];
+}
+
+export interface PackSigningKeyRecord {
+  keyRowId: string;
+  keyId: string;
+  algorithm: string;
+  publicKeyBase64: string;
+  keyFingerprintSha256: string;
+  issuer: string;
+  scope: string;
+  tenantId: string | null;
+  status: string;
+  validFrom: string | null;
+  validUntil: string | null;
+  createdAt: string;
+  revokedAt: string | null;
+}
+
+export interface RegisterSigningKeyCommand {
+  keyId: string;
+  algorithm: string;
+  publicKeyBase64: string;
+  issuer: string;
+  validFrom?: string | null;
+  validUntil?: string | null;
+}
+
+export interface FactSchemaRecord {
+  factSchemaId: string;
+  scope: string;
+  tenantId: string | null;
+  schemaKey: string;
+  schemaVersion: string;
+  jsonSchema: string;
+  localeProfile: string;
+  currencyCode: string;
+  schemaSha256: string;
+  createdAt: string;
+}
+
+export interface RegisterFactSchemaCommand {
+  schemaKey: string;
+  schemaVersion: string;
+  jsonSchema: string;
+  localeProfile: string;
+  currencyCode: string;
+}
+
+export interface JurisdictionPackRecord {
+  packRowId: string;
+  packId: string;
+  packVersion: string;
+  scope: string;
+  tenantId: string | null;
+  countryCode: string;
+  subdivisionCode: string | null;
+  regulatorCode: string;
+  currencyCode: string;
+  localeProfile: string;
+  mathKernelId: string;
+  dayCountConvention: string;
+  effectiveDate: string | null;
+  factSchemaId: string;
+  manifestJcsJson: string;
+  manifestSha256: string;
+  signatureBase64: string;
+  signingKeyRowId: string;
+  signingKeyId: string;
+  packStatus: string;
+  rulesCount: number;
+  createdAt: string;
+}
+
+export interface RegisterPackCommand {
+  packId: string;
+  packVersion: string;
+  countryCode: string;
+  subdivisionCode?: string | null;
+  regulatorCode: string;
+  currencyCode: string;
+  localeProfile: string;
+  mathKernelId: string;
+  dayCountConvention: string;
+  effectiveDate: string;
+  factSchemaId: string;
+  manifestJcsJson: string;
+  manifestSha256: string;
+  signatureBase64: string;
+  signingKeyId: string;
+  rulesCount: number;
+}
+
+export interface TenantPackSubscriptionRecord {
+  subscriptionId: string;
+  tenantId: string;
+  packRowId: string;
+  packId: string;
+  packVersion: string;
+  enabled: boolean;
+  subscribedBy: string;
+  subscribedAt: string;
+  updatedAt: string;
+}
+
+export interface FixtureContext {
+  companyId?: string | null;
+  companyType?: string | null;
+  operatingStates?: string[];
+  targetState?: string | null;
+  asOfDate?: string | null;
+  countryCode?: string | null;
+  subdivisionCode?: string | null;
+  regulatorCode?: string | null;
+  entityTier?: string | null;
+  currencyCode?: string | null;
+  sponsorOrgId?: string | null;
+}
+
+export interface GoldenFixture {
+  fixtureId: string;
+  targetRuleId: string;
+  context: FixtureContext;
+  facts: Record<string, unknown>;
+  expectedVerdict: string;
+  validateSchema?: boolean | null;
+}
+
+export interface FixtureFailure {
+  fixtureId: string;
+  targetRuleId: string;
+  expectedVerdict: string;
+  actualVerdict: string;
+  detail: string;
+}
+
+export interface FixtureVerificationReport {
+  totalFixtures: number;
+  passedFixtures: number;
+  failedFixtures: number;
+  passRate: number;
+  failures: FixtureFailure[];
+}
+
+export interface PackInstallResult {
+  packRowId: string;
+  packId: string;
+  packVersion: string;
+  fixtureReport: FixtureVerificationReport;
+  stagedRuleVersionIds: string[];
+  stagedRuleIds: string[];
+}
+
+export interface CatalogPackTemplate {
+  stem: string;
+  packId: string;
+  packVersion: string | null;
+  countryCode: string | null;
+  subdivisionCode: string | null;
+  regulatorCode: string | null;
+  currencyCode: string | null;
+  localeProfile: string | null;
+  mathKernelId: string | null;
+  dayCountConvention: string | null;
+  effectiveDate: string | null;
+  legalReviewStatus: string | null;
+  factSchemaSha256: string | null;
+  rulesCount: number;
+  fixturesCount: number;
+  manifestJson: string;
+  schemaJson: string | null;
+  fixturesJson: string | null;
+}
+
+export interface WebhookSubscriptionDto {
+  subscriptionId: string;
+  name: string;
+  targetUrl: string;
+  eventTypes: string[];
+  secretPrefix: string;
+  status: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+  deletedAt: string | null;
+}
+
+export interface WebhookSubscriptionWithSecretDto {
+  subscription: WebhookSubscriptionDto;
+  signingSecret: string;
+}
+
+export interface WebhookDeliveryDto {
+  deliveryId: string;
+  subscriptionId: string;
+  eventId: string;
+  eventType: string;
+  payloadJcsJson: string;
+  status: string;
+  attempts: number;
+  maxAttempts: number;
+  nextAttemptAt: string;
+  lastHttpStatus: number | null;
+  lastError: string | null;
+  deliveredAt: string | null;
+  deadLetteredAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WebhookDispatchSummary {
+  tenantId: string;
+  claimed: number;
+  delivered: number;
+  retried: number;
+  deadLettered: number;
+}
+
+export interface CreateWebhookSubscriptionCommand {
+  name: string;
+  targetUrl: string;
+  eventTypes: string[];
+}
+
+export interface UpdateWebhookSubscriptionCommand {
+  targetUrl?: string;
+  eventTypes?: string[];
+  status?: "ACTIVE" | "PAUSED" | string;
+}
+
+export type AsyncJobType = "BATCH_AUDIT" | "CHANGE_DIFF" | "RULE_COMPILE" | "DOCUMENT_AUDIT" | string;
+
+export interface AsyncJobRecord {
+  jobId: string;
+  tenantId: string;
+  jobType: AsyncJobType;
+  status: string;
+  payloadJson: string;
+  resultJson: string | null;
+  errorCode: string | null;
+  errorMessage: string | null;
+  requestedBy: string | null;
+  attempts: number;
+  maxAttempts: number;
+  lockedBy: string | null;
+  lockedAt: string | null;
+  runAfter: string | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface EnqueueJobRequest {
+  jobType: AsyncJobType;
+  payload?: Record<string, unknown>;
+  maxAttempts?: number;
 }
 
 export type LlmRuntimeMode = "LOCAL_OLLAMA" | "BYOK_API";
@@ -471,6 +866,38 @@ function formatApiErrorMessage(
   };
 }
 
+async function throwApiError(res: Response, includeOfflineFallback = false): Promise<never> {
+  const body = (await res.text()).trim();
+  if (
+    includeOfflineFallback &&
+    !body &&
+    (res.status === 500 || res.status === 502 || res.status === 504)
+  ) {
+    throw new ApiHttpError(
+      res.status,
+      "Spring Core service (:8080) is not running. Start backend services to run live checks."
+    );
+  }
+  let parsed: { message?: string; error?: string; code?: string } | null = null;
+  if (body.startsWith("{")) {
+    try {
+      parsed = JSON.parse(body) as { message?: string; error?: string; code?: string };
+    } catch {
+      parsed = null;
+    }
+  }
+  const formatted = formatApiErrorMessage(res.status, res.statusText, parsed, body);
+  throw new ApiHttpError(res.status, formatted.message, formatted.code);
+}
+
+function extractDispositionFilename(header: string | null, fallback: string): string {
+  if (!header) return fallback;
+  const match = header.match(/filename\*?=(?:UTF-8''|")?([^";\r\n]+)"?/i);
+  if (!match || !match[1]) return fallback;
+  const cleaned = match[1].trim().replace(/[^A-Za-z0-9._-]/g, "_");
+  return cleaned || fallback;
+}
+
 async function apiJson<T>(
   path: string,
   init?: RequestInit & { skipAuth?: boolean }
@@ -482,25 +909,31 @@ async function apiJson<T>(
     headers,
   });
   if (!res.ok) {
-    const body = (await res.text()).trim();
-    if (!body && (res.status === 500 || res.status === 502 || res.status === 504)) {
-      throw new ApiHttpError(
-        res.status,
-        "Spring Core service (:8080) is not running. Start backend services to run live checks."
-      );
-    }
-    let parsed: { message?: string; error?: string; code?: string } | null = null;
-    if (body.startsWith("{")) {
-      try {
-        parsed = JSON.parse(body) as { message?: string; error?: string; code?: string };
-      } catch {
-        parsed = null;
-      }
-    }
-    const formatted = formatApiErrorMessage(res.status, res.statusText, parsed, body);
-    throw new ApiHttpError(res.status, formatted.message, formatted.code);
+    await throwApiError(res, true);
   }
-  return res.json() as Promise<T>;
+  if (res.status === 204 || res.headers.get("content-length") === "0") {
+    return undefined as T;
+  }
+  const text = await res.text();
+  if (!text.trim()) {
+    return undefined as T;
+  }
+  return JSON.parse(text) as T;
+}
+
+async function apiVoid(
+  path: string,
+  init?: RequestInit & { skipAuth?: boolean }
+): Promise<void> {
+  const { skipAuth, ...fetchInit } = init ?? {};
+  const headers = buildRequestHeaders(fetchInit.headers, true, !skipAuth);
+  const res = await fetch(`${API_BASE}${path}`, {
+    ...fetchInit,
+    headers,
+  });
+  if (!res.ok) {
+    await throwApiError(res, true);
+  }
 }
 
 export const complianceApi = {
@@ -560,9 +993,21 @@ export const complianceApi = {
       method: "POST",
       body: JSON.stringify({ approvedBy, repealDate, reviewNotes: "Repealed in workbench" }),
     }),
+  submitManualRuleDraft: (cmd: ManualDraftCommand) =>
+    apiJson<RuleVersion>("/api/v1/rules/draft", {
+      method: "POST",
+      body: JSON.stringify(cmd),
+    }),
+  evaluateActiveRules: (cmd: EvaluateRulesRequest) =>
+    apiJson<RuleEvaluationResult[]>("/api/v1/rules/evaluate", {
+      method: "POST",
+      body: JSON.stringify(cmd),
+    }),
 
   // Document Audits
   listDocumentAudits: () => apiJson<DocumentAuditRecord[]>("/api/v1/audits/documents"),
+  getDocumentAudit: (auditRunId: string) =>
+    apiJson<DocumentAuditRecord>(`/api/v1/audits/documents/${encodeURIComponent(auditRunId)}`),
   runDocumentAudit: (payload: {
     companyId: string;
     companyType: string;
@@ -646,6 +1091,44 @@ export const complianceApi = {
         body: JSON.stringify({ companyType, asOfDate, csvContent }),
       }
     ),
+  ingestCsvFile: async (
+    companyId: string,
+    companyType: string,
+    asOfDate: string,
+    file: File
+  ): Promise<BatchIngestionResult> => {
+    const formData = new FormData();
+    formData.append("companyType", companyType);
+    if (asOfDate) {
+      formData.append("asOfDate", asOfDate);
+    }
+    formData.append("file", file);
+    // Omit Content-Type so the browser sets multipart/form-data with boundary automatically.
+    const headers = buildRequestHeaders(undefined, false, true);
+    const res = await fetch(
+      `${API_BASE}/api/v1/customers/mappings/${encodeURIComponent(companyId)}/ingest-csv-file`,
+      { method: "POST", headers, body: formData }
+    );
+    if (!res.ok) {
+      await throwApiError(res);
+    }
+    return res.json() as Promise<BatchIngestionResult>;
+  },
+  ingestJsonPayload: (
+    companyId: string,
+    companyType: string,
+    asOfDate: string,
+    payload: unknown
+  ) =>
+    apiJson<BatchIngestionResult>(
+      `/api/v1/customers/mappings/${encodeURIComponent(companyId)}/ingest-json`,
+      {
+        method: "POST",
+        body: JSON.stringify({ companyType, asOfDate: asOfDate || null, payload }),
+      }
+    ),
+  getBatchRun: (batchId: string) =>
+    apiJson<BatchRunRecord>(`/api/v1/audits/batches/${encodeURIComponent(batchId)}`),
   runBatch: (batchId: string) =>
     apiJson<Record<string, unknown>>(`/api/v1/audits/batches/${batchId}/run`, { method: "POST" }),
   exportBatchCsvUrl: (batchId: string) =>
@@ -770,10 +1253,13 @@ export const complianceApi = {
       "/api/v1/privacy/vault",
       { method: "POST", body: JSON.stringify(payload) }
     ),
-  eraseVaultToken: (token: string, asOfDate: string) =>
-    apiJson<{ status: string }>(`/api/v1/privacy/vault/${encodeURIComponent(token)}/erase`, {
+  resolveVaultToken: (token: string) =>
+    apiJson<DecryptedIdentity>(`/api/v1/privacy/vault/${encodeURIComponent(token)}`),
+  // Uses POST /api/v1/privacy/vault/erase (preferred over legacy /{token}/erase) to keep tokens out of URL paths.
+  eraseVaultToken: (token: string, _asOfDate?: string) =>
+    apiJson<{ status: string; token?: string }>("/api/v1/privacy/vault/erase", {
       method: "POST",
-      body: JSON.stringify({ asOfDate }),
+      body: JSON.stringify({ token }),
     }),
   tesseraHealth: () => apiJson<Record<string, unknown>>("/api/v1/privacy/tessera/health"),
   anchorChainToTessera: (chainId: string) =>
@@ -784,6 +1270,35 @@ export const complianceApi = {
   getTesseraCheckpoint: () => apiJson<TesseraCheckpoint>("/api/v1/privacy/tessera/checkpoint"),
   verifyTesseraProof: (eventId: string) =>
     apiJson<TesseraInclusionProof>(`/api/v1/privacy/tessera/proof/${encodeURIComponent(eventId)}`),
+  downloadKfsProofBundle: async (chainId: string): Promise<DownloadedProofBundle> => {
+    const headers = buildRequestHeaders(undefined, false);
+    const res = await fetch(
+      `${API_BASE}/api/v1/privacy/tessera/bundles/${encodeURIComponent(chainId)}`,
+      { headers }
+    );
+    if (!res.ok) {
+      await throwApiError(res);
+    }
+    const text = await res.text();
+    const bundle = JSON.parse(text) as KfsProofBundle;
+    const filename = extractDispositionFilename(
+      res.headers.get("Content-Disposition"),
+      `${chainId.replace(/[^A-Za-z0-9._-]/g, "_")}.kfsproof.json`
+    );
+    const blob = new Blob([text], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    try {
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+    return { bundle, filename };
+  },
 
   // Runtime LLM Toggle & Encrypted Settings Key Vault
   getLlmSettings: () => apiJson<LlmSettingsViewDto>("/api/v1/settings/llm"),
@@ -907,4 +1422,169 @@ export const complianceApi = {
     }),
   sweepExpiredWaivers: () =>
     apiJson<WaiverRequestDto[]>("/api/v2/waivers/sweep-expired", { method: "POST" }),
+
+  // Pre-Disbursal Decision Gate (v2)
+  evaluateDecision: async (
+    payload: DecisionEvaluateRequest,
+    idempotencyKey?: string
+  ): Promise<DecisionEvaluateResponse> => {
+    const extraHeaders: Record<string, string> = {};
+    const trimmedKey = idempotencyKey?.trim();
+    if (trimmedKey) {
+      extraHeaders["Idempotency-Key"] = trimmedKey;
+    }
+    const headers = buildRequestHeaders(extraHeaders, true, true);
+    const res = await fetch(`${API_BASE}/api/v2/decisions/evaluate`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) {
+      await throwApiError(res, true);
+    }
+    const body = (await res.json()) as DecisionEvaluateResponse;
+    const replayedHeader = res.headers.get("X-Idempotency-Replayed");
+    return {
+      ...body,
+      replayed: body.replayed || replayedHeader?.toLowerCase() === "true",
+    };
+  },
+  lookupDecisionByIdempotencyKey: (idempotencyKey: string) =>
+    apiJson<DecisionEvaluateResponse>(
+      `/api/v2/decisions/idempotency/${encodeURIComponent(idempotencyKey)}`
+    ),
+
+  // Signed Jurisdiction Packs, Signing Keys, FactSchemas & Subscriptions
+  listPackSigningKeys: (limit = 50, offset = 0) =>
+    apiJson<PackSigningKeyRecord[]>(`/api/v1/packs/keys?limit=${limit}&offset=${offset}`),
+  registerPackSigningKey: (cmd: RegisterSigningKeyCommand) =>
+    apiJson<PackSigningKeyRecord>("/api/v1/packs/keys", {
+      method: "POST",
+      body: JSON.stringify(cmd),
+    }),
+  revokePackSigningKey: (keyId: string) =>
+    apiJson<PackSigningKeyRecord>(`/api/v1/packs/keys/${encodeURIComponent(keyId)}/revoke`, {
+      method: "POST",
+    }),
+  listFactSchemas: (limit = 50, offset = 0) =>
+    apiJson<FactSchemaRecord[]>(`/api/v1/packs/schemas?limit=${limit}&offset=${offset}`),
+  getFactSchema: (schemaId: string) =>
+    apiJson<FactSchemaRecord>(`/api/v1/packs/schemas/${encodeURIComponent(schemaId)}`),
+  registerFactSchema: (cmd: RegisterFactSchemaCommand) =>
+    apiJson<FactSchemaRecord>("/api/v1/packs/schemas", {
+      method: "POST",
+      body: JSON.stringify(cmd),
+    }),
+  listPackSubscriptions: (limit = 50, offset = 0) =>
+    apiJson<TenantPackSubscriptionRecord[]>(`/api/v1/packs/subscriptions?limit=${limit}&offset=${offset}`),
+  upsertPackSubscription: (packRowId: string, enabled: boolean) =>
+    apiJson<TenantPackSubscriptionRecord>("/api/v1/packs/subscriptions", {
+      method: "POST",
+      body: JSON.stringify({ packRowId, enabled }),
+    }),
+  deletePackSubscription: (subscriptionId: string) =>
+    apiVoid(`/api/v1/packs/subscriptions/${encodeURIComponent(subscriptionId)}`, {
+      method: "DELETE",
+    }),
+  listPackCatalogTemplates: () =>
+    apiJson<CatalogPackTemplate[]>("/api/v1/packs/catalog"),
+  listJurisdictionPacks: (limit = 50, offset = 0) =>
+    apiJson<JurisdictionPackRecord[]>(`/api/v1/packs?limit=${limit}&offset=${offset}`),
+  getJurisdictionPack: (packRowId: string) =>
+    apiJson<JurisdictionPackRecord>(`/api/v1/packs/${encodeURIComponent(packRowId)}`),
+  registerJurisdictionPack: (cmd: RegisterPackCommand) =>
+    apiJson<JurisdictionPackRecord>("/api/v1/packs/register", {
+      method: "POST",
+      body: JSON.stringify(cmd),
+    }),
+  updateJurisdictionPackStatus: (
+    packRowId: string,
+    packStatus: "VERIFIED" | "DEPRECATED" | "REVOKED" | string
+  ) =>
+    apiJson<JurisdictionPackRecord>(`/api/v1/packs/${encodeURIComponent(packRowId)}/status`, {
+      method: "POST",
+      body: JSON.stringify({ packStatus }),
+    }),
+  verifyPackFixtures: (packRowId: string, fixtures?: GoldenFixture[]) =>
+    apiJson<FixtureVerificationReport>(
+      `/api/v1/packs/${encodeURIComponent(packRowId)}/verify-fixtures`,
+      {
+        method: "POST",
+        body: JSON.stringify({ fixtures: fixtures ?? [] }),
+      }
+    ),
+  installJurisdictionPack: (packRowId: string, fixtures?: GoldenFixture[]) =>
+    apiJson<PackInstallResult>(`/api/v1/packs/${encodeURIComponent(packRowId)}/install`, {
+      method: "POST",
+      body: JSON.stringify({ fixtures: fixtures ?? [] }),
+    }),
+
+  // Signed Outbound Webhooks & Dead-Letter Queue (v2)
+  listWebhookSubscriptions: (includeDeleted = false, limit = 50, offset = 0) =>
+    apiJson<WebhookSubscriptionDto[]>(
+      `/api/v2/webhooks/subscriptions?includeDeleted=${includeDeleted}&limit=${limit}&offset=${offset}`
+    ),
+  createWebhookSubscription: (cmd: CreateWebhookSubscriptionCommand) =>
+    apiJson<WebhookSubscriptionWithSecretDto>("/api/v2/webhooks/subscriptions", {
+      method: "POST",
+      body: JSON.stringify(cmd),
+    }),
+  updateWebhookSubscription: (subscriptionId: string, cmd: UpdateWebhookSubscriptionCommand) =>
+    apiJson<WebhookSubscriptionDto>(
+      `/api/v2/webhooks/subscriptions/${encodeURIComponent(subscriptionId)}`,
+      {
+        method: "PATCH",
+        body: JSON.stringify(cmd),
+      }
+    ),
+  deleteWebhookSubscription: (subscriptionId: string) =>
+    apiJson<WebhookSubscriptionDto>(
+      `/api/v2/webhooks/subscriptions/${encodeURIComponent(subscriptionId)}`,
+      { method: "DELETE" }
+    ),
+  rotateWebhookSecret: (subscriptionId: string) =>
+    apiJson<WebhookSubscriptionWithSecretDto>(
+      `/api/v2/webhooks/subscriptions/${encodeURIComponent(subscriptionId)}/rotate-secret`,
+      { method: "POST" }
+    ),
+  listWebhookDeliveries: (filters?: {
+    status?: string;
+    subscriptionId?: string;
+    limit?: number;
+    offset?: number;
+  }) => {
+    const qs = new URLSearchParams();
+    if (filters?.status) qs.set("status", filters.status);
+    if (filters?.subscriptionId) qs.set("subscriptionId", filters.subscriptionId);
+    qs.set("limit", String(filters?.limit ?? 50));
+    qs.set("offset", String(filters?.offset ?? 0));
+    return apiJson<WebhookDeliveryDto[]>(`/api/v2/webhooks/deliveries?${qs.toString()}`);
+  },
+  listWebhookDlq: (subscriptionId?: string, limit = 50, offset = 0) => {
+    const qs = new URLSearchParams();
+    if (subscriptionId) qs.set("subscriptionId", subscriptionId);
+    qs.set("limit", String(limit));
+    qs.set("offset", String(offset));
+    return apiJson<WebhookDeliveryDto[]>(`/api/v2/webhooks/dlq?${qs.toString()}`);
+  },
+  replayWebhookDlq: (deliveryId: string) =>
+    apiJson<WebhookDeliveryDto>(
+      `/api/v2/webhooks/dlq/${encodeURIComponent(deliveryId)}/replay`,
+      { method: "POST" }
+    ),
+  dispatchWebhooksNow: (limit = 25) =>
+    apiJson<WebhookDispatchSummary>(`/api/v2/webhooks/dispatch-now?limit=${limit}`, {
+      method: "POST",
+    }),
+
+  // Durable Async Jobs Queue
+  listAsyncJobs: (limit = 50) =>
+    apiJson<AsyncJobRecord[]>(`/api/v1/jobs?limit=${limit}`),
+  getAsyncJob: (jobId: string) =>
+    apiJson<AsyncJobRecord>(`/api/v1/jobs/${encodeURIComponent(jobId)}`),
+  enqueueAsyncJob: (cmd: EnqueueJobRequest) =>
+    apiJson<AsyncJobRecord>("/api/v1/jobs", {
+      method: "POST",
+      body: JSON.stringify(cmd),
+    }),
 };
