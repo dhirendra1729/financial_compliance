@@ -13,6 +13,7 @@ import {
   Scale,
   Settings,
   Shield,
+  ShieldAlert,
   UserCheck,
 } from "lucide-react";
 import {
@@ -26,6 +27,7 @@ import {
 import { AuthProvider, useAuth } from "./lib/auth";
 import { type OverviewMetrics, OverviewCorridor } from "./components/OverviewCorridor";
 import { BatchMappingView } from "./components/BatchMappingView";
+import { CasesWaiversView } from "./components/CasesWaiversView";
 import { ChangeDiffView } from "./components/ChangeDiffView";
 import { DocumentAuditView } from "./components/DocumentAuditView";
 import { EmployeeQaView } from "./components/EmployeeQaView";
@@ -53,6 +55,7 @@ const WORKBENCH_NAV_ITEMS: Array<{
   icon: typeof Scale;
 }> = [
   { id: "rules", label: "Rules & Approval", group: "verification", icon: Scale },
+  { id: "cases", label: "Exceptions & Waivers", group: "verification", icon: ShieldAlert },
   { id: "docs", label: "Document Checks", group: "verification", icon: FileText },
   { id: "batches", label: "Spreadsheet Batch", group: "verification", icon: Database },
   { id: "diff", label: "Rule Impact", group: "verification", icon: GitCompare },
@@ -71,6 +74,7 @@ function readHashRoute(): RouteView {
 const INITIAL_OVERVIEW: OverviewMetrics = {
   activeRulesCount: 0,
   reviewQueueCount: 0,
+  openCasesCount: 0,
   docExceptionCount: 0,
   batchRunCount: 0,
   totalDiffChanges: 0,
@@ -154,10 +158,11 @@ function AppShell() {
       return;
     }
     try {
-      const [h, rules, queue, docs, batches, diffs, chains, cp, llm] = await Promise.all([
+      const [h, rules, queue, openCases, docs, batches, diffs, chains, cp, llm] = await Promise.all([
         complianceApi.getHealth(),
         complianceApi.listActiveRules().catch(() => []),
         complianceApi.listReviewQueue().catch(() => []),
+        complianceApi.listCases({ status: "OPEN" }).catch(() => []),
         complianceApi.listDocumentAudits().catch(() => []),
         complianceApi.listBatches().catch(() => []),
         complianceApi.listDiffs().catch(() => []),
@@ -171,6 +176,7 @@ function AppShell() {
       setOverview({
         activeRulesCount: rules.length,
         reviewQueueCount: queue.length,
+        openCasesCount: openCases.length,
         docExceptionCount: docs.filter((d) => d.overallVerdict !== "PASS").length,
         batchRunCount: batches.length,
         totalDiffChanges: diffs.reduce((acc, d) => acc + (d.changedCount || 0), 0),
@@ -766,6 +772,9 @@ function AppShell() {
                     backendOnline={health !== null}
                     onNavigate={selectTab}
                   />
+                )}
+                {tab === "cases" && (
+                  <CasesWaiversView onError={handleViewError} onDataChanged={refreshOverview} />
                 )}
                 {tab === "docs" && (
                   <DocumentAuditView onError={handleViewError} onDataChanged={refreshOverview} />

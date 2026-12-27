@@ -1,5 +1,7 @@
 package com.kfs.api;
 
+import com.kfs.cases.NonWaivableRuleException;
+import com.kfs.cases.ResourceNotFoundException;
 import com.kfs.decisions.IdempotencyConflictException;
 import com.kfs.ruleset.MakerCheckerViolationException;
 import com.kfs.settings.LlmSettingsVaultService;
@@ -64,6 +66,28 @@ public class ApiExceptionHandler {
                         "code", "FORBIDDEN",
                         "error", "Forbidden",
                         "message", msg
+                ));
+    }
+
+    @ExceptionHandler(NonWaivableRuleException.class)
+    public ResponseEntity<Map<String, Object>> handleNonWaivableRule(NonWaivableRuleException ex) {
+        return ResponseEntity.status(422)
+                .body(Map.of(
+                        "status", 422,
+                        "code", "NON_WAIVABLE_RULE",
+                        "error", "Non-Waivable Statutory Rule",
+                        "message", ex.getMessage()
+                ));
+    }
+
+    @ExceptionHandler(ResourceNotFoundException.class)
+    public ResponseEntity<Map<String, Object>> handleResourceNotFound(ResourceNotFoundException ex) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(Map.of(
+                        "status", 404,
+                        "code", "NOT_FOUND",
+                        "error", "Not Found",
+                        "message", ex.getMessage()
                 ));
     }
 

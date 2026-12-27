@@ -1,5 +1,6 @@
 package com.kfs.audit;
 
+import com.kfs.cases.ExceptionCaseService;
 import com.kfs.client.PythonLlmClient;
 import com.kfs.client.PythonLlmClient.AuditDocumentInputDto;
 import com.kfs.client.PythonLlmClient.AuditExtractRequest;
@@ -19,6 +20,8 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
@@ -50,6 +53,7 @@ public class DocumentAuditService {
     private final DocumentAuditRepository auditRepository;
     private final com.kfs.privacy.AuditLedgerService auditLedgerService;
     private final ObjectMapper objectMapper;
+    private final ExceptionCaseService exceptionCaseService;
 
     public DocumentAuditService(
             PythonLlmClient pythonLlmClient,
@@ -58,11 +62,42 @@ public class DocumentAuditService {
             com.kfs.privacy.AuditLedgerService auditLedgerService,
             ObjectMapper objectMapper
     ) {
+        this(pythonLlmClient, ruleLifecycleService, auditRepository, auditLedgerService, objectMapper, (ExceptionCaseService) null);
+    }
+
+    @Autowired
+    public DocumentAuditService(
+            PythonLlmClient pythonLlmClient,
+            RuleLifecycleService ruleLifecycleService,
+            DocumentAuditRepository auditRepository,
+            com.kfs.privacy.AuditLedgerService auditLedgerService,
+            ObjectMapper objectMapper,
+            ObjectProvider<ExceptionCaseService> exceptionCaseServiceProvider
+    ) {
+        this(
+                pythonLlmClient,
+                ruleLifecycleService,
+                auditRepository,
+                auditLedgerService,
+                objectMapper,
+                exceptionCaseServiceProvider != null ? exceptionCaseServiceProvider.getIfAvailable() : null
+        );
+    }
+
+    public DocumentAuditService(
+            PythonLlmClient pythonLlmClient,
+            RuleLifecycleService ruleLifecycleService,
+            DocumentAuditRepository auditRepository,
+            com.kfs.privacy.AuditLedgerService auditLedgerService,
+            ObjectMapper objectMapper,
+            ExceptionCaseService exceptionCaseService
+    ) {
         this.pythonLlmClient = pythonLlmClient;
         this.ruleLifecycleService = ruleLifecycleService;
         this.auditRepository = auditRepository;
         this.auditLedgerService = auditLedgerService;
         this.objectMapper = objectMapper;
+        this.exceptionCaseService = exceptionCaseService;
     }
 
     @Transactional
@@ -297,6 +332,8 @@ public class DocumentAuditService {
                 ledgerDetails
         );
 
+        openDocumentExceptionCases(runId, companyId, docSha256, ipiFlags, results);
+
         return new DocumentAuditResult(
                 runId,
                 companyId,
@@ -310,6 +347,59 @@ public class DocumentAuditService {
                 missingList,
                 results
         );
+    }
+
+    private void openDocumentExceptionCases(
+            UUID runId,
+            String companyId,
+            String docSha256,
+            List<String> ipiFlags,
+            List<RuleEvaluationResult> results
+    ) {
+        if (exceptionCaseService == null) {
+            return;
+        }
+        if (ipiFlags != null && !ipiFlags.isEmpty()) {
+            exceptionCaseService.openOrDeduplicateCase(
+                    "IPI_ALERT",
+                    runId,
+                    companyId,
+                    "PDF_IPI_GUARD",
+                    null,
+                    "IPI_THREAT",
+                    "Pre-flatten PDF IPI threat detected (docSha256=" + docSha256 + ")"
+            );
+        }
+        if (results == null) {
+            return;
+        }
+        for (RuleEvaluationResult r : results) {
+            if (r == null || r.ruleId() == null || r.ruleId().isBlank()) {
+                continue;
+            }
+            Verdict outcome = null;
+            if (r.applicability() != null && !r.applicability().applicable()) {
+                if (r.applicability().status() == Verdict.INDETERMINATE) {
+                    outcome = Verdict.INDETERMINATE;
+                }
+            } else if (r.trace() != null) {
+                Verdict tv = r.trace().verdict();
+                if (tv == Verdict.FAIL || tv == Verdict.INDETERMINATE) {
+                    outcome = tv;
+                }
+            }
+            if (outcome != null) {
+                exceptionCaseService.openOrDeduplicateCase(
+                        "DOCUMENT_AUDIT",
+                        runId,
+                        companyId,
+                        r.ruleId(),
+                        r.versionNum(),
+                        outcome.name(),
+                        "Document audit " + outcome.name() + " on rule " + r.ruleId()
+                );
+            }
+        }
     }
 
     private static void collectMissing(com.kfs.engine.ast.TraceNode trace, Set<String> out) {

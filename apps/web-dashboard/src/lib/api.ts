@@ -42,6 +42,68 @@ export interface SystemHealth {
   pythonLlm: Record<string, string>;
 }
 
+export interface ExceptionCaseDto {
+  caseId: string;
+  tenantId: string;
+  originType: string;
+  originRefId: string;
+  dedupKey: string;
+  companyId: string | null;
+  ruleId: string;
+  ruleVersionNum: number | null;
+  verdictOutcome: string;
+  severity: "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | string;
+  waivable: boolean;
+  status: string;
+  slaDueAt: string;
+  slaBreachedAt: string | null;
+  assigneeSubject: string | null;
+  occurrenceCount: number;
+  summaryText: string | null;
+  z3RemediationJson: string | null;
+  remediationEvidenceJson: string;
+  externalTicketRefsJson: string;
+  verifiedReAuditRefId: string | null;
+  closedBy: string | null;
+  closedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  lastSeenAt: string;
+}
+
+export interface CaseActivityEventDto {
+  activityId: string;
+  tenantId: string;
+  caseId: string;
+  eventType: string;
+  actorSubject: string;
+  detailsJson: string;
+  createdAt: string;
+}
+
+export interface WaiverRequestDto {
+  waiverId: string;
+  tenantId: string;
+  caseId: string;
+  ruleId: string;
+  scopeKey: string;
+  justification: string;
+  compensatingControl: string;
+  requestedBy: string;
+  approverSubject: string | null;
+  reviewNotes: string | null;
+  status: "PENDING" | "APPROVED" | "REJECTED" | "EXPIRED" | "REVOKED" | string;
+  createdAt: string;
+  decidedAt: string | null;
+  expiresAt: string;
+}
+
+export interface CaseDetailDto {
+  exceptionCase: ExceptionCaseDto;
+  activity: CaseActivityEventDto[];
+  waivers: WaiverRequestDto[];
+}
+
 export interface RuleVersion {
   ruleVersionId: string;
   ruleId: string;
@@ -772,4 +834,77 @@ export const complianceApi = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+
+  // BC7 Exception Cases & Dual-Control Waivers
+  listCases: (filters?: { status?: string; severity?: string; ruleId?: string; slaBreached?: boolean }) => {
+    const qs = new URLSearchParams();
+    if (filters?.status) qs.set("status", filters.status);
+    if (filters?.severity) qs.set("severity", filters.severity);
+    if (filters?.ruleId) qs.set("ruleId", filters.ruleId);
+    if (filters?.slaBreached) qs.set("slaBreached", "true");
+    const q = qs.toString();
+    return apiJson<ExceptionCaseDto[]>(`/api/v2/cases${q ? `?${q}` : ""}`);
+  },
+  getCaseDetail: (caseId: string) =>
+    apiJson<CaseDetailDto>(`/api/v2/cases/${encodeURIComponent(caseId)}`),
+  updateCase: (
+    caseId: string,
+    payload: { assigneeSubject?: string; status?: string; externalTicketRefs?: string[]; notes?: string }
+  ) =>
+    apiJson<ExceptionCaseDto>(`/api/v2/cases/${encodeURIComponent(caseId)}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+  attachCaseEvidence: (
+    caseId: string,
+    payload: { evidenceType: string; referenceId: string; notes?: string; submitForVerification?: boolean }
+  ) =>
+    apiJson<ExceptionCaseDto>(`/api/v2/cases/${encodeURIComponent(caseId)}/evidence`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  requestCaseZ3Remediation: (
+    caseId: string,
+    currentFacts: Record<string, unknown>,
+    immutableFields: string[] = []
+  ) =>
+    apiJson<ExceptionCaseDto>(`/api/v2/cases/${encodeURIComponent(caseId)}/remediation-proposal`, {
+      method: "POST",
+      body: JSON.stringify({ currentFacts, immutableFields }),
+    }),
+  closeCase: (caseId: string, payload: { verifiedReAuditRefId?: string | null; notes?: string }) =>
+    apiJson<ExceptionCaseDto>(`/api/v2/cases/${encodeURIComponent(caseId)}/close`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  listWaivers: (status?: string) =>
+    apiJson<WaiverRequestDto[]>(`/api/v2/waivers${status ? `?status=${encodeURIComponent(status)}` : ""}`),
+  createWaiver: (payload: {
+    caseId: string;
+    scopeKey?: string;
+    justification: string;
+    compensatingControl: string;
+    expiresAt: string;
+  }) =>
+    apiJson<WaiverRequestDto>("/api/v2/waivers", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  approveWaiver: (waiverId: string, reviewNotes?: string) =>
+    apiJson<WaiverRequestDto>(`/api/v2/waivers/${encodeURIComponent(waiverId)}/approve`, {
+      method: "POST",
+      body: JSON.stringify({ reviewNotes: reviewNotes ?? "" }),
+    }),
+  rejectWaiver: (waiverId: string, reviewNotes?: string) =>
+    apiJson<WaiverRequestDto>(`/api/v2/waivers/${encodeURIComponent(waiverId)}/reject`, {
+      method: "POST",
+      body: JSON.stringify({ reviewNotes: reviewNotes ?? "" }),
+    }),
+  revokeWaiver: (waiverId: string, reviewNotes?: string) =>
+    apiJson<WaiverRequestDto>(`/api/v2/waivers/${encodeURIComponent(waiverId)}/revoke`, {
+      method: "POST",
+      body: JSON.stringify({ reviewNotes: reviewNotes ?? "" }),
+    }),
+  sweepExpiredWaivers: () =>
+    apiJson<WaiverRequestDto[]>("/api/v2/waivers/sweep-expired", { method: "POST" }),
 };

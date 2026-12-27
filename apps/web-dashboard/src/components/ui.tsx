@@ -3,6 +3,7 @@ import { AlertTriangle, CheckCircle2, ChevronDown, Clock3, ShieldX } from "lucid
 
 export type WorkbenchTabId =
   | "rules"
+  | "cases"
   | "docs"
   | "batches"
   | "diff"
@@ -84,7 +85,10 @@ export function VerdictPill({
     s === "UP" ||
     s === "ONLINE" ||
     s === "CLEAR" ||
-    s === "MODELS_UNSUPPORTED_MANUAL_OK";
+    s === "MODELS_UNSUPPORTED_MANUAL_OK" ||
+    s === "REMEDIATED_CLOSED" ||
+    s === "APPROVED" ||
+    s === "LOW";
   const isFail =
     s === "FAIL" ||
     s === "UNSAT_CONFLICT" ||
@@ -95,11 +99,16 @@ export function VerdictPill({
     s === "REPEALED" ||
     s === "AUTH_FAILED" ||
     s === "SSRF_BLOCKED_URL" ||
-    s === "PROVIDER_NETWORK_ERROR";
+    s === "PROVIDER_NETWORK_ERROR" ||
+    s === "CRITICAL" ||
+    s === "IPI_THREAT" ||
+    s === "SLA_BREACHED" ||
+    s === "REJECTED" ||
+    s === "REVOKED" ||
+    s === "EXPIRED";
   const isWarn =
     s === "INDETERMINATE" ||
     s === "REVIEW_PENDING" ||
-    s === "APPROVED" ||
     s === "DRAFT" ||
     s === "DRIFT_DETECTED" ||
     s === "EXTERNAL_API" ||
@@ -107,7 +116,16 @@ export function VerdictPill({
     s === "UNVERIFIED" ||
     s === "NOT_APPLICABLE_EXEMPT" ||
     s === "PROVIDER_TIMEOUT" ||
-    s === "REVIEW NEEDED";
+    s === "REVIEW NEEDED" ||
+    s === "OPEN" ||
+    s === "IN_TRIAGE" ||
+    s === "REMEDIATION_IN_PROGRESS" ||
+    s === "WAIVER_PENDING" ||
+    s === "WAIVED_ACTIVE" ||
+    s === "VERIFICATION_PENDING" ||
+    s === "PENDING" ||
+    s === "HIGH" ||
+    s === "MEDIUM";
 
   const label = (() => {
     if (s === "INDETERMINATE" || s === "REVIEW NEEDED") return "Needs Review";
@@ -121,6 +139,13 @@ export function VerdictPill({
     if (s === "MODELS_UNSUPPORTED_MANUAL_OK") return "Connected";
     if (s === "AUTH_FAILED") return "Invalid Key";
     if (s === "PROVIDER_TIMEOUT") return "Timed Out";
+    if (s === "REMEDIATED_CLOSED") return "Closed Verified";
+    if (s === "WAIVED_ACTIVE") return "Waived (Active)";
+    if (s === "WAIVER_PENDING") return "Waiver Pending";
+    if (s === "REMEDIATION_IN_PROGRESS") return "Remediating";
+    if (s === "VERIFICATION_PENDING") return "Verifying";
+    if (s === "IN_TRIAGE") return "In Triage";
+    if (s === "IPI_THREAT") return "IPI Threat";
     return status;
   })();
 

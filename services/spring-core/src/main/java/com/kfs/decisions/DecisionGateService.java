@@ -1,5 +1,9 @@
 package com.kfs.decisions;
 
+import com.kfs.cases.ExceptionCaseRecord;
+import com.kfs.cases.ExceptionCaseService;
+import com.kfs.cases.WaiverRequestRecord;
+import com.kfs.cases.WaiverService;
 import com.kfs.decisions.DecisionGateRepository.DecisionIdempotencyRow;
 import com.kfs.engine.ast.EvaluationContext;
 import com.kfs.engine.ast.TraceNode;
@@ -26,6 +30,8 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.ObjectMapper;
@@ -70,14 +76,48 @@ public class DecisionGateService {
             UUID auditEventId,
             String chainId,
             int rulesEvaluated,
-            List<RuleEvaluationResult> results
-    ) {}
+            List<RuleEvaluationResult> results,
+            List<String> waivedRuleIds,
+            List<UUID> activeWaiverIds,
+            List<UUID> openedCaseIds
+    ) {
+        public DecisionEvaluateResponse(
+                UUID decisionId,
+                String idempotencyKey,
+                String overallVerdict,
+                boolean replayed,
+                int latencyMs,
+                LocalDate asOfDate,
+                UUID auditEventId,
+                String chainId,
+                int rulesEvaluated,
+                List<RuleEvaluationResult> results
+        ) {
+            this(
+                    decisionId,
+                    idempotencyKey,
+                    overallVerdict,
+                    replayed,
+                    latencyMs,
+                    asOfDate,
+                    auditEventId,
+                    chainId,
+                    rulesEvaluated,
+                    results,
+                    List.of(),
+                    List.of(),
+                    List.of()
+            );
+        }
+    }
 
     private final DecisionGateRepository repository;
     private final RuleLifecycleService ruleLifecycleService;
     private final AuditLedgerService auditLedgerService;
     private final JcsCanonicalizer canonicalizer;
     private final ObjectMapper objectMapper;
+    private final ExceptionCaseService exceptionCaseService;
+    private final WaiverService waiverService;
 
     public DecisionGateService(
             DecisionGateRepository repository,
@@ -86,11 +126,54 @@ public class DecisionGateService {
             JcsCanonicalizer canonicalizer,
             ObjectMapper objectMapper
     ) {
+        this(
+                repository,
+                ruleLifecycleService,
+                auditLedgerService,
+                canonicalizer,
+                objectMapper,
+                (ExceptionCaseService) null,
+                (WaiverService) null
+        );
+    }
+
+    @Autowired
+    public DecisionGateService(
+            DecisionGateRepository repository,
+            RuleLifecycleService ruleLifecycleService,
+            AuditLedgerService auditLedgerService,
+            JcsCanonicalizer canonicalizer,
+            ObjectMapper objectMapper,
+            ObjectProvider<ExceptionCaseService> exceptionCaseServiceProvider,
+            ObjectProvider<WaiverService> waiverServiceProvider
+    ) {
+        this(
+                repository,
+                ruleLifecycleService,
+                auditLedgerService,
+                canonicalizer,
+                objectMapper,
+                exceptionCaseServiceProvider != null ? exceptionCaseServiceProvider.getIfAvailable() : null,
+                waiverServiceProvider != null ? waiverServiceProvider.getIfAvailable() : null
+        );
+    }
+
+    public DecisionGateService(
+            DecisionGateRepository repository,
+            RuleLifecycleService ruleLifecycleService,
+            AuditLedgerService auditLedgerService,
+            JcsCanonicalizer canonicalizer,
+            ObjectMapper objectMapper,
+            ExceptionCaseService exceptionCaseService,
+            WaiverService waiverService
+    ) {
         this.repository = repository;
         this.ruleLifecycleService = ruleLifecycleService;
         this.auditLedgerService = auditLedgerService;
         this.canonicalizer = canonicalizer;
         this.objectMapper = objectMapper;
+        this.exceptionCaseService = exceptionCaseService;
+        this.waiverService = waiverService;
     }
 
     @Transactional
@@ -134,9 +217,51 @@ public class DecisionGateService {
         );
 
         List<RuleEvaluationResult> results = ruleLifecycleService.evaluateAsOf(ctx);
-        String overallVerdict = aggregateOverallVerdict(results, holdOnIndeterminate);
-        int latencyMs = (int) Math.min(Integer.MAX_VALUE, Math.max(0L, (System.nanoTime() - startNanos) / 1_000_000L));
         UUID decisionId = UUID.randomUUID();
+        Set<String> waivedRuleIds = new TreeSet<>();
+        Set<UUID> activeWaiverIds = new java.util.LinkedHashSet<>();
+        Set<UUID> openedCaseIds = new java.util.LinkedHashSet<>();
+
+        List<RuleEvaluationResult> effectiveForAggregation = new java.util.ArrayList<>(results.size());
+        for (RuleEvaluationResult r : results) {
+            Verdict v = extractVerdict(r);
+            String ruleId = r != null ? trimToNull(r.ruleId()) : null;
+            if ((v == Verdict.FAIL || v == Verdict.INDETERMINATE) && ruleId != null) {
+                Optional<WaiverRequestRecord> activeWaiver = waiverService != null
+                        ? waiverService.findActiveWaiverForEvaluation(ruleId, request.companyId())
+                        : Optional.empty();
+                if (activeWaiver.isPresent()) {
+                    waivedRuleIds.add(ruleId);
+                    activeWaiverIds.add(activeWaiver.get().waiverId());
+                    continue;
+                }
+                if (exceptionCaseService != null) {
+                    String summary = "Pre-disbursal gate " + v.name() + " on rule " + ruleId;
+                    ExceptionCaseRecord opened = exceptionCaseService.openOrDeduplicateCase(
+                            "GATE_DECISION",
+                            decisionId,
+                            request.companyId(),
+                            ruleId,
+                            r.versionNum(),
+                            v.name(),
+                            summary
+                    );
+                    openedCaseIds.add(opened.caseId());
+                }
+            }
+            effectiveForAggregation.add(r);
+        }
+
+        String overallVerdict;
+        if (!results.isEmpty() && effectiveForAggregation.isEmpty() && !waivedRuleIds.isEmpty()) {
+            overallVerdict = "PASS";
+        } else {
+            overallVerdict = aggregateOverallVerdict(effectiveForAggregation, holdOnIndeterminate);
+            if ("NOT_APPLICABLE".equals(overallVerdict) && !waivedRuleIds.isEmpty()) {
+                overallVerdict = "PASS";
+            }
+        }
+        int latencyMs = (int) Math.min(Integer.MAX_VALUE, Math.max(0L, (System.nanoTime() - startNanos) / 1_000_000L));
 
         AuditEventRow auditEvent = appendZeroPiiAuditEvent(
                 effectiveChain,
@@ -147,7 +272,10 @@ public class DecisionGateService {
                 overallVerdict,
                 holdOnIndeterminate,
                 requestSha256,
-                results
+                results,
+                waivedRuleIds,
+                activeWaiverIds,
+                openedCaseIds
         );
         UUID auditEventId = auditEvent != null ? auditEvent.eventId() : null;
 
@@ -161,7 +289,10 @@ public class DecisionGateService {
                 auditEventId,
                 effectiveChain,
                 results.size(),
-                results
+                results,
+                List.copyOf(waivedRuleIds),
+                List.copyOf(activeWaiverIds),
+                List.copyOf(openedCaseIds)
         );
         String responseJson = objectMapper.writeValueAsString(freshResponse);
         int responseBytes = responseJson.getBytes(StandardCharsets.UTF_8).length;
@@ -283,7 +414,10 @@ public class DecisionGateService {
                 cached.auditEventId(),
                 cached.chainId(),
                 cached.rulesEvaluated(),
-                cached.results() != null ? cached.results() : List.of()
+                cached.results() != null ? cached.results() : List.of(),
+                cached.waivedRuleIds() != null ? cached.waivedRuleIds() : List.of(),
+                cached.activeWaiverIds() != null ? cached.activeWaiverIds() : List.of(),
+                cached.openedCaseIds() != null ? cached.openedCaseIds() : List.of()
         );
     }
 
@@ -296,7 +430,10 @@ public class DecisionGateService {
             String overallVerdict,
             boolean holdOnIndeterminate,
             String requestSha256,
-            List<RuleEvaluationResult> results
+            List<RuleEvaluationResult> results,
+            Set<String> waivedRuleIds,
+            Set<UUID> activeWaiverIds,
+            Set<UUID> openedCaseIds
     ) {
         Set<String> failedRuleIds = new TreeSet<>();
         Set<String> indeterminateRuleIds = new TreeSet<>();
@@ -328,6 +465,13 @@ public class DecisionGateService {
         extraDetails.put("passedRuleIds", List.copyOf(passedRuleIds));
         extraDetails.put("holdOnIndeterminate", holdOnIndeterminate);
         extraDetails.put("requestSha256", requestSha256);
+        if (waivedRuleIds != null && !waivedRuleIds.isEmpty()) {
+            extraDetails.put("waivedRuleIds", List.copyOf(waivedRuleIds));
+            extraDetails.put("activeWaiverIds", activeWaiverIds.stream().map(UUID::toString).toList());
+        }
+        if (openedCaseIds != null && !openedCaseIds.isEmpty()) {
+            extraDetails.put("openedCaseIds", openedCaseIds.stream().map(UUID::toString).toList());
+        }
 
         return auditLedgerService.appendEvent(
                 chainId,

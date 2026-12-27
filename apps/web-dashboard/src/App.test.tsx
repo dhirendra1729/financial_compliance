@@ -193,8 +193,9 @@ describe("Code-as-Auditor Midnight Transit Enamel Workbench", () => {
       (screen.getByLabelText(/Rule or Regulation Name/i) as HTMLInputElement).value
     ).toBe("State Retail Lending Cap Amendment");
     const dock = screen.getByRole("navigation", { name: "Compliance workspaces" });
-    expect(dock.querySelectorAll("button")).toHaveLength(8);
+    expect(dock.querySelectorAll("button")).toHaveLength(9);
     expect(screen.getByText("Rules & Approval")).toBeInTheDocument();
+    expect(screen.getByText("Exceptions & Waivers")).toBeInTheDocument();
     expect(screen.getByText("Document Checks")).toBeInTheDocument();
     expect(screen.getByText("Spreadsheet Batch")).toBeInTheDocument();
     expect(screen.getByText("Rule Impact")).toBeInTheDocument();
@@ -710,5 +711,152 @@ describe("Code-as-Auditor Midnight Transit Enamel Workbench", () => {
     const uploadHeaders = (uploadReq.init?.headers ?? {}) as Record<string, string>;
     expect(uploadHeaders.Authorization).toBe("Bearer dev-jwt-officer-alpha");
     expect(uploadHeaders["Content-Type"]).toBeUndefined();
+  });
+
+  it("renders Exceptions & Waivers view with non-waivable locks and dual-control waiver approval", async () => {
+    window.location.hash = "#cases";
+    let approved = false;
+    const mockCases = [
+      {
+        caseId: "case-ipi-1",
+        tenantId: "TENANT_ALPHA",
+        originType: "IPI_ALERT",
+        originRefId: "run-1",
+        dedupKey: "IPI:NBFC_1:PDF_IPI_GUARD",
+        companyId: "NBFC_1",
+        ruleId: "PDF_IPI_GUARD",
+        ruleVersionNum: null,
+        verdictOutcome: "IPI_THREAT",
+        severity: "CRITICAL",
+        waivable: false,
+        status: "OPEN",
+        slaDueAt: new Date(Date.now() + 3_600_000).toISOString(),
+        slaBreachedAt: null,
+        assigneeSubject: null,
+        occurrenceCount: 1,
+        summaryText: "Hidden prompt injection detected in KFS PDF",
+        z3RemediationJson: null,
+        remediationEvidenceJson: "[]",
+        externalTicketRefsJson: "[]",
+        verifiedReAuditRefId: null,
+        closedBy: null,
+        closedAt: null,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        lastSeenAt: new Date().toISOString(),
+      },
+      {
+        caseId: "case-apr-2",
+        tenantId: "TENANT_ALPHA",
+        originType: "GATE_DECISION",
+        originRefId: "dec-2",
+        dedupKey: "GATE_DECISION:NBFC_1:IN-RBI-KFS-APR-01",
+        companyId: "NBFC_1",
+        ruleId: "IN-RBI-KFS-APR-01",
+        ruleVersionNum: 1,
+        verdictOutcome: "FAIL",
+        severity: "HIGH",
+        waivable: true,
+        status: "WAIVER_PENDING",
+        slaDueAt: new Date(Date.now() + 72_000_000).toISOString(),
+        slaBreachedAt: null,
+        assigneeSubject: "analyst-alpha",
+        occurrenceCount: 3,
+        summaryText: "Pre-disbursal gate FAIL on rule IN-RBI-KFS-APR-01",
+        z3RemediationJson: null,
+        remediationEvidenceJson: "[]",
+        externalTicketRefsJson: "[]",
+        verifiedReAuditRefId: null,
+        closedBy: null,
+        closedAt: null,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        lastSeenAt: new Date().toISOString(),
+      },
+    ];
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const authRes = handleMockDevAuth(url, init);
+      if (authRes) return authRes;
+      if (url.endsWith("/api/v1/system/health")) {
+        return new Response(JSON.stringify({ springCore: "UP", postgres: "UP" }), { status: 200 });
+      }
+      if (url.includes("/api/v2/cases/case-ipi-1")) {
+        return new Response(
+          JSON.stringify({ exceptionCase: mockCases[0], activity: [], waivers: [] }),
+          { status: 200 }
+        );
+      }
+      if (url.includes("/api/v2/cases/case-apr-2")) {
+        return new Response(
+          JSON.stringify({
+            exceptionCase: {
+              ...mockCases[1],
+              status: approved ? "WAIVED_ACTIVE" : "WAIVER_PENDING",
+            },
+            activity: [
+              {
+                activityId: "act-1",
+                tenantId: "TENANT_ALPHA",
+                caseId: "case-apr-2",
+                eventType: "CASE_OPENED",
+                actorSubject: "analyst-alpha",
+                detailsJson: "{\"occurrenceCount\":3}",
+                createdAt: new Date().toISOString(),
+              },
+            ],
+            waivers: [
+              {
+                waiverId: "waiver-2",
+                tenantId: "TENANT_ALPHA",
+                caseId: "case-apr-2",
+                ruleId: "IN-RBI-KFS-APR-01",
+                scopeKey: "NBFC_1",
+                justification: "Temporary rounding reconciliation window",
+                compensatingControl: "Daily manual APR audit and fee refund reserve",
+                requestedBy: "analyst-alpha",
+                approverSubject: approved ? "approver-alpha" : null,
+                reviewNotes: approved ? "Dual-control verified" : null,
+                status: approved ? "APPROVED" : "PENDING",
+                createdAt: new Date().toISOString(),
+                decidedAt: approved ? new Date().toISOString() : null,
+                expiresAt: new Date(Date.now() + 14 * 86_400_000).toISOString(),
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes("/api/v2/waivers/waiver-2/approve") && init?.method === "POST") {
+        approved = true;
+        return new Response(JSON.stringify({ waiverId: "waiver-2", status: "APPROVED" }), { status: 200 });
+      }
+      if (url.includes("/api/v2/cases")) {
+        return new Response(JSON.stringify(mockCases), { status: 200 });
+      }
+      if (url.includes("/api/v1/privacy/tessera/checkpoint")) {
+        return new Response(JSON.stringify({ origin: "kfs.audit.log", treeSize: 10, rootHashHex: "abcd1234", checkpointText: "" }), { status: 200 });
+      }
+      return new Response(JSON.stringify([]), { status: 200 });
+    });
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getAllByText("PDF_IPI_GUARD").length).toBeGreaterThan(0);
+      expect(screen.getAllByText(/NON-WAIVABLE/i).length).toBeGreaterThan(0);
+      expect(screen.getByText(/Non-waivable hard stop/i)).toBeInTheDocument();
+    });
+
+    // Click the waivable APR case and approve its pending waiver as officer-alpha
+    fireEvent.click(screen.getByText("IN-RBI-KFS-APR-01"));
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /Approve Waiver/i })).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Approve Waiver/i }));
+    await waitFor(() => {
+      expect(approved).toBe(true);
+    });
   });
 });

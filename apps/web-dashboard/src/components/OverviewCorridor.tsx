@@ -5,6 +5,7 @@ import { DARK_PILL_BTN_CLS, type WorkbenchTabId } from "./ui";
 export interface OverviewMetrics {
   activeRulesCount: number;
   reviewQueueCount: number;
+  openCasesCount?: number;
   docExceptionCount: number;
   batchRunCount: number;
   totalDiffChanges: number;
@@ -15,6 +16,7 @@ export interface OverviewMetrics {
 
 const TAB_TITLES: Record<WorkbenchTabId, { title: string; highlight: string }> = {
   rules: { title: "Rules & Approval", highlight: "Approval" },
+  cases: { title: "Exceptions & Waivers", highlight: "Waivers" },
   docs: { title: "Document Checks", highlight: "Document Checks" },
   batches: { title: "Spreadsheet Batch", highlight: "Batch" },
   diff: { title: "Rule Impact & Changes", highlight: "Rule Impact" },

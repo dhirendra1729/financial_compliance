@@ -3,6 +3,8 @@ package com.kfs.batch;
 import com.kfs.batch.BatchComplianceRepository.BatchRunRecord;
 import com.kfs.batch.BatchComplianceRepository.CanonicalRecordChunkRow;
 import com.kfs.batch.BatchComplianceRepository.VerdictExportRow;
+import com.kfs.cases.ExceptionCaseService;
+import com.kfs.cases.ExceptionCaseService.BatchRuleFailureSummary;
 import com.kfs.engine.applicability.RuleApplicabilityEvaluator;
 import com.kfs.engine.applicability.RuleApplicabilityEvaluator.ApplicabilityDecision;
 import com.kfs.engine.ast.EvaluationContext;
@@ -32,6 +34,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.Semaphore;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import tools.jackson.core.type.TypeReference;
@@ -65,6 +69,7 @@ public class BatchComplianceRunner {
     private final SafeCsvExporter safeCsvExporter;
     private final com.kfs.privacy.AuditLedgerService auditLedgerService;
     private final ObjectMapper objectMapper;
+    private final ExceptionCaseService exceptionCaseService;
     private final int chunkSize;
     private final int maxConcurrency;
 
@@ -79,6 +84,33 @@ public class BatchComplianceRunner {
             @Value("${kfs.batch.chunk-size:1000}") int chunkSize,
             @Value("${kfs.batch.max-concurrency:8}") int maxConcurrency
     ) {
+        this(
+                batchRepository,
+                ruleCacheService,
+                applicabilityEvaluator,
+                ruleEvaluator,
+                safeCsvExporter,
+                auditLedgerService,
+                objectMapper,
+                null,
+                chunkSize,
+                maxConcurrency
+        );
+    }
+
+    @Autowired
+    public BatchComplianceRunner(
+            BatchComplianceRepository batchRepository,
+            RuleCacheService ruleCacheService,
+            RuleApplicabilityEvaluator applicabilityEvaluator,
+            RuleEvaluator ruleEvaluator,
+            SafeCsvExporter safeCsvExporter,
+            com.kfs.privacy.AuditLedgerService auditLedgerService,
+            ObjectMapper objectMapper,
+            ObjectProvider<ExceptionCaseService> exceptionCaseServiceProvider,
+            @Value("${kfs.batch.chunk-size:1000}") int chunkSize,
+            @Value("${kfs.batch.max-concurrency:8}") int maxConcurrency
+    ) {
         this.batchRepository = batchRepository;
         this.ruleCacheService = ruleCacheService;
         this.applicabilityEvaluator = applicabilityEvaluator;
@@ -86,6 +118,9 @@ public class BatchComplianceRunner {
         this.safeCsvExporter = safeCsvExporter;
         this.auditLedgerService = auditLedgerService;
         this.objectMapper = objectMapper;
+        this.exceptionCaseService = exceptionCaseServiceProvider != null
+                ? exceptionCaseServiceProvider.getIfAvailable()
+                : null;
         this.chunkSize = Math.max(100, chunkSize);
         this.maxConcurrency = Math.max(1, maxConcurrency);
     }
@@ -102,6 +137,8 @@ public class BatchComplianceRunner {
             for (Verdict v : Verdict.values()) {
                 verdictTotals.put(v, 0L);
             }
+            Map<String, int[]> batchRuleFailures = new LinkedHashMap<>();
+            Map<String, Integer> batchRuleVersions = new LinkedHashMap<>();
 
             UUID lastRecordId = BatchComplianceRepository.ZERO_UUID;
             int evaluatedRecords = 0;
@@ -145,6 +182,13 @@ public class BatchComplianceRunner {
                         for (String[] cols : csvRows) {
                             Verdict v = Verdict.valueOf(cols[7]);
                             verdictTotals.merge(v, 1L, Long::sum);
+                            if (v == Verdict.FAIL || v == Verdict.INDETERMINATE) {
+                                String rid = cols[4];
+                                int[] counts = batchRuleFailures.computeIfAbsent(rid, k -> new int[2]);
+                                if (v == Verdict.FAIL) counts[0]++;
+                                else counts[1]++;
+                                batchRuleVersions.putIfAbsent(rid, Integer.parseInt(cols[5]));
+                            }
                             appendPgCopyCsvLine(copyCsvBuffer, cols);
                         }
                     }
@@ -178,6 +222,16 @@ public class BatchComplianceRunner {
                             "verdictCounts", countsOut
                     )
             );
+
+            if (exceptionCaseService != null && !batchRuleFailures.isEmpty()) {
+                List<BatchRuleFailureSummary> summaries = new ArrayList<>(batchRuleFailures.size());
+                for (Map.Entry<String, int[]> entry : batchRuleFailures.entrySet()) {
+                    String rid = entry.getKey();
+                    int[] fc = entry.getValue();
+                    summaries.add(new BatchRuleFailureSummary(rid, batchRuleVersions.get(rid), fc[0], fc[1]));
+                }
+                exceptionCaseService.openBatchExceptionCases(batchId, batch.companyId(), summaries);
+            }
 
             long elapsedMs = (System.nanoTime() - startNs) / 1_000_000L;
             return new BatchRunSummary(
