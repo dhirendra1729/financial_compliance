@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "India RBI Digital Lending & KFS Fact Schema",
+  "title": "India RBI Digital Lending & KFS 2025 Fact Schema",
   "type": "object",
   "required": [
     "customer_state",
@@ -21,9 +21,19 @@
     "stated_apr_pct": { "type": "number", "minimum": 0 },
     "prepayment_penalty_pct": { "type": "number", "minimum": 0 },
     "cooling_off_days": { "type": "integer", "minimum": 0 },
+    "kfs_validity_days": { "type": "integer", "minimum": 0 },
     "sanction_fees_set": { "type": "array", "items": { "type": "string" } },
     "kfs_fees_set": { "type": "array", "items": { "type": "string" } },
     "explicit_borrower_consent": { "type": "boolean" },
+    "penal_capitalization_absent": { "type": "boolean" },
+    "website_only_penal_ref": { "type": "boolean" },
+    "dlg_portfolio_pct": { "type": "number", "minimum": 0 },
+    "dlg_invocation_days": { "type": "integer", "minimum": 0 },
+    "lsp_unbiased_offer_display": { "type": "boolean" },
+    "cims_dla_id": { "type": "string", "minLength": 2 },
+    "nodal_grievance_officer_contact": { "type": "string", "minLength": 3 },
+    "recovery_clause_disclosed": { "type": "string", "minLength": 1 },
+    "securitisation_disclosure_present": { "type": "string", "minLength": 1 },
     "disbursal_date": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" }
   },
   "additionalProperties": true

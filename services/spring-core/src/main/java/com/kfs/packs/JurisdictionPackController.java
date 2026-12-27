@@ -7,10 +7,15 @@ import com.kfs.packs.JurisdictionPackRepository.FactSchemaRecord;
 import com.kfs.packs.JurisdictionPackRepository.JurisdictionPackRecord;
 import com.kfs.packs.JurisdictionPackRepository.PackSigningKeyRecord;
 import com.kfs.packs.JurisdictionPackRepository.TenantPackSubscriptionRecord;
+import com.kfs.packs.PackFixtureVerifier.FixtureVerificationReport;
+import com.kfs.packs.PackFixtureVerifier.GoldenFixture;
+import com.kfs.packs.PackInstallService.PackInstallResult;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -76,10 +81,29 @@ public class JurisdictionPackController {
 
     public record UpsertSubscriptionRequest(UUID packRowId, boolean enabled) {}
 
+    public record PackFixturesRequest(List<GoldenFixture> fixtures) {}
+
     private final JurisdictionPackRegistryService registryService;
+    private final PackInstallService packInstallService;
 
     public JurisdictionPackController(JurisdictionPackRegistryService registryService) {
+        this(registryService, (PackInstallService) null);
+    }
+
+    @Autowired
+    public JurisdictionPackController(
+            JurisdictionPackRegistryService registryService,
+            ObjectProvider<PackInstallService> packInstallServiceProvider
+    ) {
+        this(registryService, packInstallServiceProvider != null ? packInstallServiceProvider.getIfAvailable() : null);
+    }
+
+    public JurisdictionPackController(
+            JurisdictionPackRegistryService registryService,
+            PackInstallService packInstallService
+    ) {
         this.registryService = registryService;
+        this.packInstallService = packInstallService;
     }
 
     // ---- Signing keys ----
@@ -222,5 +246,29 @@ public class JurisdictionPackController {
             @RequestBody UpdatePackStatusRequest req
     ) {
         return registryService.updatePackStatus(packRowId, req.packStatus());
+    }
+
+    @PostMapping("/{packRowId}/verify-fixtures")
+    @PreAuthorize("hasAnyRole('COMPLIANCE_OFFICER','APPROVER','AUDITOR','ADMIN')")
+    public FixtureVerificationReport verifyPackFixtures(
+            @PathVariable UUID packRowId,
+            @RequestBody(required = false) PackFixturesRequest req
+    ) {
+        if (packInstallService == null) {
+            throw new IllegalStateException("PackInstallService is not configured");
+        }
+        return packInstallService.verifyPackFixtures(packRowId, req != null ? req.fixtures() : List.of());
+    }
+
+    @PostMapping("/{packRowId}/install")
+    @PreAuthorize("hasAnyRole('COMPLIANCE_OFFICER','ADMIN')")
+    public PackInstallResult installPack(
+            @PathVariable UUID packRowId,
+            @RequestBody(required = false) PackFixturesRequest req
+    ) {
+        if (packInstallService == null) {
+            throw new IllegalStateException("PackInstallService is not configured");
+        }
+        return packInstallService.installPack(packRowId, req != null ? req.fixtures() : List.of());
     }
 }

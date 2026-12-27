@@ -1,0 +1,78 @@
+{
+  "pack_id": "IN_RBI_PAPG_COLEND",
+  "pack_version": "1.0.0",
+  "fixtures": [
+    {
+      "fixture_id": "pa-escrow-pass",
+      "target_rule_id": "IN-RBI-PAPG-ESCROW-01",
+      "expected_verdict": "PASS",
+      "context": { "company_id": "PA-1", "company_type": "PA_O", "country_code": "IN", "regulator_code": "RBI" },
+      "facts": { "company_type": "PA_O", "escrow_debit_permitted": true, "settlement_days": 1 }
+    },
+    {
+      "fixture_id": "pa-escrow-fail",
+      "target_rule_id": "IN-RBI-PAPG-ESCROW-01",
+      "expected_verdict": "FAIL",
+      "context": { "company_id": "PA-1", "company_type": "PA_O", "country_code": "IN", "regulator_code": "RBI" },
+      "facts": { "company_type": "PA_O", "escrow_debit_permitted": true, "settlement_days": 4 }
+    },
+    {
+      "fixture_id": "pa-kyc-pass",
+      "target_rule_id": "IN-RBI-PAPG-KYC-02",
+      "expected_verdict": "PASS",
+      "context": { "company_id": "PA-1", "company_type": "PA_CB", "country_code": "IN", "regulator_code": "RBI" },
+      "facts": { "company_type": "PA_CB", "merchant_kyc_pan_verified": "VERIFIED", "merchant_bank_account_verified": "PENNY_DROP_OK", "merchant_aml_screened": "CLEAR" }
+    },
+    {
+      "fixture_id": "pa-kyc-indet",
+      "target_rule_id": "IN-RBI-PAPG-KYC-02",
+      "expected_verdict": "INDETERMINATE",
+      "validate_schema": false,
+      "context": { "company_id": "PA-1", "company_type": "PA_CB", "country_code": "IN", "regulator_code": "RBI" },
+      "facts": { "company_type": "PA_CB", "merchant_kyc_pan_verified": "VERIFIED" }
+    },
+    {
+      "fixture_id": "pa-networth-pass",
+      "target_rule_id": "IN-RBI-PAPG-NETWORTH-03",
+      "expected_verdict": "PASS",
+      "context": { "company_id": "PA-1", "company_type": "PA_P", "country_code": "IN", "regulator_code": "RBI" },
+      "facts": { "company_type": "PA_P", "pa_authorization_active": true, "pa_net_worth_crore": 25.0 }
+    },
+    {
+      "fixture_id": "pa-networth-fail",
+      "target_rule_id": "IN-RBI-PAPG-NETWORTH-03",
+      "expected_verdict": "FAIL",
+      "context": { "company_id": "PA-1", "company_type": "PA_P", "country_code": "IN", "regulator_code": "RBI" },
+      "facts": { "company_type": "PA_P", "pa_authorization_active": true, "pa_net_worth_crore": 10.0 }
+    },
+    {
+      "fixture_id": "colend-pass",
+      "target_rule_id": "IN-RBI-COLEND-SHARE-04",
+      "expected_verdict": "PASS",
+      "context": { "company_id": "NBFC-CL-1", "company_type": "RBI_NBFC", "country_code": "IN", "regulator_code": "RBI" },
+      "facts": { "company_type": "RBI_NBFC", "colender_share_pct": 20.0, "blended_rate_disclosed": true }
+    },
+    {
+      "fixture_id": "colend-fail",
+      "target_rule_id": "IN-RBI-COLEND-SHARE-04",
+      "expected_verdict": "FAIL",
+      "context": { "company_id": "NBFC-CL-1", "company_type": "RBI_NBFC", "country_code": "IN", "regulator_code": "RBI" },
+      "facts": { "company_type": "RBI_NBFC", "colender_share_pct": 10.0, "blended_rate_disclosed": true }
+    },
+    {
+      "fixture_id": "it-outsource-pass",
+      "target_rule_id": "IN-RBI-IT-OUTSOURCE-05",
+      "expected_verdict": "PASS",
+      "context": { "company_id": "BANK-1", "company_type": "RBI_SCHEDULED_BANK", "country_code": "IN", "regulator_code": "RBI" },
+      "facts": { "company_type": "RBI_SCHEDULED_BANK", "vendor_right_to_audit_clause": true, "data_residency_region": "ap-south-1" }
+    },
+    {
+      "fixture_id": "it-outsource-fail-region",
+      "target_rule_id": "IN-RBI-IT-OUTSOURCE-05",
+      "expected_verdict": "FAIL",
+      "context": { "company_id": "BANK-1", "company_type": "RBI_SCHEDULED_BANK", "country_code": "IN", "regulator_code": "RBI" },
+      "facts": { "company_type": "RBI_SCHEDULED_BANK", "vendor_right_to_audit_clause": true, "data_residency_region": "us-east-1" }
+    }
+  ]
+}
+

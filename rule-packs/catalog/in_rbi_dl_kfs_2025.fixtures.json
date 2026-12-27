@@ -1,0 +1,122 @@
+{
+  "pack_id": "IN_RBI_DL_KFS_2025",
+  "pack_version": "1.0.0",
+  "fixtures": [
+    {
+      "fixture_id": "rbi-apr-01-pass",
+      "target_rule_id": "IN-RBI-KFS-APR-01",
+      "expected_verdict": "PASS",
+      "context": { "company_id": "NBFC-1", "company_type": "RBI_NBFC", "country_code": "IN", "regulator_code": "RBI", "currency_code": "INR" },
+      "facts": { "customer_state": "MH", "sanctioned_amount": 20000, "fees_to_re": 400, "fees_third_party_via_re": 0, "epi_amount": 970, "tenure_months": 24, "stated_apr_pct": 17.10 }
+    },
+    {
+      "fixture_id": "rbi-apr-01-fail",
+      "target_rule_id": "IN-RBI-KFS-APR-01",
+      "expected_verdict": "FAIL",
+      "context": { "company_id": "NBFC-1", "company_type": "RBI_NBFC", "country_code": "IN", "regulator_code": "RBI", "currency_code": "INR" },
+      "facts": { "customer_state": "MH", "sanctioned_amount": 20000, "fees_to_re": 400, "fees_third_party_via_re": 0, "epi_amount": 970, "tenure_months": 24, "stated_apr_pct": 12.00 }
+    },
+    {
+      "fixture_id": "rbi-apr-01-indet",
+      "target_rule_id": "IN-RBI-KFS-APR-01",
+      "expected_verdict": "INDETERMINATE",
+      "validate_schema": false,
+      "context": { "company_id": "NBFC-1", "company_type": "RBI_NBFC", "country_code": "IN", "regulator_code": "RBI", "currency_code": "INR" },
+      "facts": { "customer_state": "MH" }
+    },
+    {
+      "fixture_id": "rbi-cooloff-02-pass",
+      "target_rule_id": "IN-RBI-KFS-COOLOFF-02",
+      "expected_verdict": "PASS",
+      "context": { "company_id": "NBFC-1", "company_type": "RBI_NBFC", "country_code": "IN", "regulator_code": "RBI" },
+      "facts": { "customer_state": "MH", "sanctioned_amount": 20000, "epi_amount": 970, "tenure_months": 24, "stated_apr_pct": 17.10, "cooling_off_days": 5, "kfs_validity_days": 3 }
+    },
+    {
+      "fixture_id": "rbi-cooloff-02-fail",
+      "target_rule_id": "IN-RBI-KFS-COOLOFF-02",
+      "expected_verdict": "FAIL",
+      "context": { "company_id": "NBFC-1", "company_type": "RBI_NBFC", "country_code": "IN", "regulator_code": "RBI" },
+      "facts": { "customer_state": "MH", "sanctioned_amount": 20000, "epi_amount": 970, "tenure_months": 24, "stated_apr_pct": 17.10, "cooling_off_days": 1, "kfs_validity_days": 3 }
+    },
+    {
+      "fixture_id": "rbi-cooloff-02-indet",
+      "target_rule_id": "IN-RBI-KFS-COOLOFF-02",
+      "expected_verdict": "INDETERMINATE",
+      "validate_schema": false,
+      "context": { "company_id": "NBFC-1", "company_type": "RBI_NBFC", "country_code": "IN", "regulator_code": "RBI" },
+      "facts": { "customer_state": "MH" }
+    },
+    {
+      "fixture_id": "rbi-fees-03-pass",
+      "target_rule_id": "IN-RBI-KFS-FEES-03",
+      "expected_verdict": "PASS",
+      "context": { "company_id": "NBFC-1", "company_type": "RBI_NBFC", "country_code": "IN", "regulator_code": "RBI" },
+      "facts": { "customer_state": "MH", "sanctioned_amount": 20000, "epi_amount": 970, "tenure_months": 24, "stated_apr_pct": 17.10, "sanction_fees_set": ["processing_fee"], "kfs_fees_set": ["processing_fee"], "explicit_borrower_consent": false, "prepayment_penalty_pct": 0 }
+    },
+    {
+      "fixture_id": "rbi-fees-03-fail",
+      "target_rule_id": "IN-RBI-KFS-FEES-03",
+      "expected_verdict": "FAIL",
+      "context": { "company_id": "NBFC-1", "company_type": "RBI_NBFC", "country_code": "IN", "regulator_code": "RBI" },
+      "facts": { "customer_state": "MH", "sanctioned_amount": 20000, "epi_amount": 970, "tenure_months": 24, "stated_apr_pct": 17.10, "sanction_fees_set": ["processing_fee", "hidden_insurance"], "kfs_fees_set": ["processing_fee"], "explicit_borrower_consent": false, "prepayment_penalty_pct": 0 }
+    },
+    {
+      "fixture_id": "rbi-penal-04-pass",
+      "target_rule_id": "IN-RBI-PENAL-NOCAP-04",
+      "expected_verdict": "PASS",
+      "context": { "company_id": "NBFC-1", "company_type": "RBI_NBFC", "country_code": "IN", "regulator_code": "RBI" },
+      "facts": { "customer_state": "MH", "sanctioned_amount": 20000, "epi_amount": 970, "tenure_months": 24, "stated_apr_pct": 17.10, "penal_capitalization_absent": true, "website_only_penal_ref": false }
+    },
+    {
+      "fixture_id": "rbi-penal-04-fail",
+      "target_rule_id": "IN-RBI-PENAL-NOCAP-04",
+      "expected_verdict": "FAIL",
+      "context": { "company_id": "NBFC-1", "company_type": "RBI_NBFC", "country_code": "IN", "regulator_code": "RBI" },
+      "facts": { "customer_state": "MH", "sanctioned_amount": 20000, "epi_amount": 970, "tenure_months": 24, "stated_apr_pct": 17.10, "penal_capitalization_absent": false, "website_only_penal_ref": false }
+    },
+    {
+      "fixture_id": "rbi-dlg-05-pass",
+      "target_rule_id": "IN-RBI-DLG-CAP-05",
+      "expected_verdict": "PASS",
+      "context": { "company_id": "NBFC-1", "company_type": "RBI_NBFC", "country_code": "IN", "regulator_code": "RBI" },
+      "facts": { "customer_state": "MH", "sanctioned_amount": 20000, "epi_amount": 970, "tenure_months": 24, "stated_apr_pct": 17.10, "dlg_portfolio_pct": 5.0, "dlg_invocation_days": 90 }
+    },
+    {
+      "fixture_id": "rbi-dlg-05-fail",
+      "target_rule_id": "IN-RBI-DLG-CAP-05",
+      "expected_verdict": "FAIL",
+      "context": { "company_id": "NBFC-1", "company_type": "RBI_NBFC", "country_code": "IN", "regulator_code": "RBI" },
+      "facts": { "customer_state": "MH", "sanctioned_amount": 20000, "epi_amount": 970, "tenure_months": 24, "stated_apr_pct": 17.10, "dlg_portfolio_pct": 7.5, "dlg_invocation_days": 90 }
+    },
+    {
+      "fixture_id": "rbi-lsp-06-pass",
+      "target_rule_id": "IN-RBI-LSP-CIMS-06",
+      "expected_verdict": "PASS",
+      "context": { "company_id": "LSP-1", "company_type": "RE_DIGITAL_LENDER", "country_code": "IN", "regulator_code": "RBI" },
+      "facts": { "customer_state": "KA", "sanctioned_amount": 20000, "epi_amount": 970, "tenure_months": 24, "stated_apr_pct": 17.10, "lsp_unbiased_offer_display": true, "cims_dla_id": "CIMS-DLA-2025-0091" }
+    },
+    {
+      "fixture_id": "rbi-lsp-06-fail",
+      "target_rule_id": "IN-RBI-LSP-CIMS-06",
+      "expected_verdict": "FAIL",
+      "context": { "company_id": "LSP-1", "company_type": "RE_DIGITAL_LENDER", "country_code": "IN", "regulator_code": "RBI" },
+      "facts": { "customer_state": "KA", "sanctioned_amount": 20000, "epi_amount": 970, "tenure_months": 24, "stated_apr_pct": 17.10, "lsp_unbiased_offer_display": false, "cims_dla_id": "CIMS-DLA-2025-0091" }
+    },
+    {
+      "fixture_id": "rbi-part2-07-pass",
+      "target_rule_id": "IN-RBI-KFS-PART2-07",
+      "expected_verdict": "PASS",
+      "context": { "company_id": "NBFC-1", "company_type": "RBI_NBFC", "country_code": "IN", "regulator_code": "RBI" },
+      "facts": { "customer_state": "MH", "sanctioned_amount": 20000, "epi_amount": 970, "tenure_months": 24, "stated_apr_pct": 17.10, "nodal_grievance_officer_contact": "gro@nbfc.in", "recovery_clause_disclosed": "Sec 8", "securitisation_disclosure_present": "Disclosed" }
+    },
+    {
+      "fixture_id": "rbi-part2-07-indet",
+      "target_rule_id": "IN-RBI-KFS-PART2-07",
+      "expected_verdict": "INDETERMINATE",
+      "validate_schema": false,
+      "context": { "company_id": "NBFC-1", "company_type": "RBI_NBFC", "country_code": "IN", "regulator_code": "RBI" },
+      "facts": { "customer_state": "MH", "nodal_grievance_officer_contact": "gro@nbfc.in" }
+    }
+  ]
+}
+

@@ -244,7 +244,7 @@ class Phase1PacksIntegrationTest {
                     "IN_RBI_DL_KFS_2025", "1.0.0", "IN", null, "RBI", "INR", "LOCALE-IN",
                     "RBI_NOMINAL_IRR", "ACT_365", LocalDate.of(2025, 11, 28),
                     betaSchema.factSchemaId(), inManifestJcs, inManifestSha,
-                    alphaInPack.signatureBase64(), alphaKeyId, 2
+                    alphaInPack.signatureBase64(), alphaKeyId, alphaInPack.rulesCount()
             )));
 
             // Attempt 2: beta references alpha's fact_schema_id
@@ -252,7 +252,7 @@ class Phase1PacksIntegrationTest {
                     "IN_RBI_DL_KFS_2025", "1.0.0", "IN", null, "RBI", "INR", "LOCALE-IN",
                     "RBI_NOMINAL_IRR", "ACT_365", LocalDate.of(2025, 11, 28),
                     alphaInSchema.factSchemaId(), inManifestJcs, inManifestSha,
-                    inSigByBeta, betaKeyId, 2
+                    inSigByBeta, betaKeyId, alphaInPack.rulesCount()
             )));
         });
 
@@ -351,7 +351,7 @@ class Phase1PacksIntegrationTest {
                     "IN_RBI_DL_KFS_2025", "1.0.1", "IN", null, "RBI", "USD", "LOCALE-IN",
                     "RBI_NOMINAL_IRR", "ACT_365", LocalDate.of(2025, 11, 28),
                     alphaInSchema.factSchemaId(), inManifestJcs, inManifestSha,
-                    alphaInPack.signatureBase64(), alphaKeyId, 2
+                    alphaInPack.signatureBase64(), alphaKeyId, alphaInPack.rulesCount()
             )));
 
             // Expired signing key rejected
@@ -363,7 +363,7 @@ class Phase1PacksIntegrationTest {
                     "IN_RBI_DL_KFS_2025", "1.0.0", "IN", null, "RBI", "INR", "LOCALE-IN",
                     "RBI_NOMINAL_IRR", "ACT_365", LocalDate.of(2025, 11, 28),
                     alphaInSchema.factSchemaId(), inManifestJcs, inManifestSha,
-                    expSig, expKeyId, 2
+                    expSig, expKeyId, alphaInPack.rulesCount()
             )));
 
             // Substituting another visible fact_schema_id (same locale/currency, different SHA-256) with valid signature on original schema fails
@@ -381,7 +381,7 @@ class Phase1PacksIntegrationTest {
                     "IN_RBI_DL_KFS_2025", "1.0.9", "IN", null, "RBI", "INR", "LOCALE-IN",
                     "RBI_NOMINAL_IRR", "ACT_365", LocalDate.of(2025, 11, 28),
                     altInSchema.factSchemaId(), inManifestJcs, inManifestSha,
-                    alphaInPack.signatureBase64(), alphaKeyId, 2
+                    alphaInPack.signatureBase64(), alphaKeyId, alphaInPack.rulesCount()
             )));
 
             // Revoked signing key rejected on registration AND blocks enabling a NEW subscription to a VERIFIED pack
@@ -391,7 +391,7 @@ class Phase1PacksIntegrationTest {
                     "IN_RBI_DL_KFS_2025", "1.0.0", "IN", null, "RBI", "INR", "LOCALE-IN",
                     "RBI_NOMINAL_IRR", "ACT_365", LocalDate.of(2025, 11, 28),
                     alphaInSchema.factSchemaId(), inManifestJcs, inManifestSha,
-                    alphaInPack.signatureBase64(), alphaKeyId, 2
+                    alphaInPack.signatureBase64(), alphaKeyId, alphaInPack.rulesCount()
             )));
             // Delete existing US pack subscription so upsert creates a NEW subscription while pack is still VERIFIED
             TenantPackSubscriptionRecord existingUsSub = registryService.listSubscriptions(50, 0).stream()

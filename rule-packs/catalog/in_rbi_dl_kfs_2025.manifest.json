@@ -9,31 +9,26 @@
   "math_kernel_id": "RBI_NOMINAL_IRR",
   "day_count_convention": "ACT_365",
   "effective_date": "2025-11-28",
-  "fact_schema_sha256": "5040303867fb81933476e19412894972288b0a93df44dd5269cd8d03d7853642",
-  "rules_count": 2,
+  "legal_review_status": "ENGINEERING_DRAFT_PENDING_COUNSEL",
+  "fact_schema_sha256": "c6a66923d0738da8b271e2937d4256a059acddb55bbe4462d05c7a348fc03bc6",
+  "rules_count": 7,
   "rules": [
     {
       "rule_id": "IN-RBI-KFS-APR-01",
       "title": "RBI KFS Reducing-Balance Nominal IRR APR Parity",
       "citation_ref": "RBI (NBFCs - RBC) Directions 2025 Para 29 & Annex B",
+      "issuer": "RBI",
+      "jurisdiction": "IN",
+      "domain_pack": "IN_RBI_DL_KFS_2025",
+      "severity": "CRITICAL",
+      "waivable": false,
+      "source_text": "Every Regulated Entity shall compute and disclose APR in the Key Facts Statement using reducing-balance IRR on net disbursed amount.",
       "applicability_ast": {
         "op": "ALL_OF",
         "nodeId": "in-kfs-app",
         "children": [
-          {
-            "op": "IN_SET",
-            "nodeId": "in-kfs-country",
-            "fieldPath": "country_code",
-            "allowedValues": ["IN"],
-            "negate": false
-          },
-          {
-            "op": "IN_SET",
-            "nodeId": "in-kfs-reg",
-            "fieldPath": "regulator_code",
-            "allowedValues": ["RBI"],
-            "negate": false
-          }
+          { "op": "IN_SET", "nodeId": "in-kfs-country", "fieldPath": "country_code", "allowedValues": ["IN"], "negate": false },
+          { "op": "IN_SET", "nodeId": "in-kfs-reg", "fieldPath": "regulator_code", "allowedValues": ["RBI"], "negate": false }
         ]
       },
       "rule_ast": {
@@ -53,8 +48,14 @@
     },
     {
       "rule_id": "IN-RBI-KFS-COOLOFF-02",
-      "title": "RBI Digital Lending Minimum Cooling-Off Period",
-      "citation_ref": "RBI Digital Lending Directions 2025",
+      "title": "RBI Digital Lending Minimum Cooling-Off & KFS Validity",
+      "citation_ref": "RBI Digital Lending Directions 2025 Para 29",
+      "issuer": "RBI",
+      "jurisdiction": "IN",
+      "domain_pack": "IN_RBI_DL_KFS_2025",
+      "severity": "HIGH",
+      "waivable": false,
+      "source_text": "Borrowers shall receive at least 3 days cooling-off/look-up period to exit without prepayment penalty and at least 3 days KFS validity.",
       "applicability_ast": {
         "op": "IN_SET",
         "nodeId": "in-cooloff-country",
@@ -63,13 +64,149 @@
         "negate": false
       },
       "rule_ast": {
-        "op": "DECIMAL_CMP",
-        "nodeId": "in-cooloff-days",
-        "leftFieldPath": "cooling_off_days",
-        "operator": "GTE",
-        "rightLiteral": 3,
-        "rightFieldPath": null,
-        "tolerance": 0
+        "op": "ALL_OF",
+        "nodeId": "in-cooloff-root",
+        "children": [
+          { "op": "DECIMAL_CMP", "nodeId": "in-cooloff-days", "leftFieldPath": "cooling_off_days", "operator": "GTE", "rightLiteral": 3, "rightFieldPath": null, "tolerance": 0 },
+          { "op": "DECIMAL_CMP", "nodeId": "in-kfs-validity", "leftFieldPath": "kfs_validity_days", "operator": "GTE", "rightLiteral": 3, "rightFieldPath": null, "tolerance": 0 }
+        ]
+      }
+    },
+    {
+      "rule_id": "IN-RBI-KFS-FEES-03",
+      "title": "Undisclosed Sanction Fees & Zero Prepayment Penalty Mandate",
+      "citation_ref": "RBI (NBFCs - RBC) Directions 2025 Para 30 & Para 34(8)-(9)",
+      "issuer": "RBI",
+      "jurisdiction": "IN",
+      "domain_pack": "IN_RBI_DL_KFS_2025",
+      "severity": "CRITICAL",
+      "waivable": false,
+      "source_text": "No undisclosed fee outside the KFS may be charged without explicit borrower consent, and floating individual non-business loans carry zero prepayment penalty.",
+      "applicability_ast": {
+        "op": "IN_SET",
+        "nodeId": "in-fees-reg",
+        "fieldPath": "regulator_code",
+        "allowedValues": ["RBI"],
+        "negate": false
+      },
+      "rule_ast": {
+        "op": "ALL_OF",
+        "nodeId": "in-fees-root",
+        "children": [
+          {
+            "op": "SET_DIFF_EMPTY",
+            "nodeId": "in-fees-diff",
+            "sourceSetField": "sanction_fees_set",
+            "baselineSetField": "kfs_fees_set",
+            "explicitConsentField": "explicit_borrower_consent"
+          },
+          { "op": "DECIMAL_CMP", "nodeId": "in-prepay-zero", "leftFieldPath": "prepayment_penalty_pct", "operator": "EQ", "rightLiteral": 0, "rightFieldPath": null, "tolerance": 0.001 }
+        ]
+      }
+    },
+    {
+      "rule_id": "IN-RBI-PENAL-NOCAP-04",
+      "title": "Penal Charges Non-Capitalization & Upfront Disclosure",
+      "citation_ref": "RBI/2023-24/53 Fair Lending Practice - Penal Charges",
+      "issuer": "RBI",
+      "jurisdiction": "IN",
+      "domain_pack": "IN_RBI_DL_KFS_2025",
+      "severity": "CRITICAL",
+      "waivable": false,
+      "source_text": "Penal charges shall not be capitalized and must be disclosed upfront inside the KFS rather than solely via website reference.",
+      "applicability_ast": {
+        "op": "IN_SET",
+        "nodeId": "in-penal-reg",
+        "fieldPath": "regulator_code",
+        "allowedValues": ["RBI"],
+        "negate": false
+      },
+      "rule_ast": {
+        "op": "ALL_OF",
+        "nodeId": "in-penal-root",
+        "children": [
+          { "op": "IN_SET", "nodeId": "in-penal-nocap", "fieldPath": "penal_capitalization_absent", "allowedValues": ["true"], "negate": false },
+          { "op": "IN_SET", "nodeId": "in-penal-noweb", "fieldPath": "website_only_penal_ref", "allowedValues": ["false"], "negate": false }
+        ]
+      }
+    },
+    {
+      "rule_id": "IN-RBI-DLG-CAP-05",
+      "title": "Default Loss Guarantee 5% Portfolio Cap & 120-Day Invocation Window",
+      "citation_ref": "RBI Digital Lending Directions 2025 - DLG Framework",
+      "issuer": "RBI",
+      "jurisdiction": "IN",
+      "domain_pack": "IN_RBI_DL_KFS_2025",
+      "severity": "CRITICAL",
+      "waivable": false,
+      "source_text": "Total DLG cover shall not exceed 5% of the loan portfolio and must be invoked within a maximum overdue period of 120 days.",
+      "applicability_ast": {
+        "op": "IN_SET",
+        "nodeId": "in-dlg-reg",
+        "fieldPath": "regulator_code",
+        "allowedValues": ["RBI"],
+        "negate": false
+      },
+      "rule_ast": {
+        "op": "ALL_OF",
+        "nodeId": "in-dlg-root",
+        "children": [
+          { "op": "DECIMAL_CMP", "nodeId": "in-dlg-pct", "leftFieldPath": "dlg_portfolio_pct", "operator": "LTE", "rightLiteral": 5.0, "rightFieldPath": null, "tolerance": 0.001 },
+          { "op": "DECIMAL_CMP", "nodeId": "in-dlg-days", "leftFieldPath": "dlg_invocation_days", "operator": "LTE", "rightLiteral": 120, "rightFieldPath": null, "tolerance": 0 }
+        ]
+      }
+    },
+    {
+      "rule_id": "IN-RBI-LSP-CIMS-06",
+      "title": "Unbiased LSP Multi-Lender Display & CIMS DLA Registration",
+      "citation_ref": "RBI Digital Lending Directions 2025 - LSP & CIMS DLA Directory",
+      "issuer": "RBI",
+      "jurisdiction": "IN",
+      "domain_pack": "IN_RBI_DL_KFS_2025",
+      "severity": "HIGH",
+      "waivable": true,
+      "source_text": "Multi-lender LSP views must present loan offers without dark-pattern bias and Digital Lending Apps must carry a registered CIMS DLA identifier.",
+      "applicability_ast": {
+        "op": "IN_SET",
+        "nodeId": "in-lsp-reg",
+        "fieldPath": "regulator_code",
+        "allowedValues": ["RBI"],
+        "negate": false
+      },
+      "rule_ast": {
+        "op": "ALL_OF",
+        "nodeId": "in-lsp-root",
+        "children": [
+          { "op": "IN_SET", "nodeId": "in-lsp-unbiased", "fieldPath": "lsp_unbiased_offer_display", "allowedValues": ["true"], "negate": false },
+          { "op": "PRESENT", "nodeId": "in-cims-dla", "fieldPath": "cims_dla_id" }
+        ]
+      }
+    },
+    {
+      "rule_id": "IN-RBI-KFS-PART2-07",
+      "title": "KFS Part 2 Grievance Officer, Recovery & Securitisation Disclosures",
+      "citation_ref": "RBI (NBFCs - RBC) Directions 2025 Annex I Part 2",
+      "issuer": "RBI",
+      "jurisdiction": "IN",
+      "domain_pack": "IN_RBI_DL_KFS_2025",
+      "severity": "HIGH",
+      "waivable": true,
+      "source_text": "KFS Part 2 shall state nodal grievance redressal officer contact details, recovery agent engagement clause, and securitisation/transfer disclosure.",
+      "applicability_ast": {
+        "op": "IN_SET",
+        "nodeId": "in-p2-reg",
+        "fieldPath": "regulator_code",
+        "allowedValues": ["RBI"],
+        "negate": false
+      },
+      "rule_ast": {
+        "op": "ALL_OF",
+        "nodeId": "in-p2-root",
+        "children": [
+          { "op": "PRESENT", "nodeId": "in-p2-nodal", "fieldPath": "nodal_grievance_officer_contact" },
+          { "op": "PRESENT", "nodeId": "in-p2-recovery", "fieldPath": "recovery_clause_disclosed" },
+          { "op": "PRESENT", "nodeId": "in-p2-sec", "fieldPath": "securitisation_disclosure_present" }
+        ]
       }
     }
   ]

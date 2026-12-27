@@ -1,0 +1,149 @@
+{
+  "pack_id": "IN_RBI_PAPG_COLEND",
+  "pack_version": "1.0.0",
+  "country_code": "IN",
+  "subdivision_code": null,
+  "regulator_code": "RBI",
+  "currency_code": "INR",
+  "locale_profile": "LOCALE-IN",
+  "math_kernel_id": "RBI_NOMINAL_IRR",
+  "day_count_convention": "ACT_365",
+  "effective_date": "2025-09-15",
+  "legal_review_status": "ENGINEERING_DRAFT_PENDING_COUNSEL",
+  "fact_schema_sha256": "75f73a56f574759647112f803b57d4848700305dcba2d14b757b5e999c8b398f",
+  "rules_count": 5,
+  "rules": [
+    {
+      "rule_id": "IN-RBI-PAPG-ESCROW-01",
+      "title": "PA Permitted Escrow Debits & T+1 Settlement Window",
+      "citation_ref": "RBI Consolidated Master Direction on Payment Aggregators 2025",
+      "issuer": "RBI",
+      "jurisdiction": "IN",
+      "domain_pack": "IN_RBI_PAPG_COLEND",
+      "severity": "CRITICAL",
+      "waivable": false,
+      "source_text": "Payment Aggregators shall restrict escrow account debits strictly to permitted settlement purposes and settle eligible balances within T+1.",
+      "applicability_ast": {
+        "op": "IN_SET",
+        "nodeId": "pa-esc-app",
+        "fieldPath": "company_type",
+        "allowedValues": ["PA_O", "PA_P", "PA_CB", "PAYMENT_AGGREGATOR"],
+        "negate": false
+      },
+      "rule_ast": {
+        "op": "ALL_OF",
+        "nodeId": "pa-esc-root",
+        "children": [
+          { "op": "IN_SET", "nodeId": "pa-esc-perm", "fieldPath": "escrow_debit_permitted", "allowedValues": ["true"], "negate": false },
+          { "op": "DECIMAL_CMP", "nodeId": "pa-esc-t1", "leftFieldPath": "settlement_days", "operator": "LTE", "rightLiteral": 1, "rightFieldPath": null, "tolerance": 0 }
+        ]
+      }
+    },
+    {
+      "rule_id": "IN-RBI-PAPG-KYC-02",
+      "title": "Merchant Onboarding KYC & PMLA Packet Completeness",
+      "citation_ref": "RBI PA Master Direction 2025 & Master Direction - KYC",
+      "issuer": "RBI",
+      "jurisdiction": "IN",
+      "domain_pack": "IN_RBI_PAPG_COLEND",
+      "severity": "CRITICAL",
+      "waivable": false,
+      "source_text": "Every onboarded merchant packet must verify PAN/entity KYC, bank account ownership, and AML/sanctions screening before settlement.",
+      "applicability_ast": {
+        "op": "IN_SET",
+        "nodeId": "pa-kyc-app",
+        "fieldPath": "company_type",
+        "allowedValues": ["PA_O", "PA_P", "PA_CB", "PAYMENT_AGGREGATOR"],
+        "negate": false
+      },
+      "rule_ast": {
+        "op": "ALL_OF",
+        "nodeId": "pa-kyc-root",
+        "children": [
+          { "op": "PRESENT", "nodeId": "pa-kyc-pan", "fieldPath": "merchant_kyc_pan_verified" },
+          { "op": "PRESENT", "nodeId": "pa-kyc-bank", "fieldPath": "merchant_bank_account_verified" },
+          { "op": "PRESENT", "nodeId": "pa-kyc-aml", "fieldPath": "merchant_aml_screened" }
+        ]
+      }
+    },
+    {
+      "rule_id": "IN-RBI-PAPG-NETWORTH-03",
+      "title": "Payment Aggregator Minimum Net Worth (INR 15Cr) & Active Authorization",
+      "citation_ref": "RBI PA Master Direction 2025 - Capital Requirements",
+      "issuer": "RBI",
+      "jurisdiction": "IN",
+      "domain_pack": "IN_RBI_PAPG_COLEND",
+      "severity": "CRITICAL",
+      "waivable": false,
+      "source_text": "Licensed Payment Aggregators shall hold active RBI authorization and maintain at least INR 15 crore minimum net worth.",
+      "applicability_ast": {
+        "op": "IN_SET",
+        "nodeId": "pa-nw-app",
+        "fieldPath": "company_type",
+        "allowedValues": ["PA_O", "PA_P", "PA_CB", "PAYMENT_AGGREGATOR"],
+        "negate": false
+      },
+      "rule_ast": {
+        "op": "ALL_OF",
+        "nodeId": "pa-nw-root",
+        "children": [
+          { "op": "IN_SET", "nodeId": "pa-auth", "fieldPath": "pa_authorization_active", "allowedValues": ["true"], "negate": false },
+          { "op": "DECIMAL_CMP", "nodeId": "pa-nw-min", "leftFieldPath": "pa_net_worth_crore", "operator": "GTE", "rightLiteral": 15, "rightFieldPath": null, "tolerance": 0 }
+        ]
+      }
+    },
+    {
+      "rule_id": "IN-RBI-COLEND-SHARE-04",
+      "title": "Co-Lending Minimum 20% Partner Share & Blended Rate Disclosure",
+      "citation_ref": "RBI Co-Lending Model Guidelines (CLM)",
+      "issuer": "RBI",
+      "jurisdiction": "IN",
+      "domain_pack": "IN_RBI_PAPG_COLEND",
+      "severity": "HIGH",
+      "waivable": false,
+      "source_text": "Under RBI CLM, the originating NBFC partner shall retain at least 20% share of each loan and disclose the all-inclusive blended interest rate.",
+      "applicability_ast": {
+        "op": "IN_SET",
+        "nodeId": "cl-app",
+        "fieldPath": "company_type",
+        "allowedValues": ["RBI_NBFC", "CO_LENDING_PARTNER", "RBI_SCHEDULED_BANK"],
+        "negate": false
+      },
+      "rule_ast": {
+        "op": "ALL_OF",
+        "nodeId": "cl-root",
+        "children": [
+          { "op": "DECIMAL_CMP", "nodeId": "cl-share", "leftFieldPath": "colender_share_pct", "operator": "GTE", "rightLiteral": 20, "rightFieldPath": null, "tolerance": 0 },
+          { "op": "IN_SET", "nodeId": "cl-blend", "fieldPath": "blended_rate_disclosed", "allowedValues": ["true"], "negate": false }
+        ]
+      }
+    },
+    {
+      "rule_id": "IN-RBI-IT-OUTSOURCE-05",
+      "title": "IT Outsourcing Right-to-Audit Clause & India Data Residency",
+      "citation_ref": "RBI Master Direction on Outsourcing of IT Services 2023",
+      "issuer": "RBI",
+      "jurisdiction": "IN",
+      "domain_pack": "IN_RBI_PAPG_COLEND",
+      "severity": "CRITICAL",
+      "waivable": false,
+      "source_text": "Material IT outsourcing agreements must grant RBI and Regulated Entity Right-to-Audit and pin regulated data within India regions.",
+      "applicability_ast": {
+        "op": "IN_SET",
+        "nodeId": "it-app",
+        "fieldPath": "company_type",
+        "allowedValues": ["PA_O", "PA_P", "PA_CB", "PAYMENT_AGGREGATOR", "RBI_NBFC", "RBI_SCHEDULED_BANK"],
+        "negate": false
+      },
+      "rule_ast": {
+        "op": "ALL_OF",
+        "nodeId": "it-root",
+        "children": [
+          { "op": "IN_SET", "nodeId": "it-rta", "fieldPath": "vendor_right_to_audit_clause", "allowedValues": ["true"], "negate": false },
+          { "op": "IN_SET", "nodeId": "it-res", "fieldPath": "data_residency_region", "allowedValues": ["ap-south-1", "ap-south-2", "IN"], "negate": false }
+        ]
+      }
+    }
+  ]
+}
+

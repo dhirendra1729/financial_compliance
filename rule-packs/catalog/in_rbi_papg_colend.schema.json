@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "India RBI Consolidated PA-PG, Co-Lending & IT Outsourcing Fact Schema",
+  "type": "object",
+  "required": [
+    "company_type"
+  ],
+  "properties": {
+    "company_type": { "type": "string", "minLength": 2 },
+    "escrow_debit_permitted": { "type": "boolean" },
+    "settlement_days": { "type": "integer", "minimum": 0 },
+    "merchant_kyc_pan_verified": { "type": "string", "minLength": 1 },
+    "merchant_bank_account_verified": { "type": "string", "minLength": 1 },
+    "merchant_aml_screened": { "type": "string", "minLength": 1 },
+    "pa_net_worth_crore": { "type": "number", "minimum": 0 },
+    "pa_authorization_active": { "type": "boolean" },
+    "colender_share_pct": { "type": "number", "minimum": 0, "maximum": 100 },
+    "blended_rate_disclosed": { "type": "boolean" },
+    "vendor_right_to_audit_clause": { "type": "boolean" },
+    "data_residency_region": { "type": "string", "minLength": 2 }
+  },
+  "additionalProperties": true
+}
+

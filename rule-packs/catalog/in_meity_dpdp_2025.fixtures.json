@@ -1,0 +1,99 @@
+{
+  "pack_id": "IN_MEITY_DPDP_2025",
+  "pack_version": "1.0.0",
+  "fixtures": [
+    {
+      "fixture_id": "dpdp-consent-pass",
+      "target_rule_id": "IN-DPDP-CONSENT-01",
+      "expected_verdict": "PASS",
+      "context": { "company_id": "FIN-1", "company_type": "RBI_NBFC", "country_code": "IN", "regulator_code": "MEITY" },
+      "facts": { "company_type": "RBI_NBFC", "consent_itemized": true, "consent_bundled_checkbox": false, "consent_withdrawal_link_present": "https://nbfc.in/consent-withdraw" }
+    },
+    {
+      "fixture_id": "dpdp-consent-fail-bundled",
+      "target_rule_id": "IN-DPDP-CONSENT-01",
+      "expected_verdict": "FAIL",
+      "context": { "company_id": "FIN-1", "company_type": "RBI_NBFC", "country_code": "IN", "regulator_code": "MEITY" },
+      "facts": { "company_type": "RBI_NBFC", "consent_itemized": true, "consent_bundled_checkbox": true, "consent_withdrawal_link_present": "https://nbfc.in/consent-withdraw" }
+    },
+    {
+      "fixture_id": "dpdp-minor-pass",
+      "target_rule_id": "IN-DPDP-CHILD-02",
+      "expected_verdict": "PASS",
+      "context": { "company_id": "FIN-1", "company_type": "RBI_NBFC", "country_code": "IN", "regulator_code": "MEITY" },
+      "facts": { "company_type": "RBI_NBFC", "data_principal_age_years": 15, "verifiable_parental_consent": true, "behavioural_tracking_disabled": true }
+    },
+    {
+      "fixture_id": "dpdp-minor-fail",
+      "target_rule_id": "IN-DPDP-CHILD-02",
+      "expected_verdict": "FAIL",
+      "context": { "company_id": "FIN-1", "company_type": "RBI_NBFC", "country_code": "IN", "regulator_code": "MEITY" },
+      "facts": { "company_type": "RBI_NBFC", "data_principal_age_years": 15, "verifiable_parental_consent": false, "behavioural_tracking_disabled": true }
+    },
+    {
+      "fixture_id": "dpdp-adult-out-of-scope",
+      "target_rule_id": "IN-DPDP-CHILD-02",
+      "expected_verdict": "NOT_APPLICABLE_OUT_OF_SCOPE",
+      "context": { "company_id": "FIN-1", "company_type": "RBI_NBFC", "country_code": "IN", "regulator_code": "MEITY" },
+      "facts": { "company_type": "RBI_NBFC", "data_principal_age_years": 28 }
+    },
+    {
+      "fixture_id": "dpdp-breach-pass",
+      "target_rule_id": "IN-DPDP-BREACH-SLA-03",
+      "expected_verdict": "PASS",
+      "context": { "company_id": "FIN-1", "company_type": "RBI_NBFC", "country_code": "IN", "regulator_code": "MEITY" },
+      "facts": { "company_type": "RBI_NBFC", "certin_breach_report_hours": 4.5, "dpbi_breach_report_hours": 48 }
+    },
+    {
+      "fixture_id": "dpdp-breach-fail-certin",
+      "target_rule_id": "IN-DPDP-BREACH-SLA-03",
+      "expected_verdict": "FAIL",
+      "context": { "company_id": "FIN-1", "company_type": "RBI_NBFC", "country_code": "IN", "regulator_code": "MEITY" },
+      "facts": { "company_type": "RBI_NBFC", "certin_breach_report_hours": 10, "dpbi_breach_report_hours": 48 }
+    },
+    {
+      "fixture_id": "dpdp-erasure-exempt-pmla-hold",
+      "target_rule_id": "IN-DPDP-ERASURE-S12-04",
+      "expected_verdict": "NOT_APPLICABLE_EXEMPT",
+      "context": { "company_id": "FIN-1", "company_type": "RBI_NBFC", "country_code": "IN", "regulator_code": "MEITY" },
+      "facts": { "company_type": "RBI_NBFC", "erasure_requested": true, "pmla_retention_hold_active": true, "dek_crypto_shredded": false }
+    },
+    {
+      "fixture_id": "dpdp-erasure-pass-no-hold",
+      "target_rule_id": "IN-DPDP-ERASURE-S12-04",
+      "expected_verdict": "PASS",
+      "context": { "company_id": "FIN-1", "company_type": "RBI_NBFC", "country_code": "IN", "regulator_code": "MEITY" },
+      "facts": { "company_type": "RBI_NBFC", "erasure_requested": true, "pmla_retention_hold_active": false, "dek_crypto_shredded": true }
+    },
+    {
+      "fixture_id": "dpdp-erasure-fail-not-shredded",
+      "target_rule_id": "IN-DPDP-ERASURE-S12-04",
+      "expected_verdict": "FAIL",
+      "context": { "company_id": "FIN-1", "company_type": "RBI_NBFC", "country_code": "IN", "regulator_code": "MEITY" },
+      "facts": { "company_type": "RBI_NBFC", "erasure_requested": true, "pmla_retention_hold_active": false, "dek_crypto_shredded": false }
+    },
+    {
+      "fixture_id": "dpdp-erasure-indet-missing-shred-status",
+      "target_rule_id": "IN-DPDP-ERASURE-S12-04",
+      "expected_verdict": "INDETERMINATE",
+      "validate_schema": false,
+      "context": { "company_id": "FIN-1", "company_type": "RBI_NBFC", "country_code": "IN", "regulator_code": "MEITY" },
+      "facts": { "company_type": "RBI_NBFC", "erasure_requested": true, "pmla_retention_hold_active": false }
+    },
+    {
+      "fixture_id": "pmla-retention-pass",
+      "target_rule_id": "IN-PMLA-RETENTION-5YR-05",
+      "expected_verdict": "PASS",
+      "context": { "company_id": "FIN-1", "company_type": "RBI_NBFC", "country_code": "IN", "regulator_code": "RBI" },
+      "facts": { "company_type": "RBI_NBFC", "retention_years_configured": 5 }
+    },
+    {
+      "fixture_id": "pmla-retention-fail",
+      "target_rule_id": "IN-PMLA-RETENTION-5YR-05",
+      "expected_verdict": "FAIL",
+      "context": { "company_id": "FIN-1", "company_type": "RBI_NBFC", "country_code": "IN", "regulator_code": "RBI" },
+      "facts": { "company_type": "RBI_NBFC", "retention_years_configured": 2 }
+    }
+  ]
+}
+

@@ -197,16 +197,47 @@ public class RuleLifecycleService {
 
     @Transactional
     public RuleVersionRecord submitReviewPendingDraft(ManualDraftCommand cmd, String createdByOverride) {
+        return submitReviewPendingDraftInternal(cmd, createdByOverride, null, null);
+    }
+
+    @Transactional
+    public RuleVersionRecord submitReviewPendingDraftWithGovernance(
+            ManualDraftCommand cmd,
+            String createdByOverride,
+            String severity,
+            boolean waivable
+    ) {
+        return submitReviewPendingDraftInternal(cmd, createdByOverride, severity, waivable);
+    }
+
+    private RuleVersionRecord submitReviewPendingDraftInternal(
+            ManualDraftCommand cmd,
+            String createdByOverride,
+            String severity,
+            Boolean waivable
+    ) {
         ruleCacheService.parseAst(cmd.applicabilityAstJson());
         ruleCacheService.parseAst(cmd.ruleAstJson());
 
-        ruleRepository.upsertRuleHeader(
-                cmd.ruleId(),
-                cmd.issuer(),
-                cmd.jurisdiction(),
-                cmd.domainPack(),
-                cmd.title()
-        );
+        if (severity != null && waivable != null) {
+            ruleRepository.upsertRuleHeader(
+                    cmd.ruleId(),
+                    cmd.issuer(),
+                    cmd.jurisdiction(),
+                    cmd.domainPack(),
+                    cmd.title(),
+                    severity,
+                    waivable
+            );
+        } else {
+            ruleRepository.upsertRuleHeader(
+                    cmd.ruleId(),
+                    cmd.issuer(),
+                    cmd.jurisdiction(),
+                    cmd.domainPack(),
+                    cmd.title()
+            );
+        }
         int nextVer = ruleRepository.nextVersionNum(cmd.ruleId());
         String sha = sha256Hex(cmd.ruleAstJson());
         String createdBy = (createdByOverride != null && !createdByOverride.isBlank())

@@ -30,6 +30,32 @@ public class RuleRepository {
                 """, ruleId, issuer, jurisdiction, domainPack, title);
     }
 
+    public void upsertRuleHeader(
+            String ruleId,
+            String issuer,
+            String jurisdiction,
+            String domainPack,
+            String title,
+            String severity,
+            boolean waivable
+    ) {
+        String safeSeverity = switch (severity != null ? severity.trim().toUpperCase() : "HIGH") {
+            case "CRITICAL", "HIGH", "MEDIUM", "LOW" -> severity.trim().toUpperCase();
+            default -> throw new IllegalArgumentException("Invalid rule severity: " + severity);
+        };
+        jdbc.update("""
+                INSERT INTO compliance.rules (rule_id, issuer, jurisdiction, domain_pack, title, severity, waivable)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (rule_id) DO UPDATE
+                SET issuer = EXCLUDED.issuer,
+                    jurisdiction = EXCLUDED.jurisdiction,
+                    domain_pack = EXCLUDED.domain_pack,
+                    title = EXCLUDED.title,
+                    severity = EXCLUDED.severity,
+                    waivable = EXCLUDED.waivable
+                """, ruleId, issuer, jurisdiction, domainPack, title, safeSeverity, waivable);
+    }
+
     public int nextVersionNum(String ruleId) {
         Integer max = jdbc.queryForObject(
                 "SELECT COALESCE(MAX(version_num), 0) FROM compliance.rule_versions WHERE rule_id = ?",

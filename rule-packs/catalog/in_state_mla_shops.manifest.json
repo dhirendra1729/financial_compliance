@@ -1,0 +1,183 @@
+{
+  "pack_id": "IN_STATE_MLA_SHOPS",
+  "pack_version": "1.0.0",
+  "country_code": "IN",
+  "subdivision_code": null,
+  "regulator_code": "STATE_GOVT",
+  "currency_code": "INR",
+  "locale_profile": "LOCALE-IN",
+  "math_kernel_id": "RBI_NOMINAL_IRR",
+  "day_count_convention": "ACT_365",
+  "effective_date": "2025-01-01",
+  "legal_review_status": "ENGINEERING_DRAFT_PENDING_COUNSEL",
+  "fact_schema_sha256": "4519185c5c17819dcea4f8781dd8ac664ef066e31afb77a0173a836a6eaee7e4",
+  "rules_count": 6,
+  "rules": [
+    {
+      "rule_id": "IN-MH-MLA-2014-01",
+      "title": "Maharashtra Money-Lending Act Licence, 18% Cap & No Compounding",
+      "citation_ref": "Maharashtra Money-Lending (Regulation) Act, 2014 s.2(14), s.4, s.31; Nedumpilli (2022)",
+      "issuer": "GOVT_MAHARASHTRA",
+      "jurisdiction": "IN-MH",
+      "domain_pack": "IN_STATE_MLA_SHOPS",
+      "severity": "CRITICAL",
+      "waivable": false,
+      "source_text": "Non-RBI lenders in Maharashtra require a valid licence, cannot charge compound interest, and cannot exceed 18% unsecured APR.",
+      "applicability_ast": {
+        "op": "EXCEPTION_GUARD",
+        "nodeId": "mh-mla-app",
+        "applicableCondition": { "op": "IN_SET", "nodeId": "mh-st", "fieldPath": "target_state", "allowedValues": ["MH"], "negate": false },
+        "unlessException": { "op": "IN_SET", "nodeId": "mh-rbi-ex", "fieldPath": "company_type", "allowedValues": ["RBI_NBFC", "RBI_SCHEDULED_BANK"], "negate": false },
+        "effectOnException": "NOT_APPLICABLE_EXEMPT",
+        "complianceCondition": { "op": "IN_SET", "nodeId": "mh-cov", "fieldPath": "company_type", "allowedValues": ["STATE_LENDER", "PROPRIETORSHIP_LENDER", "MICROFINANCE_NGO"], "negate": false }
+      },
+      "rule_ast": {
+        "op": "ALL_OF",
+        "nodeId": "mh-mla-root",
+        "children": [
+          { "op": "IN_SET", "nodeId": "mh-lic", "fieldPath": "state_licence_valid", "allowedValues": ["true"], "negate": false },
+          { "op": "IN_SET", "nodeId": "mh-nc", "fieldPath": "compound_interest_charged", "allowedValues": ["false"], "negate": false },
+          { "op": "DECIMAL_CMP", "nodeId": "mh-cap", "leftFieldPath": "stated_apr_pct", "operator": "LTE", "rightLiteral": 18.0, "rightFieldPath": null, "tolerance": 0.01 }
+        ]
+      }
+    },
+    {
+      "rule_id": "IN-MH-SHOPS-2017-02",
+      "title": "Maharashtra Shops & Establishments 60-Day Registration & 9h Work Limit",
+      "citation_ref": "Maharashtra Shops and Establishments Act, 2017 s.6, s.12",
+      "issuer": "GOVT_MAHARASHTRA",
+      "jurisdiction": "IN-MH",
+      "domain_pack": "IN_STATE_MLA_SHOPS",
+      "severity": "MEDIUM",
+      "waivable": true,
+      "source_text": "Commercial establishments in Maharashtra with 10+ adult workers must apply for registration within 60 days and cap daily hours at 9.",
+      "applicability_ast": {
+        "op": "ALL_OF",
+        "nodeId": "mh-sh-app",
+        "children": [
+          { "op": "IN_SET", "nodeId": "mh-sh-st", "fieldPath": "target_state", "allowedValues": ["MH"], "negate": false },
+          { "op": "DECIMAL_CMP", "nodeId": "mh-sh-wk", "leftFieldPath": "adult_worker_count", "operator": "GTE", "rightLiteral": 10, "rightFieldPath": null, "tolerance": 0 }
+        ]
+      },
+      "rule_ast": {
+        "op": "ALL_OF",
+        "nodeId": "mh-sh-root",
+        "children": [
+          { "op": "DATE_WITHIN_DAYS", "nodeId": "mh-sh-60d", "laterFieldPath": "registration_application_date", "earlierFieldPath": "commencement_date", "minDays": 0, "maxDays": 60 },
+          { "op": "DECIMAL_CMP", "nodeId": "mh-sh-9h", "leftFieldPath": "daily_work_hours", "operator": "LTE", "rightLiteral": 9.0, "rightFieldPath": null, "tolerance": 0 }
+        ]
+      }
+    },
+    {
+      "rule_id": "IN-KA-MLA-1961-03",
+      "title": "Karnataka Money-Lenders Act Licence & 16% Unsecured Ceiling",
+      "citation_ref": "Karnataka Money-Lenders Act, 1961 s.5, s.28",
+      "issuer": "GOVT_KARNATAKA",
+      "jurisdiction": "IN-KA",
+      "domain_pack": "IN_STATE_MLA_SHOPS",
+      "severity": "CRITICAL",
+      "waivable": false,
+      "source_text": "Non-RBI lenders in Karnataka require a valid licence and must not exceed the 16% unsecured interest ceiling.",
+      "applicability_ast": {
+        "op": "EXCEPTION_GUARD",
+        "nodeId": "ka-mla-app",
+        "applicableCondition": { "op": "IN_SET", "nodeId": "ka-st", "fieldPath": "target_state", "allowedValues": ["KA"], "negate": false },
+        "unlessException": { "op": "IN_SET", "nodeId": "ka-rbi-ex", "fieldPath": "company_type", "allowedValues": ["RBI_NBFC", "RBI_SCHEDULED_BANK"], "negate": false },
+        "effectOnException": "NOT_APPLICABLE_EXEMPT",
+        "complianceCondition": { "op": "IN_SET", "nodeId": "ka-cov", "fieldPath": "company_type", "allowedValues": ["STATE_LENDER", "PROPRIETORSHIP_LENDER", "MICROFINANCE_NGO"], "negate": false }
+      },
+      "rule_ast": {
+        "op": "ALL_OF",
+        "nodeId": "ka-mla-root",
+        "children": [
+          { "op": "IN_SET", "nodeId": "ka-lic", "fieldPath": "state_licence_valid", "allowedValues": ["true"], "negate": false },
+          { "op": "DECIMAL_CMP", "nodeId": "ka-cap", "leftFieldPath": "stated_apr_pct", "operator": "LTE", "rightLiteral": 16.0, "rightFieldPath": null, "tolerance": 0.01 }
+        ]
+      }
+    },
+    {
+      "rule_id": "IN-TN-PCEI-2003-04",
+      "title": "Tamil Nadu Prohibition of Charging Exorbitant Interest (12% Simple Ceiling)",
+      "citation_ref": "Tamil Nadu Prohibition of Charging Exorbitant Interest Act, 2003 s.3",
+      "issuer": "GOVT_TAMIL_NADU",
+      "jurisdiction": "IN-TN",
+      "domain_pack": "IN_STATE_MLA_SHOPS",
+      "severity": "CRITICAL",
+      "waivable": false,
+      "source_text": "Non-RBI lenders in Tamil Nadu require a valid licence and must not exceed 12% simple annual interest on unsecured loans.",
+      "applicability_ast": {
+        "op": "EXCEPTION_GUARD",
+        "nodeId": "tn-mla-app",
+        "applicableCondition": { "op": "IN_SET", "nodeId": "tn-st", "fieldPath": "target_state", "allowedValues": ["TN"], "negate": false },
+        "unlessException": { "op": "IN_SET", "nodeId": "tn-rbi-ex", "fieldPath": "company_type", "allowedValues": ["RBI_NBFC", "RBI_SCHEDULED_BANK"], "negate": false },
+        "effectOnException": "NOT_APPLICABLE_EXEMPT",
+        "complianceCondition": { "op": "IN_SET", "nodeId": "tn-cov", "fieldPath": "company_type", "allowedValues": ["STATE_LENDER", "PROPRIETORSHIP_LENDER", "MICROFINANCE_NGO"], "negate": false }
+      },
+      "rule_ast": {
+        "op": "ALL_OF",
+        "nodeId": "tn-mla-root",
+        "children": [
+          { "op": "IN_SET", "nodeId": "tn-lic", "fieldPath": "state_licence_valid", "allowedValues": ["true"], "negate": false },
+          { "op": "IN_SET", "nodeId": "tn-nc", "fieldPath": "compound_interest_charged", "allowedValues": ["false"], "negate": false },
+          { "op": "DECIMAL_CMP", "nodeId": "tn-cap", "leftFieldPath": "stated_apr_pct", "operator": "LTE", "rightLiteral": 12.0, "rightFieldPath": null, "tolerance": 0.01 }
+        ]
+      }
+    },
+    {
+      "rule_id": "IN-DL-MLA-1938-05",
+      "title": "Delhi (Punjab Registration of Money-Lenders Act) 12.5% Unsecured Ceiling",
+      "citation_ref": "Punjab Registration of Money-Lenders Act, 1938 (ext. to NCT Delhi) s.3",
+      "issuer": "GOVT_NCT_DELHI",
+      "jurisdiction": "IN-DL",
+      "domain_pack": "IN_STATE_MLA_SHOPS",
+      "severity": "CRITICAL",
+      "waivable": false,
+      "source_text": "Non-RBI lenders in NCT Delhi require registration and must not exceed 12.5% unsecured APR.",
+      "applicability_ast": {
+        "op": "EXCEPTION_GUARD",
+        "nodeId": "dl-mla-app",
+        "applicableCondition": { "op": "IN_SET", "nodeId": "dl-st", "fieldPath": "target_state", "allowedValues": ["DL"], "negate": false },
+        "unlessException": { "op": "IN_SET", "nodeId": "dl-rbi-ex", "fieldPath": "company_type", "allowedValues": ["RBI_NBFC", "RBI_SCHEDULED_BANK"], "negate": false },
+        "effectOnException": "NOT_APPLICABLE_EXEMPT",
+        "complianceCondition": { "op": "IN_SET", "nodeId": "dl-cov", "fieldPath": "company_type", "allowedValues": ["STATE_LENDER", "PROPRIETORSHIP_LENDER", "MICROFINANCE_NGO"], "negate": false }
+      },
+      "rule_ast": {
+        "op": "ALL_OF",
+        "nodeId": "dl-mla-root",
+        "children": [
+          { "op": "IN_SET", "nodeId": "dl-lic", "fieldPath": "state_licence_valid", "allowedValues": ["true"], "negate": false },
+          { "op": "DECIMAL_CMP", "nodeId": "dl-cap", "leftFieldPath": "stated_apr_pct", "operator": "LTE", "rightLiteral": 12.5, "rightFieldPath": null, "tolerance": 0.01 }
+        ]
+      }
+    },
+    {
+      "rule_id": "IN-GJ-MLA-2011-06",
+      "title": "Gujarat Money-Lenders Act Licence, 18% Cap & No Compounding",
+      "citation_ref": "Gujarat Money-Lenders Act, 2011 s.5, s.33",
+      "issuer": "GOVT_GUJARAT",
+      "jurisdiction": "IN-GJ",
+      "domain_pack": "IN_STATE_MLA_SHOPS",
+      "severity": "CRITICAL",
+      "waivable": false,
+      "source_text": "Non-RBI lenders in Gujarat require a valid licence, cannot charge compound interest, and cannot exceed 18% unsecured APR.",
+      "applicability_ast": {
+        "op": "EXCEPTION_GUARD",
+        "nodeId": "gj-mla-app",
+        "applicableCondition": { "op": "IN_SET", "nodeId": "gj-st", "fieldPath": "target_state", "allowedValues": ["GJ"], "negate": false },
+        "unlessException": { "op": "IN_SET", "nodeId": "gj-rbi-ex", "fieldPath": "company_type", "allowedValues": ["RBI_NBFC", "RBI_SCHEDULED_BANK"], "negate": false },
+        "effectOnException": "NOT_APPLICABLE_EXEMPT",
+        "complianceCondition": { "op": "IN_SET", "nodeId": "gj-cov", "fieldPath": "company_type", "allowedValues": ["STATE_LENDER", "PROPRIETORSHIP_LENDER", "MICROFINANCE_NGO"], "negate": false }
+      },
+      "rule_ast": {
+        "op": "ALL_OF",
+        "nodeId": "gj-mla-root",
+        "children": [
+          { "op": "IN_SET", "nodeId": "gj-lic", "fieldPath": "state_licence_valid", "allowedValues": ["true"], "negate": false },
+          { "op": "IN_SET", "nodeId": "gj-nc", "fieldPath": "compound_interest_charged", "allowedValues": ["false"], "negate": false },
+          { "op": "DECIMAL_CMP", "nodeId": "gj-cap", "leftFieldPath": "stated_apr_pct", "operator": "LTE", "rightLiteral": 18.0, "rightFieldPath": null, "tolerance": 0.01 }
+        ]
+      }
+    }
+  ]
+}
+

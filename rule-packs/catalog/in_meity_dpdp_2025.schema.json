@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "India MeitY DPDP Act 2023 & Rules 2025 Fact Schema",
+  "type": "object",
+  "required": [
+    "company_type"
+  ],
+  "properties": {
+    "company_type": { "type": "string", "minLength": 2 },
+    "consent_itemized": { "type": "boolean" },
+    "consent_bundled_checkbox": { "type": "boolean" },
+    "consent_withdrawal_link_present": { "type": "string", "minLength": 1 },
+    "data_principal_age_years": { "type": "integer", "minimum": 0, "maximum": 130 },
+    "verifiable_parental_consent": { "type": "boolean" },
+    "behavioural_tracking_disabled": { "type": "boolean" },
+    "certin_breach_report_hours": { "type": "number", "minimum": 0 },
+    "dpbi_breach_report_hours": { "type": "number", "minimum": 0 },
+    "erasure_requested": { "type": "boolean" },
+    "pmla_retention_hold_active": { "type": "boolean" },
+    "dek_crypto_shredded": { "type": "boolean" },
+    "retention_years_configured": { "type": "number", "minimum": 0 }
+  },
+  "additionalProperties": true
+}
+

@@ -1,0 +1,92 @@
+{
+  "pack_id": "IN_STATE_MLA_SHOPS",
+  "pack_version": "1.0.0",
+  "fixtures": [
+    {
+      "fixture_id": "mh-mla-pass",
+      "target_rule_id": "IN-MH-MLA-2014-01",
+      "expected_verdict": "PASS",
+      "context": { "company_id": "SL-MH-1", "company_type": "STATE_LENDER", "target_state": "MH", "country_code": "IN", "subdivision_code": "IN-MH" },
+      "facts": { "target_state": "MH", "company_type": "STATE_LENDER", "state_licence_valid": true, "compound_interest_charged": false, "stated_apr_pct": 17.5 }
+    },
+    {
+      "fixture_id": "mh-mla-fail-cap",
+      "target_rule_id": "IN-MH-MLA-2014-01",
+      "expected_verdict": "FAIL",
+      "context": { "company_id": "SL-MH-1", "company_type": "STATE_LENDER", "target_state": "MH", "country_code": "IN", "subdivision_code": "IN-MH" },
+      "facts": { "target_state": "MH", "company_type": "STATE_LENDER", "state_licence_valid": true, "compound_interest_charged": false, "stated_apr_pct": 24.0 }
+    },
+    {
+      "fixture_id": "mh-mla-exempt-rbi",
+      "target_rule_id": "IN-MH-MLA-2014-01",
+      "expected_verdict": "NOT_APPLICABLE_EXEMPT",
+      "context": { "company_id": "NBFC-MH-1", "company_type": "RBI_NBFC", "target_state": "MH", "country_code": "IN", "subdivision_code": "IN-MH" },
+      "facts": { "target_state": "MH", "company_type": "RBI_NBFC", "stated_apr_pct": 24.0 }
+    },
+    {
+      "fixture_id": "mh-shops-pass",
+      "target_rule_id": "IN-MH-SHOPS-2017-02",
+      "expected_verdict": "PASS",
+      "context": { "company_id": "SH-MH-1", "company_type": "STATE_LENDER", "target_state": "MH" },
+      "facts": { "target_state": "MH", "company_type": "STATE_LENDER", "adult_worker_count": 25, "commencement_date": "2026-01-01", "registration_application_date": "2026-02-15", "daily_work_hours": 8.5 }
+    },
+    {
+      "fixture_id": "mh-shops-fail-hours",
+      "target_rule_id": "IN-MH-SHOPS-2017-02",
+      "expected_verdict": "FAIL",
+      "context": { "company_id": "SH-MH-1", "company_type": "STATE_LENDER", "target_state": "MH" },
+      "facts": { "target_state": "MH", "company_type": "STATE_LENDER", "adult_worker_count": 25, "commencement_date": "2026-01-01", "registration_application_date": "2026-02-15", "daily_work_hours": 11.0 }
+    },
+    {
+      "fixture_id": "ka-mla-pass",
+      "target_rule_id": "IN-KA-MLA-1961-03",
+      "expected_verdict": "PASS",
+      "context": { "company_id": "SL-KA-1", "company_type": "STATE_LENDER", "target_state": "KA" },
+      "facts": { "target_state": "KA", "company_type": "STATE_LENDER", "state_licence_valid": true, "stated_apr_pct": 15.5 }
+    },
+    {
+      "fixture_id": "ka-mla-exempt-rbi",
+      "target_rule_id": "IN-KA-MLA-1961-03",
+      "expected_verdict": "NOT_APPLICABLE_EXEMPT",
+      "context": { "company_id": "NBFC-KA-1", "company_type": "RBI_NBFC", "target_state": "KA" },
+      "facts": { "target_state": "KA", "company_type": "RBI_NBFC", "stated_apr_pct": 22.0 }
+    },
+    {
+      "fixture_id": "tn-mla-fail-cap",
+      "target_rule_id": "IN-TN-PCEI-2003-04",
+      "expected_verdict": "FAIL",
+      "context": { "company_id": "SL-TN-1", "company_type": "STATE_LENDER", "target_state": "TN" },
+      "facts": { "target_state": "TN", "company_type": "STATE_LENDER", "state_licence_valid": true, "compound_interest_charged": false, "stated_apr_pct": 15.0 }
+    },
+    {
+      "fixture_id": "tn-mla-indet",
+      "target_rule_id": "IN-TN-PCEI-2003-04",
+      "expected_verdict": "INDETERMINATE",
+      "validate_schema": false,
+      "context": { "company_id": "SL-TN-1", "company_type": "STATE_LENDER", "target_state": "TN" },
+      "facts": { "target_state": "TN", "company_type": "STATE_LENDER" }
+    },
+    {
+      "fixture_id": "dl-mla-pass",
+      "target_rule_id": "IN-DL-MLA-1938-05",
+      "expected_verdict": "PASS",
+      "context": { "company_id": "SL-DL-1", "company_type": "STATE_LENDER", "target_state": "DL" },
+      "facts": { "target_state": "DL", "company_type": "STATE_LENDER", "state_licence_valid": true, "stated_apr_pct": 12.0 }
+    },
+    {
+      "fixture_id": "dl-mla-exempt-rbi",
+      "target_rule_id": "IN-DL-MLA-1938-05",
+      "expected_verdict": "NOT_APPLICABLE_EXEMPT",
+      "context": { "company_id": "BANK-DL-1", "company_type": "RBI_SCHEDULED_BANK", "target_state": "DL" },
+      "facts": { "target_state": "DL", "company_type": "RBI_SCHEDULED_BANK", "stated_apr_pct": 19.0 }
+    },
+    {
+      "fixture_id": "gj-mla-pass",
+      "target_rule_id": "IN-GJ-MLA-2011-06",
+      "expected_verdict": "PASS",
+      "context": { "company_id": "SL-GJ-1", "company_type": "STATE_LENDER", "target_state": "GJ" },
+      "facts": { "target_state": "GJ", "company_type": "STATE_LENDER", "state_licence_valid": true, "compound_interest_charged": false, "stated_apr_pct": 18.0 }
+    }
+  ]
+}
+

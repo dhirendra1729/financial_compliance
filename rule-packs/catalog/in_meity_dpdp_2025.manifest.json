@@ -1,0 +1,160 @@
+{
+  "pack_id": "IN_MEITY_DPDP_2025",
+  "pack_version": "1.0.0",
+  "country_code": "IN",
+  "subdivision_code": null,
+  "regulator_code": "MEITY",
+  "currency_code": "INR",
+  "locale_profile": "LOCALE-IN",
+  "math_kernel_id": "RBI_NOMINAL_IRR",
+  "day_count_convention": "ACT_365",
+  "effective_date": "2025-11-13",
+  "legal_review_status": "ENGINEERING_DRAFT_PENDING_COUNSEL",
+  "fact_schema_sha256": "165a122c2445f672b3aad3f4211ed1788b64d9d840590781d2d4f831bb0b02c0",
+  "crosswalks": [
+    {
+      "edge_id": "IN-PMLA-OVERRIDES-DPDP-S12",
+      "precedence_rule_id": "IN-PMLA-RETENTION-5YR-05",
+      "deferred_rule_id": "IN-DPDP-ERASURE-S12-04",
+      "statutory_basis": "PMLA 2002 s.12 & RBI KYC Master Direction (5-year record retention overrides DPDP s.12 premature erasure while hold active)"
+    }
+  ],
+  "rules_count": 5,
+  "rules": [
+    {
+      "rule_id": "IN-DPDP-CONSENT-01",
+      "title": "DPDP Itemized Unbundled Consent Notice & Withdrawal Mechanism",
+      "citation_ref": "DPDP Act 2023 s.5-s.6 & DPDP Rules 2025",
+      "issuer": "MEITY",
+      "jurisdiction": "IN",
+      "domain_pack": "IN_MEITY_DPDP_2025",
+      "severity": "HIGH",
+      "waivable": false,
+      "source_text": "Data Fiduciaries shall present itemized purpose-specific consent notices without bundled checkboxes and expose an easy consent withdrawal link.",
+      "applicability_ast": {
+        "op": "IN_SET",
+        "nodeId": "dpdp-c-app",
+        "fieldPath": "country_code",
+        "allowedValues": ["IN"],
+        "negate": false
+      },
+      "rule_ast": {
+        "op": "ALL_OF",
+        "nodeId": "dpdp-c-root",
+        "children": [
+          { "op": "IN_SET", "nodeId": "dpdp-item", "fieldPath": "consent_itemized", "allowedValues": ["true"], "negate": false },
+          { "op": "IN_SET", "nodeId": "dpdp-nobundle", "fieldPath": "consent_bundled_checkbox", "allowedValues": ["false"], "negate": false },
+          { "op": "PRESENT", "nodeId": "dpdp-withdraw", "fieldPath": "consent_withdrawal_link_present" }
+        ]
+      }
+    },
+    {
+      "rule_id": "IN-DPDP-CHILD-02",
+      "title": "Minor (<18) Verifiable Parental Consent & Anti-Tracking",
+      "citation_ref": "DPDP Act 2023 s.9",
+      "issuer": "MEITY",
+      "jurisdiction": "IN",
+      "domain_pack": "IN_MEITY_DPDP_2025",
+      "severity": "CRITICAL",
+      "waivable": false,
+      "source_text": "Processing personal data of individuals under age 18 requires verifiable parental consent and prohibits behavioural tracking or targeted advertising.",
+      "applicability_ast": {
+        "op": "DECIMAL_CMP",
+        "nodeId": "dpdp-minor-app",
+        "leftFieldPath": "data_principal_age_years",
+        "operator": "LT",
+        "rightLiteral": 18,
+        "rightFieldPath": null,
+        "tolerance": 0
+      },
+      "rule_ast": {
+        "op": "ALL_OF",
+        "nodeId": "dpdp-minor-root",
+        "children": [
+          { "op": "IN_SET", "nodeId": "dpdp-vpc", "fieldPath": "verifiable_parental_consent", "allowedValues": ["true"], "negate": false },
+          { "op": "IN_SET", "nodeId": "dpdp-notrack", "fieldPath": "behavioural_tracking_disabled", "allowedValues": ["true"], "negate": false }
+        ]
+      }
+    },
+    {
+      "rule_id": "IN-DPDP-BREACH-SLA-03",
+      "title": "Dual Breach Notification SLA (CERT-In 6h & DPBI 72h)",
+      "citation_ref": "CERT-In Directions Apr 2022 & DPDP Rules 2025 Breach Rule",
+      "issuer": "MEITY",
+      "jurisdiction": "IN",
+      "domain_pack": "IN_MEITY_DPDP_2025",
+      "severity": "CRITICAL",
+      "waivable": false,
+      "source_text": "Personal data / cybersecurity incidents must be notified to CERT-In within 6 hours and full details submitted to the Data Protection Board within 72 hours.",
+      "applicability_ast": {
+        "op": "IN_SET",
+        "nodeId": "dpdp-br-app",
+        "fieldPath": "country_code",
+        "allowedValues": ["IN"],
+        "negate": false
+      },
+      "rule_ast": {
+        "op": "ALL_OF",
+        "nodeId": "dpdp-br-root",
+        "children": [
+          { "op": "DECIMAL_CMP", "nodeId": "dpdp-certin-6h", "leftFieldPath": "certin_breach_report_hours", "operator": "LTE", "rightLiteral": 6, "rightFieldPath": null, "tolerance": 0 },
+          { "op": "DECIMAL_CMP", "nodeId": "dpdp-dpbi-72h", "leftFieldPath": "dpbi_breach_report_hours", "operator": "LTE", "rightLiteral": 72, "rightFieldPath": null, "tolerance": 0 }
+        ]
+      }
+    },
+    {
+      "rule_id": "IN-DPDP-ERASURE-S12-04",
+      "title": "DPDP s.12 Erasure (Crypto-Shredding) Subject to PMLA Statutory Hold",
+      "citation_ref": "DPDP Act 2023 s.12(3) read with PMLA 2002 s.12",
+      "issuer": "MEITY",
+      "jurisdiction": "IN",
+      "domain_pack": "IN_MEITY_DPDP_2025",
+      "severity": "CRITICAL",
+      "waivable": false,
+      "source_text": "Upon erasure request, DEKs shall be irreversibly crypto-shredded unless an active statutory PMLA/RBI retention hold requires lawful deferral.",
+      "applicability_ast": {
+        "op": "EXCEPTION_GUARD",
+        "nodeId": "dpdp-er-app",
+        "applicableCondition": { "op": "IN_SET", "nodeId": "dpdp-er-req", "fieldPath": "erasure_requested", "allowedValues": ["true"], "negate": false },
+        "unlessException": { "op": "IN_SET", "nodeId": "dpdp-pmla-hold", "fieldPath": "pmla_retention_hold_active", "allowedValues": ["true"], "negate": false },
+        "effectOnException": "NOT_APPLICABLE_EXEMPT",
+        "complianceCondition": { "op": "IN_SET", "nodeId": "dpdp-er-scope", "fieldPath": "country_code", "allowedValues": ["IN"], "negate": false }
+      },
+      "rule_ast": {
+        "op": "IN_SET",
+        "nodeId": "dpdp-shredded",
+        "fieldPath": "dek_crypto_shredded",
+        "allowedValues": ["true"],
+        "negate": false
+      }
+    },
+    {
+      "rule_id": "IN-PMLA-RETENTION-5YR-05",
+      "title": "PMLA & RBI Minimum 5-Year Statutory Record Retention Floor",
+      "citation_ref": "PMLA 2002 s.12(3)-(4) & RBI Master Direction - KYC",
+      "issuer": "RBI",
+      "jurisdiction": "IN",
+      "domain_pack": "IN_MEITY_DPDP_2025",
+      "severity": "CRITICAL",
+      "waivable": false,
+      "source_text": "Regulated entities shall maintain transaction and KYC records for at least 5 years following termination of the business relationship.",
+      "applicability_ast": {
+        "op": "IN_SET",
+        "nodeId": "pmla-ret-app",
+        "fieldPath": "country_code",
+        "allowedValues": ["IN"],
+        "negate": false
+      },
+      "rule_ast": {
+        "op": "DECIMAL_CMP",
+        "nodeId": "pmla-ret-5yr",
+        "leftFieldPath": "retention_years_configured",
+        "operator": "GTE",
+        "rightLiteral": 5,
+        "rightFieldPath": null,
+        "tolerance": 0
+      }
+    }
+  ]
+}
+
