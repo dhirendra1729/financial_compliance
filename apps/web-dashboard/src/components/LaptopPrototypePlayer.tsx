@@ -6,8 +6,6 @@ import {
   FlaskConical,
   MessageSquare,
   MousePointer2,
-  Pause,
-  Play,
   Scale,
   ShieldCheck,
   XCircle,
@@ -65,11 +63,6 @@ const SCENES: SceneMeta[] = [
   },
 ];
 
-function formatClock(ms: number): string {
-  const sec = Math.min(14, Math.floor(ms / 1000));
-  return `00:${String(sec).padStart(2, "0")}`;
-}
-
 function getCursorPose(elapsedMs: number): { x: number; y: number; clicking: boolean } {
   if (elapsedMs < 1100) return { x: 40, y: 74, clicking: elapsedMs > 820 };
   if (elapsedMs < 2450) return { x: 79, y: 54, clicking: elapsedMs > 2050 && elapsedMs < 2400 };
@@ -89,7 +82,7 @@ export function LaptopPrototypePlayer({
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [elapsedMs, setElapsedMs] = useState(0);
-  const [playing, setPlaying] = useState(() => {
+  const [playing] = useState(() => {
     if (
       typeof window !== "undefined" &&
       typeof window.matchMedia === "function" &&
@@ -125,7 +118,6 @@ export function LaptopPrototypePlayer({
   const activeScene =
     SCENES.find((s) => elapsedMs >= s.startMs && elapsedMs < s.endMs) ?? SCENES[0];
   const cursor = getCursorPose(elapsedMs);
-  const progressPct = (elapsedMs / TOTAL_DURATION_MS) * 100;
 
   // Scene sub-states synced to elapsedMs for crisp live-demo progression
   const draftQueued = elapsedMs >= 950 && elapsedMs < 3500;
@@ -541,57 +533,6 @@ export function LaptopPrototypePlayer({
       {/* Machined Aluminum Laptop Base Deck & Hinge Notch */}
       <div className="-mx-2.5 h-3.5 rounded-t-[3px] rounded-b-[14px] border border-slate-300 bg-gradient-to-b from-slate-100 via-slate-300 to-slate-400 shadow-[0_20px_40px_-10px_rgba(15,23,42,0.38)] sm:-mx-6 sm:h-5 sm:rounded-b-[18px]">
         <div className="mx-auto h-1.5 w-20 rounded-b-full bg-slate-500/45 sm:h-2 sm:w-28" />
-      </div>
-
-      {/* Interactive Video Playback Controls (14-Second Walkthrough) */}
-      <div className="mx-auto mt-4 flex max-w-[760px] flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white/95 px-3.5 py-2.5 shadow-sm backdrop-blur-sm">
-        <div className="flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => setPlaying((p) => !p)}
-            aria-label={playing ? "Pause prototype video" : "Play prototype video"}
-            className="inline-flex min-h-[36px] min-w-[36px] cursor-pointer items-center justify-center rounded-full bg-[#1D4ED8] text-white transition hover:bg-[#1E40AF]"
-          >
-            {playing ? (
-              <Pause className="h-3.5 w-3.5" aria-hidden="true" />
-            ) : (
-              <Play className="h-3.5 w-3.5 translate-x-[0.5px]" aria-hidden="true" />
-            )}
-          </button>
-          <span className="font-mono text-[11px] font-bold text-slate-700 tabular-nums">
-            {formatClock(elapsedMs)} / 00:14
-          </span>
-        </div>
-
-        <div className="flex flex-1 flex-wrap items-center justify-center gap-1.5">
-          {SCENES.map((scene) => {
-            const isActive = scene.id === activeScene.id;
-            return (
-              <button
-                key={scene.id}
-                type="button"
-                onClick={() => {
-                  setElapsedMs(scene.startMs + 150);
-                  setPlaying(true);
-                }}
-                className={`min-h-[32px] cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-bold transition ${
-                  isActive
-                    ? "bg-[#EFF6FF] text-[#1D4ED8] ring-1 ring-blue-200"
-                    : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-                }`}
-              >
-                {scene.label}
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
-          <div
-            className="h-full rounded-full bg-[#1D4ED8] transition-[width] duration-75"
-            style={{ width: `${progressPct}%` }}
-          />
-        </div>
       </div>
     </div>
   );

@@ -168,8 +168,6 @@ describe("Code-as-Auditor Midnight Transit Enamel Workbench", () => {
 
     render(<App />);
     expect(screen.getByText(/Verify Rules\./)).toBeInTheDocument();
-    expect(screen.getByText("00:00 / 00:14")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "2. Audit KFS" })).toBeInTheDocument();
     expect(screen.getByText("RBI KFS 2025")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: /How checks are verified/i })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: /Math over chatbot guesswork/i })).toBeInTheDocument();
