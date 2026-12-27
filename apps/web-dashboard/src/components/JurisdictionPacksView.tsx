@@ -269,6 +269,12 @@ export function JurisdictionPacksView({
     void fetchPackDetail(selectedPackId);
   }, [selectedPackId, packs, fetchPackDetail]);
 
+  const effectiveSelectedPack =
+    selectedPackDetail ??
+    (selectedPackId
+      ? (packs.find((p) => p.packRowId === selectedPackId) ?? null)
+      : null);
+
   // Fetch fresh schema detail when selected schema changes
   const fetchSchemaDetail = useCallback(
     async (schemaId: string) => {
@@ -491,7 +497,7 @@ export function JurisdictionPacksView({
   }
 
   async function handleUpdatePackStatus() {
-    if (!selectedPackDetail || !canManagePacks) return;
+    if (!effectiveSelectedPack || !canManagePacks) return;
     if (statusChoice === "REVOKED" && !confirmRevokePack) {
       setConfirmRevokePack(true);
       return;
@@ -500,7 +506,7 @@ export function JurisdictionPacksView({
     setActionSuccess(null);
     try {
       const updated = await complianceApi.updateJurisdictionPackStatus(
-        selectedPackDetail.packRowId,
+        effectiveSelectedPack.packRowId,
         statusChoice
       );
       setSelectedPackDetail(updated);
@@ -518,7 +524,7 @@ export function JurisdictionPacksView({
   }
 
   async function handleVerifyFixtures() {
-    if (!selectedPackDetail || !canVerifyFixtures) return;
+    if (!effectiveSelectedPack || !canVerifyFixtures) return;
     let parsedFixtures: GoldenFixture[] | undefined;
     try {
       parsedFixtures = parseFixturesJsonInput(fixturesInput);
@@ -532,7 +538,7 @@ export function JurisdictionPacksView({
     setInstallResult(null);
     try {
       const report = await complianceApi.verifyPackFixtures(
-        selectedPackDetail.packRowId,
+        effectiveSelectedPack.packRowId,
         parsedFixtures
       );
       setFixtureReport(report);
@@ -547,7 +553,7 @@ export function JurisdictionPacksView({
   }
 
   async function handleInstallPack() {
-    if (!selectedPackDetail || !canManagePacks) return;
+    if (!effectiveSelectedPack || !canManagePacks) return;
     let parsedFixtures: GoldenFixture[] | undefined;
     try {
       parsedFixtures = parseFixturesJsonInput(fixturesInput);
@@ -560,7 +566,7 @@ export function JurisdictionPacksView({
     setActionSuccess(null);
     try {
       const result = await complianceApi.installJurisdictionPack(
-        selectedPackDetail.packRowId,
+        effectiveSelectedPack.packRowId,
         parsedFixtures
       );
       setInstallResult(result);
@@ -866,7 +872,7 @@ export function JurisdictionPacksView({
             sectionErrorPacks={sectionErrors.packs}
             sectionErrorCatalog={sectionErrors.catalog}
             selectedPackId={selectedPackId}
-            selectedPackDetail={selectedPackDetail}
+            selectedPackDetail={effectiveSelectedPack}
             packDetailLoading={packDetailLoading}
             statusChoice={statusChoice}
             confirmRevokePack={confirmRevokePack}

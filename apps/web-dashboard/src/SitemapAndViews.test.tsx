@@ -370,7 +370,7 @@ describe("Complete 15-route sitemap & Stage 1 backend-to-frontend wiring", () =>
     });
     expect(screen.getByText(/Draft \(Pending Counsel\)/i)).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /Verify Golden Fixtures/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /Verify Golden Fixtures/i }));
     await waitFor(() => {
       expect(screen.getByText("100.0%")).toBeInTheDocument();
     });
