@@ -979,17 +979,17 @@ export const complianceApi = {
       body: JSON.stringify({ ...payload, sourceType: "text", amendmentType: "ORIGINAL" }),
     }),
   approveVersion: (versionId: string, approvedBy: string) =>
-    apiJson<RuleVersion>(`/api/v1/rules/versions/${versionId}/approve`, {
+    apiJson<RuleVersion>(`/api/v1/rules/versions/${encodeURIComponent(versionId)}/approve`, {
       method: "POST",
       body: JSON.stringify({ approvedBy, reviewNotes: "Approved in workbench" }),
     }),
   activateVersion: (versionId: string, approvedBy: string) =>
-    apiJson<RuleVersion>(`/api/v1/rules/versions/${versionId}/activate`, {
+    apiJson<RuleVersion>(`/api/v1/rules/versions/${encodeURIComponent(versionId)}/activate`, {
       method: "POST",
       body: JSON.stringify({ approvedBy, reviewNotes: "Activated in workbench" }),
     }),
   repealVersion: (versionId: string, approvedBy: string, repealDate: string) =>
-    apiJson<RuleVersion>(`/api/v1/rules/versions/${versionId}/repeal`, {
+    apiJson<RuleVersion>(`/api/v1/rules/versions/${encodeURIComponent(versionId)}/repeal`, {
       method: "POST",
       body: JSON.stringify({ approvedBy, repealDate, reviewNotes: "Repealed in workbench" }),
     }),
@@ -1130,7 +1130,7 @@ export const complianceApi = {
   getBatchRun: (batchId: string) =>
     apiJson<BatchRunRecord>(`/api/v1/audits/batches/${encodeURIComponent(batchId)}`),
   runBatch: (batchId: string) =>
-    apiJson<Record<string, unknown>>(`/api/v1/audits/batches/${batchId}/run`, { method: "POST" }),
+    apiJson<Record<string, unknown>>(`/api/v1/audits/batches/${encodeURIComponent(batchId)}/run`, { method: "POST" }),
   exportBatchCsvUrl: (batchId: string) =>
     `${API_BASE}/api/v1/audits/batches/${encodeURIComponent(batchId)}/export.csv`,
   downloadBatchCsv: async (batchId: string): Promise<void> => {
@@ -1169,7 +1169,7 @@ export const complianceApi = {
   // Change-Diff & Z3 Solver
   listDiffs: () => apiJson<ChangeDiffRun[]>("/api/v1/diff"),
   getDiffDetail: (diffId: string) =>
-    apiJson<{ run: ChangeDiffRun; items: ChangeDiffItem[] }>(`/api/v1/diff/${diffId}`),
+    apiJson<{ run: ChangeDiffRun; items: ChangeDiffItem[] }>(`/api/v1/diff/${encodeURIComponent(diffId)}`),
   runDiff: (payload: {
     ruleId: string;
     fromVersion: number;

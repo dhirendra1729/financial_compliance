@@ -1332,6 +1332,8 @@ export function LandingPage({
                 ["cases", "#cases"],
                 ["docs", "#docs"],
                 ["batches", "#batches"],
+                ["diff", "#diff"],
+                ["qa", "#qa"],
                 ["trust", "#trust"],
                 ["webhooks", "#webhooks"],
                 ["jobs", "#jobs"],

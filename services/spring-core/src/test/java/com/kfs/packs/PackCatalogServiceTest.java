@@ -103,6 +103,18 @@ class PackCatalogServiceTest {
         Files.writeString(outsideSecret, validManifest, StandardCharsets.UTF_8);
         Files.createSymbolicLink(catalogDir.resolve("escaped_pack.manifest.json"), outsideSecret);
 
+        // Broken manifest symlink must be skipped safely without aborting enumeration
+        Files.createSymbolicLink(catalogDir.resolve("broken_pack.manifest.json"), outsideDir.resolve("missing.manifest.json"));
+
+        // Escaping sibling symlink must be rejected when loading its valid manifest
+        Path escapingSiblingDir = Files.createDirectory(tempDir.resolve("sibling_escape"));
+        Files.writeString(escapingSiblingDir.resolve("sib_pack.manifest.json"), validManifest, StandardCharsets.UTF_8);
+        Files.createSymbolicLink(escapingSiblingDir.resolve("sib_pack.schema.json"), outsideSecret);
+        PackCatalogService siblingService = new PackCatalogService(escapingSiblingDir.toString(), objectMapper);
+        assertThatThrownBy(siblingService::listCatalogTemplates)
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("Symlink escape");
+
         PackCatalogService service = new PackCatalogService(catalogDir.toString(), objectMapper);
         List<CatalogPackTemplate> templates = service.listCatalogTemplates();
 

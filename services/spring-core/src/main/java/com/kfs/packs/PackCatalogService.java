@@ -89,6 +89,9 @@ public class PackCatalogService {
                     continue;
                 }
                 if (Files.isSymbolicLink(entry)) {
+                    if (!Files.exists(entry)) {
+                        continue;
+                    }
                     Path target = entry.toRealPath();
                     if (!target.startsWith(realRoot)) {
                         continue;
@@ -171,6 +174,9 @@ public class PackCatalogService {
             return null;
         }
         if (Files.isSymbolicLink(candidate)) {
+            if (!Files.exists(candidate)) {
+                return null;
+            }
             Path target = candidate.toRealPath();
             if (!target.startsWith(realRoot)) {
                 throw new IllegalArgumentException("Symlink escape outside catalog directory is forbidden: " + siblingName);
@@ -285,7 +291,7 @@ public class PackCatalogService {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         byte[] buffer = new byte[8192];
         long total = 0;
-        try (InputStream in = Files.newInputStream(realCandidate)) {
+        try (InputStream in = Files.newInputStream(realCandidate, LinkOption.NOFOLLOW_LINKS)) {
             int n;
             while ((n = in.read(buffer)) != -1) {
                 total += n;
