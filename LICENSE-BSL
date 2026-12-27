@@ -1,0 +1,64 @@
+Business Source License 1.1
+
+License text copyright (c) 2017 MariaDB Corporation Ab, All Rights Reserved.
+"Business Source License" is a trademark of MariaDB Corporation Ab.
+
+Parameters
+
+Licensor:             Code-as-Auditor Contributors
+Licensed Work:        Code-as-Auditor Commercial Packs & Enterprise Modules
+                      (the components designated under BSL-1.1 in LICENSE,
+                      including rule-packs/catalog/, docs/commercial/, and
+                      future commercial modules under enterprise/)
+Additional Use Grant: You may make use of the Licensed Work for internal
+                      non-production testing, evaluation, and internal
+                      production compliance operations within your own
+                      organization, provided that you do not offer the
+                      Licensed Work (or any derivative thereof) to third
+                      parties as a hosted, managed, or commercial RegTech /
+                      compliance-as-a-service product without a separate
+                      commercial license from the Licensor.
+Change Date:          2030-12-27
+Change License:       Apache License, Version 2.0 (see LICENSE-APACHE)
+
+Notice
+
+The Business Source License (this document, or the "License") is not an Open
+Source license. However, the Licensed Work will eventually be made available
+under an Open Source License, as stated in this License.
+
+Terms
+
+The Licensor hereby grants you the right to copy, modify, create derivative
+works, redistribute, and make non-production use of the Licensed Work. The
+Licensor may make an Additional Use Grant, above, permitting limited production
+use.
+
+Effective on the Change Date, or the fourth anniversary of the first publicly
+available distribution of a specific version of the Licensed Work under this
+License, whichever comes first, the Licensor hereby grants you rights under the
+terms of the Change License, and the rights granted in the paragraph above
+terminate.
+
+If your use of the Licensed Work does not comply with the requirements
+currently in effect as described in this License, you must purchase a
+commercial license from the Licensor, its affiliated entities, or authorized
+resellers, or you must refrain from using the Licensed Work.
+
+All copies of the original and modified Licensed Work, and derivative works of
+the Licensed Work, are subject to this License. This License applies separately
+for each version of the Licensed Work and the Change Date will be calculated
+separately for each version.
+
+You must irrevocably represent that you have read and understood the terms of
+this License and comply with the limitations stated in the License.
+
+Disclaimer
+
+THE LICENSED WORK IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+LICENSOR OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

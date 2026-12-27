@@ -28,4 +28,7 @@ htmlcov/
 .coverage
 .DS_Store
 services/tessera-anchor/tessera-anchor
+services/tessera-anchor/kfs-verify
 .orchestrator/
+.codegraph/
+docs.zip

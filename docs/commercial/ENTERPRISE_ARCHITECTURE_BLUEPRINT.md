@@ -3,7 +3,7 @@
 **Document Status:** Final (Wave 4 Architecture Blueprint & ADRs)  
 **Target Platform:** Code-as-Auditor — Deterministic, Proof-Carrying RegTech Compliance Platform  
 **Strategic Architecture:** *Global Core, Local Jurisdiction Packs — India-First Depth, Global-Ready Engine*  
-**Grounded In:** [MARKET_REQUIREMENTS.md](file:///home/dhiru/Documents/startup_stuff/financial_compliance/docs/commercial/MARKET_REQUIREMENTS.md), [COMMERCIAL_PRODUCT_SCOPE.md](file:///home/dhiru/Documents/startup_stuff/financial_compliance/docs/commercial/COMMERCIAL_PRODUCT_SCOPE.md), and [wave2_codebase_gap_audit.md](file:///home/dhiru/Documents/startup_stuff/financial_compliance/.orchestrator/wave2_codebase_gap_audit.md)  
+**Grounded In:** [MARKET_REQUIREMENTS.md](MARKET_REQUIREMENTS.md), [COMMERCIAL_PRODUCT_SCOPE.md](COMMERCIAL_PRODUCT_SCOPE.md), and the internal Wave 2 codebase gap audit  
 **Date:** December 2026  
 
 ---
@@ -323,7 +323,7 @@ Existing migrations rely on PostgreSQL 18 native `uuidv7()` and `pgvector >= 0.8
 - **Status:** Accepted
 - **Date:** 2026-12-21
 - **Context:**
-  Commercial packaging ([MARKET_REQUIREMENTS.md](file:///home/dhiru/Documents/startup_stuff/financial_compliance/docs/commercial/MARKET_REQUIREMENTS.md) §6.2–6.3) requires serving four distinct buyer tiers ($24K Growth SaaS -> $65K Scale Dedicated Region -> $140K–$200K Customer VPC -> $220K–$350K+ Sovereign Air-Gap) without maintaining forked codebases, while resolving Wave 2 Open Question #3 (LLM inference latency/accuracy SLA across 16 GB local footprints vs. cloud SaaS).
+  Commercial packaging ([MARKET_REQUIREMENTS.md](MARKET_REQUIREMENTS.md) §6.2–6.3) requires serving four distinct buyer tiers ($24K Growth SaaS -> $65K Scale Dedicated Region -> $140K–$200K Customer VPC -> $220K–$350K+ Sovereign Air-Gap) without maintaining forked codebases, while resolving Wave 2 Open Question #3 (LLM inference latency/accuracy SLA across 16 GB local footprints vs. cloud SaaS).
 - **Decision:**
   Package all services as **immutable, Cosign-signed OCI containers** orchestrated by a single **Helm umbrella chart + Terraform AWS/Azure/GCP VPC modules**, driven exclusively by declarative `deployment_mode` profiles:
 

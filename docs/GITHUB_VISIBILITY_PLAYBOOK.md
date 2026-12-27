@@ -123,40 +123,34 @@ Design a single clean Institutional Fintech card matching the workbench UI token
 
 Complete these items **before** flipping repository visibility to public:
 
-### A. Missing `LICENSE` Decision Matrix
+### A. `LICENSE` Status *(Completed)*
 
-No `LICENSE` file exists yet, so all rights are reserved by default and `README.md` omits a license badge. Choose one:
+Committed an open-core split license structure indexed in root [`LICENSE`](../LICENSE):
 
-| License | Best Fit | Considerations |
+| License | File | Scope |
 | :--- | :--- | :--- |
-| **Apache-2.0** | Open-core engine + commercial packs/VPC/support | Enterprise-friendly, includes explicit patent grant, clean contributor acceptance. |
-| **MIT** | Maximum adoption / minimal friction | Simple, permissive, no explicit patent clause; competitors can wrap & resell code directly. |
-| **BSL-1.1** *(source-available)* | Protect managed SaaS revenue while allowing inspection | Not OSI-approved open source; excludes repo from many `awesome-*` lists and stricter OSS buyers. |
+| **Apache-2.0 OR MIT** | [`LICENSE-APACHE`](../LICENSE-APACHE), [`LICENSE-MIT`](../LICENSE-MIT) | Core engine (`services/`), web workbench (`apps/`), starter packs (`rule-packs/central/`, `rule-packs/states/`), benchmarks, evals, fixtures, and build configs. |
+| **BSL-1.1** *(converts to Apache-2.0 on 2030-12-27)* | [`LICENSE-BSL`](../LICENSE-BSL) | Commercial jurisdiction pack catalog (`rule-packs/catalog/`), commercial docs (`docs/commercial/`), and future enterprise modules (`enterprise/`). |
 
-### B. Local Machine Links in `docs/commercial/*.md` (12 Links Across 5 Lines)
+### B. Local Machine Links in `docs/commercial/*.md` *(Completed)*
 
-Replace all 12 absolute local-machine `file://` URLs with relative repo paths (or remove links to gitignored internal files):
+All 12 absolute local-machine `file://` URLs across 5 lines in `docs/commercial/*.md` have been replaced with relative repo links (7 links) or plain non-broken references to gitignored internal docs (5 links):
 
-| File & Line | Count | Target Paths (Redacted) | Action |
-| :--- | ---: | :--- | :--- |
-| `docs/commercial/ENTERPRISE_ARCHITECTURE_BLUEPRINT.md:6` | 3 | `docs/commercial/MARKET_REQUIREMENTS.md`, `docs/commercial/COMMERCIAL_PRODUCT_SCOPE.md`, `.orchestrator/wave2_codebase_gap_audit.md` *(gitignored)* | Convert 2 to relative links; remove link to gitignored audit file. |
-| `docs/commercial/ENTERPRISE_ARCHITECTURE_BLUEPRINT.md:326` | 1 | `docs/commercial/MARKET_REQUIREMENTS.md` | Convert to relative link. |
-| `docs/commercial/EXECUTION_ROADMAP_AND_PITCH.md:6` | 4 | `MARKET_REQUIREMENTS.md`, `COMMERCIAL_PRODUCT_SCOPE.md`, `ENTERPRISE_ARCHITECTURE_BLUEPRINT.md`, `.orchestrator/wave2_codebase_gap_audit.md` *(gitignored)* | Convert 3 to relative links; remove link to gitignored audit file. |
-| `docs/commercial/COMMERCIAL_PRODUCT_SCOPE.md:6` | 3 | `PRODUCT.md` *(gitignored)*, `docs/commercial/MARKET_REQUIREMENTS.md`, `.orchestrator/wave2_codebase_gap_audit.md` *(gitignored)* | Convert 1 to relative link; remove 2 links to gitignored files. |
-| `docs/commercial/MARKET_REQUIREMENTS.md:299` | 1 | `PRODUCT.md` *(gitignored)* | Remove broken local link or note internal baseline without URL. |
-
-*(5 of the 12 links point to gitignored `PRODUCT.md` or `.orchestrator/wave2_codebase_gap_audit.md`.)*
+- `docs/commercial/ENTERPRISE_ARCHITECTURE_BLUEPRINT.md` (lines 6 & 326) — fixed
+- `docs/commercial/EXECUTION_ROADMAP_AND_PITCH.md` (line 6) — fixed
+- `docs/commercial/COMMERCIAL_PRODUCT_SCOPE.md` (line 6) — fixed
+- `docs/commercial/MARKET_REQUIREMENTS.md` (line 299) — fixed
 
 ### C. Additional Repository Hygiene Items
 
-- **Untracked `docs.zip`**: Currently sits untracked in the repo root and is not listed in `.gitignore`. Delete, archive externally, or add `docs.zip` to `.gitignore` so it is never accidentally committed.
+- ~~**Untracked `docs.zip`**~~ *(Completed)*: Verified all 9 archived files were byte-for-byte identical to `docs/`, deleted `docs.zip`, and added `docs.zip`, `.codegraph/`, and `services/tessera-anchor/kfs-verify` to `.gitignore`.
 - **Commercial Pricing & GTM Exposure Review**: `docs/commercial/*.md` contains internal ACV tiers, revenue targets, seed/Series A team headcount, pitch narrative, and competitive teardowns. Decide intentionally whether to keep those public for transparency or move internal pitch/pricing docs to a private repository before opening this repo.
 - **Synthetic `sk-` Test Fixtures (Secret-Scanner False Positives)**: Automated grep finds 18 lines matching `sk-[A-Za-z0-9_-]{8,}` across unit/integration test files (7+ distinct synthetic dummy strings in `test_phase0_part_b.py`, `test_health.py`, `test_byok_dispatcher.py`, `test_phase0_security.py`, `LlmSettingsVaultServiceTest.java`, `LlmSettingsControllerTest.java`, `Phase0TenancyAndRlsIntegrationTest.java`). None are live keys, but consider refactoring prefixes or documenting allowlist entries for Gitleaks/Trivy/GitHub Secret Scanning.
 - **Dev Defaults in `docker-compose.yml` & `.env.example`**: Placeholder dev credentials (`KFS_AUTH_MODE=dev`, `KFS_VAULT_ALLOW_DEV_FALLBACK=true`, dev tokens) are acceptable strictly for local development—keep warning prominently in `README.md` and `SECURITY.md`, and verify no real secrets exist anywhere in git history.
 - **CI & Container Pinning `# TODO`s**:
   - `.github/workflows/ci.yml`: pin all `uses: ...@<tag>` third-party GitHub Actions to full commit SHAs and pin `semgrep==X.Y.Z` (verify Python 3.14 compatibility).
   - `docker-compose.yml`: pin `ollama/ollama:latest` to an explicit release tag + digest for air-gap deployments.
-- **Branch Synchronization**: Merge/fast-forward `orchestrator/phase1c-gate-and-kfsproof` and `orchestrator/readme-and-repo-visibility` into `main` so the default branch and CI badge reflect the full Phase 0–1c implementation and updated `README.md`.
+- ~~**Branch Synchronization**~~ *(Completed locally)*: Fast-forwarded `main` through `orchestrator/phase1c-gate-and-kfsproof` (`090cf57`) and `orchestrator/readme-and-repo-visibility` (`c9d059f`). `orchestrator/hackathon-pitch-deck` remains on its own branch. Push `main` to `origin` when ready.
 
 ### D. Owner-Only MANUAL GitHub UI & Security Settings Checklist
 

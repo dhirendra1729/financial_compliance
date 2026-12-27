@@ -1,0 +1,46 @@
+Code-as-Auditor Open-Core Licensing Summary
+============================================
+
+Copyright (c) 2026 Code-as-Auditor Contributors
+
+Code-as-Auditor is distributed under an open-core split license. Each
+component is governed strictly by the license designated below so that the
+open-core terms remain clear and free of conflict.
+
+1. Open-Core Engine & Verification Tooling — Dual-Licensed (Apache-2.0 OR MIT)
+------------------------------------------------------------------------------
+Unless explicitly marked otherwise in a file header or subdirectory LICENSE,
+the following paths are dual-licensed under either:
+
+  - Apache License, Version 2.0 (see LICENSE-APACHE)
+  - MIT License (see LICENSE-MIT)
+
+at your option:
+
+  - services/                  (spring-core, python-llm, tessera-anchor, kfs-verify)
+  - apps/                      (web-dashboard workbench)
+  - rule-packs/central/        (core starter central rule pack)
+  - rule-packs/states/         (core starter state rule packs)
+  - docs/benchmarks/           (published benchmark reports)
+  - docs/rbi/                  (reference mapping metadata)
+  - evals/                     (benchmark harnesses)
+  - fixtures/                  (synthetic test fixtures)
+  - .github/, Makefile, docker-compose.yml, .env.example
+
+2. Commercial Packs, Enterprise Modules & Commercial Docs — BSL-1.1
+--------------------------------------------------------------------
+The following paths are licensed exclusively under the Business Source
+License 1.1 (see LICENSE-BSL), which permits internal non-production and
+internal production compliance use while restricting competing hosted/managed
+RegTech SaaS offerings, and converts to Apache License, Version 2.0 on
+2030-12-27:
+
+  - rule-packs/catalog/        (commercial jurisdiction pack manifests & schemas)
+  - docs/commercial/           (commercial market, scope, architecture & roadmap docs)
+  - enterprise/                (reserved for future commercial enterprise modules)
+
+3. Contributions
+----------------
+Unless you explicitly state otherwise, any contribution intentionally submitted
+for inclusion in the open-core paths (Section 1) by you shall be dual-licensed
+under Apache-2.0 OR MIT as above, without any additional terms or conditions.

@@ -9,6 +9,7 @@
 ![PostgreSQL 18 + pgvector](https://img.shields.io/badge/PostgreSQL-18%20%2B%20pgvector-336791?logo=postgresql&logoColor=white)
 ![React 19](https://img.shields.io/badge/React-19-2563EB?logo=react&logoColor=white)
 ![Status](https://img.shields.io/badge/Status-Phase%200%E2%80%931c%20Implemented%20%C2%B7%20Phases%202%E2%80%933%20Planned-065F46)
+![License](https://img.shields.io/badge/License-Apache--2.0%20%2F%20MIT%20%2B%20BSL--1.1-334155)
 
 ![Code-as-Auditor Compliance Workbench showing deterministic rule evaluation, document audit evidence, and trust ledger panels](apps/web-dashboard/public/plates/workbench-preview.png)
 
@@ -312,4 +313,6 @@ Exact CLI flags (`services/tessera-anchor/cmd/kfs-verify/main.go`):
 ## Contributing & License
 
 - **Contributing**: See [`CONTRIBUTING.md`](CONTRIBUTING.md) for local setup, `Makefile` targets, commit style, rule-pack/math-kernel invariants (`BigDecimal` only, fail-closed `INDETERMINATE`), and good-first-issue areas.
-- **License**: No `LICENSE` file is present yet. Repository licensing (**Apache-2.0**, **MIT**, or **BSL-1.1**) is pending owner selection prior to public release. Until a license file is committed, all rights remain reserved.
+- **License**: Code-as-Auditor uses an open-core split license (see [`LICENSE`](LICENSE) for the exact component index):
+  - Core engine, AST/math kernels, `tessera-anchor`, offline `kfs-verify` CLI, web workbench, and starter rule packs (`services/`, `apps/`, `rule-packs/central/`, `rule-packs/states/`): dual-licensed under **Apache-2.0** ([`LICENSE-APACHE`](LICENSE-APACHE)) or **MIT** ([`LICENSE-MIT`](LICENSE-MIT)), at your option.
+  - Commercial jurisdiction pack catalog, commercial planning docs, and future enterprise modules (`rule-packs/catalog/`, `docs/commercial/`, `enterprise/`): licensed under **BSL-1.1** ([`LICENSE-BSL`](LICENSE-BSL)), converting to Apache-2.0 on **2030-12-27**.

@@ -3,7 +3,7 @@
 **Document Status:** Final (Wave 3 Domain Modeling & Commercial Product Scope)  
 **Target Platform:** Code-as-Auditor — Deterministic, Proof-Carrying RegTech Compliance Platform  
 **Strategic Architecture:** *Global Core, Local Jurisdiction Packs — India-First Depth, Global-Ready Engine*  
-**Grounded In:** [PRODUCT.md](file:///home/dhiru/Documents/startup_stuff/financial_compliance/PRODUCT.md), [MARKET_REQUIREMENTS.md](file:///home/dhiru/Documents/startup_stuff/financial_compliance/docs/commercial/MARKET_REQUIREMENTS.md), and [wave2_codebase_gap_audit.md](file:///home/dhiru/Documents/startup_stuff/financial_compliance/.orchestrator/wave2_codebase_gap_audit.md)  
+**Grounded In:** [MARKET_REQUIREMENTS.md](MARKET_REQUIREMENTS.md) and the internal product baseline & Wave 2 codebase gap audit  
 **Date:** December 2026  
 
 ---

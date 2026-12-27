@@ -3,7 +3,7 @@
 **Document Status:** Final (Wave 4 Execution Plan, ROI Model & Executive Pitch)  
 **Target Platform:** Code-as-Auditor — Deterministic, Proof-Carrying RegTech Compliance Platform  
 **Strategic Positioning:** *Global Core, Local Jurisdiction Packs — India-First Depth, Global-Ready Engine*  
-**Grounded In:** [MARKET_REQUIREMENTS.md](file:///home/dhiru/Documents/startup_stuff/financial_compliance/docs/commercial/MARKET_REQUIREMENTS.md), [COMMERCIAL_PRODUCT_SCOPE.md](file:///home/dhiru/Documents/startup_stuff/financial_compliance/docs/commercial/COMMERCIAL_PRODUCT_SCOPE.md), [ENTERPRISE_ARCHITECTURE_BLUEPRINT.md](file:///home/dhiru/Documents/startup_stuff/financial_compliance/docs/commercial/ENTERPRISE_ARCHITECTURE_BLUEPRINT.md), and [wave2_codebase_gap_audit.md](file:///home/dhiru/Documents/startup_stuff/financial_compliance/.orchestrator/wave2_codebase_gap_audit.md)  
+**Grounded In:** [MARKET_REQUIREMENTS.md](MARKET_REQUIREMENTS.md), [COMMERCIAL_PRODUCT_SCOPE.md](COMMERCIAL_PRODUCT_SCOPE.md), [ENTERPRISE_ARCHITECTURE_BLUEPRINT.md](ENTERPRISE_ARCHITECTURE_BLUEPRINT.md), and the internal Wave 2 codebase gap audit  
 **Date:** December 2026  
 
 ---
