@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
+  Code2,
   FlaskConical,
   Play,
   RotateCcw,
@@ -16,17 +17,18 @@ import {
   type LlmSettingsViewDto,
 } from "../lib/api";
 import {
-  DARK_PILL_BTN_CLS,
-  FieldGroup,
-  INPUT_CLS,
-  SOFT_PILL_BTN_CLS,
-  SurfaceCard,
+  BTN_PRIMARY,
+  BTN_SECONDARY,
+  CodeEditorField,
+  SplitPaneLayout,
   TraceDisclosure,
+  UnderlineTabs,
   VerdictPill,
-  WorkspaceSplit,
+  ViewToolbar,
+  WorkbenchPane,
 } from "./ui";
 
-interface RuleDemoViewProps {
+export interface RuleDemoViewProps {
   llmSettings: LlmSettingsViewDto | null;
   onError: (msg: string) => void;
   onOpenSettings: () => void;
@@ -206,6 +208,15 @@ export function RuleDemoView({
     return { valid: false, facts: {} };
   }, [factsJson]);
 
+  const parsedAstValid = useMemo(() => {
+    try {
+      const parsed = JSON.parse(ruleAstJson) as unknown;
+      return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed);
+    } catch {
+      return false;
+    }
+  }, [ruleAstJson]);
+
   const updateScalarFact = (key: string, nextVal: unknown) => {
     if (!parsedFactsTuple.valid) return;
     const updated = { ...parsedFactsTuple.facts, [key]: nextVal };
@@ -280,124 +291,158 @@ export function RuleDemoView({
   );
 
   return (
-    <div className="wb-view-enter space-y-5">
-      <SurfaceCard
-        title="Try a Rule Check"
-        highlightWord="Rule Check"
-        titleIcon={<FlaskConical className="h-4.5 w-4.5 text-[#1D4ED8]" aria-hidden="true" />}
-        subtitle="Pick a sample scenario, change any number, and see what passes or fails without affecting live data."
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              aria-pressed={inputMode === "STRUCTURED"}
-              onClick={() => setInputMode("STRUCTURED")}
-              className={inputMode === "STRUCTURED" ? DARK_PILL_BTN_CLS : SOFT_PILL_BTN_CLS}
-            >
-              Quick Controls
-            </button>
-            <button
-              type="button"
-              aria-pressed={inputMode === "PLAIN_ENGLISH"}
-              onClick={() => setInputMode("PLAIN_ENGLISH")}
-              className={inputMode === "PLAIN_ENGLISH" ? DARK_PILL_BTN_CLS : SOFT_PILL_BTN_CLS}
-            >
-              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Write in Plain English</span>
-            </button>
-          </div>
-        }
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-3">
-          <span className="text-xs font-bold text-slate-600">Sample Scenarios</span>
-          <button
-            type="button"
-            onClick={handleResetActivePreset}
-            className={SOFT_PILL_BTN_CLS}
-          >
-            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Reset</span>
-          </button>
-        </div>
+    <div className="wb-view-enter space-y-4">
+      <div className="overflow-hidden rounded-md border border-[var(--wb-border)] bg-[var(--wb-surface)]">
+        <ViewToolbar
+          className="py-0"
+          left={
+            <div className="flex flex-wrap items-center gap-4">
+              <h1 className="flex items-center gap-2 py-2 text-[13px] font-semibold tracking-tight text-[var(--wb-ink)]">
+                <FlaskConical
+                  className="h-4 w-4 shrink-0 text-[var(--wb-accent-hover)]"
+                  aria-hidden="true"
+                />
+                <span>Try a Rule Check</span>
+              </h1>
+              <UnderlineTabs
+                ariaLabel="Rule sandbox input mode"
+                activeTab={inputMode}
+                onChange={setInputMode}
+                tabs={[
+                  {
+                    id: "STRUCTURED",
+                    label: "Structured AST",
+                    icon: <Code2 className="h-3.5 w-3.5" aria-hidden="true" />,
+                  },
+                  {
+                    id: "PLAIN_ENGLISH",
+                    label: "Plain English",
+                    icon: <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />,
+                  },
+                ]}
+              />
+            </div>
+          }
+          right={
+            <div className="flex flex-wrap items-center gap-2 py-1.5">
+              {inputMode === "PLAIN_ENGLISH" && (
+                <button
+                  type="button"
+                  onClick={onOpenSettings}
+                  className={BTN_SECONDARY}
+                >
+                  AI: {activeIsByok ? "API Key" : "Local AI"}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleResetActivePreset}
+                className={BTN_SECONDARY}
+              >
+                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Reset</span>
+              </button>
+            </div>
+          }
+        />
 
         <div
-          className="flex flex-wrap gap-2.5"
+          className="flex flex-wrap items-center gap-2 bg-[var(--wb-bg)] px-4 py-2.5"
           role="group"
           aria-label="Sample compliance scenarios"
         >
+          <span className="mr-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--wb-ink-3)]">
+            Presets
+          </span>
           {presets.map((preset) => {
             const active = selectedPresetId === preset.presetId;
             return (
               <button
                 key={preset.presetId}
                 type="button"
+                aria-pressed={active}
                 onClick={() => applyPreset(preset)}
-                className={`min-h-[44px] cursor-pointer rounded-xl border px-3.5 py-2 text-left text-xs transition ${
+                className={`signal-transition cursor-pointer rounded-md border px-2.5 py-1.5 text-left text-xs ${
                   active
-                    ? "border-[#1D4ED8] bg-[#EFF6FF] font-bold text-[#1D4ED8]"
-                    : "border-slate-200 bg-slate-50/70 font-semibold text-slate-700 hover:bg-slate-100/70"
+                    ? "border-[var(--wb-accent)] bg-[var(--wb-accent-soft)] font-semibold text-[var(--wb-ink)]"
+                    : "border-[var(--wb-border)] bg-[var(--wb-surface)] font-medium text-[var(--wb-ink-2)] hover:border-[var(--wb-input-border-hover)] hover:text-[var(--wb-ink)]"
                 }`}
               >
-                <span className="block">{preset.title}</span>
-                <span className="mt-0.5 block text-[11px] font-medium text-slate-500">
+                <span className="block leading-tight">{preset.title}</span>
+                <span className="mt-0.5 block font-mono text-[10px] text-[var(--wb-ink-3)]">
                   {preset.category}
                 </span>
               </button>
             );
           })}
         </div>
-      </SurfaceCard>
+      </div>
 
-      <WorkspaceSplit
+      <SplitPaneLayout
         ratio="6/6"
-        primary={
-          <SurfaceCard
-            title={inputMode === "PLAIN_ENGLISH" ? "Rule & Loan Details" : "Test Inputs"}
-            highlightWord={inputMode === "PLAIN_ENGLISH" ? "Details" : "Inputs"}
-            actions={
-              inputMode === "PLAIN_ENGLISH" ? (
-                <button
-                  type="button"
-                  onClick={onOpenSettings}
-                  className={SOFT_PILL_BTN_CLS}
-                >
-                  AI: {activeIsByok ? "API Key" : "Local AI"}
-                </button>
-              ) : undefined
+        left={
+          <WorkbenchPane
+            title={
+              inputMode === "PLAIN_ENGLISH"
+                ? "Plain English Rule & Scenario"
+                : "Scenario Controls & Rule AST"
             }
-            bodyClassName="space-y-4 p-5"
+            subtitle={
+              inputMode === "PLAIN_ENGLISH"
+                ? "Compile plain English policy & loan descriptions into deterministic AST"
+                : "Adjust scalar inputs or edit JSON directly — changes stay synced"
+            }
+            icon={<Code2 className="h-4 w-4" aria-hidden="true" />}
+            bodyClassName="space-y-4 p-4"
+            footer={
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <span className="text-[11px] text-[var(--wb-ink-2)]">
+                  Safe test mode — nothing is saved or mutated.
+                </span>
+                <button
+                  id="run-demo-evaluate-btn"
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleEvaluate()}
+                  className={BTN_PRIMARY}
+                >
+                  <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{busy ? "Checking…" : "Check Rule"}</span>
+                </button>
+              </div>
+            }
           >
             {inputMode === "PLAIN_ENGLISH" ? (
               <>
-                <FieldGroup label="Rule to Check" htmlFor="demo-plain-rule">
-                  <textarea
-                    id="demo-plain-rule"
-                    rows={4}
-                    value={plainRuleText}
-                    onChange={(e) => setPlainRuleText(e.target.value)}
-                    className={INPUT_CLS}
-                    placeholder="Example: Annual interest rate must be <= 24% and processing fee <= 2%."
-                  />
-                </FieldGroup>
-                <FieldGroup label="Loan Details" htmlFor="demo-plain-scenario">
-                  <textarea
-                    id="demo-plain-scenario"
-                    rows={4}
-                    value={plainScenarioText}
-                    onChange={(e) => setPlainScenarioText(e.target.value)}
-                    className={INPUT_CLS}
-                    placeholder="Example: Loan has annual interest 26.5% and processing fee 1.5%."
-                  />
-                </FieldGroup>
+                <CodeEditorField
+                  id="demo-plain-rule"
+                  label="Rule to Check"
+                  language="TEXT"
+                  rows={4}
+                  value={plainRuleText}
+                  onChange={setPlainRuleText}
+                  placeholder="Example: Annual interest rate must be <= 24% and processing fee <= 2%."
+                />
+                <CodeEditorField
+                  id="demo-plain-scenario"
+                  label="Loan Details"
+                  language="TEXT"
+                  rows={4}
+                  value={plainScenarioText}
+                  onChange={setPlainScenarioText}
+                  placeholder="Example: Loan has annual interest 26.5% and processing fee 1.5%."
+                />
               </>
             ) : (
               <>
                 {scalarEntries.length > 0 && (
-                  <div className="ft-well rounded-xl p-4">
-                    <div className="mb-3 flex items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-slate-700">Loan Values</span>
-                      <span className="text-[11px] font-medium text-slate-500">
-                        Edit values directly
+                  <div className="rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] p-3.5">
+                    <div className="mb-2.5 flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-[var(--wb-ink)]">
+                        Quick Scenario Controls
+                      </span>
+                      <span className="font-mono text-[10px] text-[var(--wb-ink-3)]">
+                        LIVE SYNCED WITH JSON
                       </span>
                     </div>
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -407,7 +452,7 @@ export function RuleDemoView({
                           <div key={fieldKey}>
                             <label
                               htmlFor={inputId}
-                              className="mb-1 block font-mono text-[11px] font-semibold text-slate-700"
+                              className="mb-1 block font-mono text-[11px] font-medium text-[var(--wb-ink-2)]"
                             >
                               {fieldKey}
                             </label>
@@ -425,7 +470,7 @@ export function RuleDemoView({
                                     Number.isFinite(num) ? num : 0
                                   );
                                 }}
-                                className={`${INPUT_CLS} min-h-[42px] font-mono text-xs`}
+                                className="wb-input w-full rounded-md px-2.5 py-1.5 font-mono text-xs text-[var(--wb-ink)] tabular-nums"
                               />
                             ) : typeof val === "boolean" ? (
                               <button
@@ -433,13 +478,13 @@ export function RuleDemoView({
                                 type="button"
                                 aria-pressed={val}
                                 onClick={() => updateScalarFact(fieldKey, !val)}
-                                className={`min-h-[42px] w-full rounded-xl border px-3 py-2 text-xs font-bold ${
+                                className={`h-8 w-full cursor-pointer rounded-md border px-3 py-1 font-mono text-xs font-semibold ${
                                   val
-                                    ? "border-[#A7F3D0] bg-[#ECFDF5] text-[#065F46]"
-                                    : "border-[#FECACA] bg-[#FEF2F2] text-[#991B1B]"
+                                    ? "border-[var(--wb-pass-border)] bg-[var(--wb-pass-bg)] text-[var(--wb-pass-ink)]"
+                                    : "border-[var(--wb-fail-border)] bg-[var(--wb-fail-bg)] text-[var(--wb-fail-ink)]"
                                 }`}
                               >
-                                {val ? "Yes" : "No"}
+                                {val ? "true" : "false"}
                               </button>
                             ) : (
                               <input
@@ -447,7 +492,7 @@ export function RuleDemoView({
                                 type="text"
                                 value={String(val)}
                                 onChange={(e) => updateScalarFact(fieldKey, e.target.value)}
-                                className={`${INPUT_CLS} min-h-[42px] font-mono text-xs`}
+                                className="wb-input w-full rounded-md px-2.5 py-1.5 font-mono text-xs text-[var(--wb-ink)]"
                               />
                             )}
                           </div>
@@ -457,57 +502,36 @@ export function RuleDemoView({
                   </div>
                 )}
 
-                <TraceDisclosure
-                  label="Advanced JSON rule & loan data"
-                  badge={parsedFactsTuple.valid ? "Valid" : "Check syntax"}
-                  badgeTone={parsedFactsTuple.valid ? "pass" : "fail"}
-                >
-                  <div className="space-y-3">
-                    <FieldGroup label="Scenario Facts JSON" htmlFor="demo-facts-json">
-                      <textarea
-                        id="demo-facts-json"
-                        rows={5}
-                        value={factsJson}
-                        onChange={(e) => setFactsJson(e.target.value)}
-                        className={`${INPUT_CLS} font-mono text-xs`}
-                      />
-                    </FieldGroup>
-                    <FieldGroup label="Rule Structure JSON" htmlFor="demo-ast-json">
-                      <textarea
-                        id="demo-ast-json"
-                        rows={7}
-                        value={ruleAstJson}
-                        onChange={(e) => setRuleAstJson(e.target.value)}
-                        className={`${INPUT_CLS} font-mono text-xs`}
-                      />
-                    </FieldGroup>
-                  </div>
-                </TraceDisclosure>
+                <CodeEditorField
+                  id="demo-facts-json"
+                  label="Scenario Facts JSON"
+                  language="JSON"
+                  rows={5}
+                  value={factsJson}
+                  onChange={setFactsJson}
+                  statusText={parsedFactsTuple.valid ? "Valid JSON" : "Syntax error"}
+                  statusTone={parsedFactsTuple.valid ? "valid" : "error"}
+                />
+
+                <CodeEditorField
+                  id="demo-ast-json"
+                  label="Rule Structure AST"
+                  language="JSON"
+                  rows={7}
+                  value={ruleAstJson}
+                  onChange={setRuleAstJson}
+                  statusText={parsedAstValid ? "Valid JSON" : "Syntax error"}
+                  statusTone={parsedAstValid ? "valid" : "error"}
+                />
               </>
             )}
-
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-              <span className="text-xs font-medium text-slate-500">
-                Safe test mode — nothing is saved or changed.
-              </span>
-              <button
-                id="run-demo-evaluate-btn"
-                type="button"
-                disabled={busy}
-                onClick={() => void handleEvaluate()}
-                className={DARK_PILL_BTN_CLS}
-              >
-                <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{busy ? "Checking…" : "Check Rule"}</span>
-              </button>
-            </div>
-          </SurfaceCard>
+          </WorkbenchPane>
         }
-        secondary={
-          <SurfaceCard
+        right={
+          <WorkbenchPane
             title="Check Results"
-            highlightWord="Results"
-            subtitle="Shows exactly what passed, what failed, and how to fix it."
+            subtitle="Deterministic clause verdict, back-translation & remediation diagnostics"
+            icon={<FlaskConical className="h-4 w-4" aria-hidden="true" />}
             actions={
               result ? (
                 <VerdictPill
@@ -517,20 +541,26 @@ export function RuleDemoView({
                 />
               ) : undefined
             }
+            bodyClassName="space-y-4 p-4"
           >
             {!result ? (
-              <div className="ft-well rounded-xl p-5 text-sm leading-relaxed text-slate-700">
-                <p className="font-bold text-slate-900">Ready to test your scenario</p>
-                <p className="mt-1.5 text-xs text-slate-600">
-                  Change any loan value on the left, then click{" "}
-                  <strong className="text-slate-900">Check Rule</strong> to see immediately
-                  what passes or fails.
+              <div className="ft-well p-4 text-xs leading-relaxed text-[var(--wb-ink-2)]">
+                <p className="font-semibold text-[var(--wb-ink)]">
+                  Ready to evaluate scenario
+                </p>
+                <p className="mt-1">
+                  Adjust any value on the left, then click{" "}
+                  <strong className="text-[var(--wb-ink)]">Check Rule</strong> to inspect
+                  clause-level pass/fail diagnostics and the deterministic AST trace.
                 </p>
               </div>
             ) : !result.supported ? (
-              <div className="wb-item-enter rounded-xl border border-amber-200 bg-[#FFFBEB] p-4 text-xs leading-relaxed text-amber-950">
-                <div className="flex items-start gap-2 font-bold">
-                  <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-[#B45309]" aria-hidden="true" />
+              <div
+                role="alert"
+                className="wb-item-enter rounded-md border border-[var(--wb-warn-border)] bg-[var(--wb-warn-bg)] p-3.5 text-xs leading-relaxed text-[var(--wb-warn-ink)]"
+              >
+                <div className="flex items-start gap-2 font-semibold">
+                  <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                   <span>Could Not Parse This Sentence</span>
                 </div>
                 <p className="mt-1.5">{result.unsupportedReason}</p>
@@ -538,82 +568,92 @@ export function RuleDemoView({
                   <button
                     type="button"
                     onClick={() => setInputMode("STRUCTURED")}
-                    className={SOFT_PILL_BTN_CLS}
+                    className={BTN_SECONDARY}
                   >
-                    Switch to Quick Controls
+                    Switch to Structured AST
                   </button>
                 </div>
               </div>
             ) : (
               <div className="wb-item-enter space-y-4">
                 {result.backTranslation && (
-                  <div className="rounded-xl border border-blue-200 bg-[#EFF6FF] p-3.5">
-                    <div className="flex items-center justify-between gap-2 text-[11px] font-bold uppercase tracking-wider text-[#1D4ED8]">
-                      <span>Rule Understood As</span>
+                  <div className="rounded-md border border-[var(--wb-accent)]/35 bg-[var(--wb-accent-soft)] p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-semibold uppercase tracking-wider text-[var(--wb-accent-hover)]">
+                      <span>Rule Back-Translation</span>
                       <span className="font-mono">{result.modelUsed}</span>
                     </div>
-                    <p className="mt-1.5 font-mono text-xs font-medium leading-relaxed text-slate-900">
+                    <p className="mt-1.5 font-mono text-xs leading-relaxed text-[var(--wb-ink)]">
                       {result.backTranslation}
                     </p>
                   </div>
                 )}
 
                 {result.verdict === "PASS" && result.failingClauses.length === 0 && (
-                  <div className="flex items-start gap-2.5 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] p-4 text-xs leading-relaxed text-[#065F46]">
-                    <CheckCircle2 className="mt-0.5 h-4.5 w-4.5 shrink-0" aria-hidden="true" />
+                  <div className="flex items-start gap-2.5 rounded-md border border-[var(--wb-pass-border)] bg-[var(--wb-pass-bg)] p-3.5 text-xs leading-relaxed text-[var(--wb-pass-ink)]">
+                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                     <div>
-                      <p className="font-bold">Everything Passed</p>
-                      <p className="mt-1">
-                        All rule checks passed with no missing details or threshold violations.
+                      <p className="font-semibold">All Clauses Passed</p>
+                      <p className="mt-0.5">
+                        Zero missing fields or threshold violations detected.
                       </p>
                     </div>
                   </div>
                 )}
 
+                {result.missingFields.length > 0 && (
+                  <div className="rounded-md border border-[var(--wb-warn-border)] bg-[var(--wb-warn-bg)] p-3 text-xs text-[var(--wb-warn-ink)]">
+                    <span className="font-semibold">Missing Required Fields: </span>
+                    <span className="font-mono">{result.missingFields.join(", ")}</span>
+                  </div>
+                )}
+
                 {result.failingClauses.length > 0 && (
-                  <div className="space-y-3">
-                    <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                      What Failed ({result.failingClauses.length})
-                    </h4>
+                  <div className="space-y-2.5">
+                    <h3 className="font-mono text-[11px] font-semibold uppercase tracking-wider text-[var(--wb-ink-2)]">
+                      Failing Clauses ({result.failingClauses.length})
+                    </h3>
                     {result.failingClauses.map((fc) => (
                       <div
                         key={`${fc.nodeId}-${fc.op}`}
-                        className="wb-item-enter rounded-xl border border-[#FECACA] bg-[#FEF2F2] p-4 text-xs text-slate-900"
+                        className="wb-item-enter rounded-md border border-[var(--wb-fail-border)] bg-[var(--wb-fail-bg)] p-3.5 text-xs text-[var(--wb-ink)]"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="flex items-center gap-1.5 font-bold text-[#991B1B]">
-                            <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                          <span className="flex items-center gap-1.5 font-semibold text-[var(--wb-fail-ink)]">
+                            <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                             <span>{fc.title}</span>
+                          </span>
+                          <span className="rounded border border-[var(--wb-fail-border)] bg-[var(--wb-bg)] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--wb-ink-2)]">
+                            {fc.nodeId} · {fc.op}
                           </span>
                         </div>
 
-                        <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                          <div className="rounded-lg border border-slate-200 bg-white p-2.5">
-                            <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                              Entered Value
+                        <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                          <div className="rounded-md border border-[var(--wb-border)] bg-[var(--wb-surface)] p-2.5">
+                            <span className="block font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--wb-ink-3)]">
+                              Observed
                             </span>
-                            <span className="mt-0.5 block font-mono font-bold text-slate-900">
+                            <span className="mt-0.5 block font-mono text-xs font-semibold text-[var(--wb-ink)]">
                               {fc.observedSummary}
                             </span>
                           </div>
-                          <div className="rounded-lg border border-blue-200 bg-[#EFF6FF] p-2.5">
-                            <span className="block text-[10px] font-bold uppercase tracking-wider text-[#1D4ED8]">
-                              Required Rule
+                          <div className="rounded-md border border-[var(--wb-accent)]/35 bg-[var(--wb-surface)] p-2.5">
+                            <span className="block font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--wb-accent-hover)]">
+                              Expected
                             </span>
-                            <span className="mt-0.5 block font-mono font-bold text-slate-900">
+                            <span className="mt-0.5 block font-mono text-xs font-semibold text-[var(--wb-ink)]">
                               {fc.expectedSummary}
                             </span>
                           </div>
                         </div>
 
                         {fc.missingFields.length > 0 && (
-                          <p className="mt-2 font-mono text-[11px] font-bold text-[#991B1B]">
-                            Missing details: {fc.missingFields.join(", ")}
-                          </p>
+                          <div className="mt-2 rounded border border-[var(--wb-warn-border)] bg-[var(--wb-warn-bg)] px-2.5 py-1.5 font-mono text-[11px] font-medium text-[var(--wb-warn-ink)]">
+                            Missing fields: {fc.missingFields.join(", ")}
+                          </div>
                         )}
 
-                        <p className="mt-2.5 font-medium text-slate-700">
-                          <strong className="font-bold text-slate-900">How to fix:</strong>{" "}
+                        <p className="mt-2.5 text-xs text-[var(--wb-ink)]">
+                          <strong className="font-semibold">Remediation hint:</strong>{" "}
                           {fc.hint}
                         </p>
                       </div>
@@ -622,8 +662,8 @@ export function RuleDemoView({
                 )}
 
                 {result.trace && (
-                  <TraceDisclosure label="Technical trace (optional)">
-                    <pre className="max-h-56 overflow-auto font-mono text-[11px] font-medium leading-relaxed text-slate-800">
+                  <TraceDisclosure label="Evaluation Trace JSON" badge="TRACE">
+                    <pre className="scroll-thin max-h-60 overflow-auto font-mono text-[11px] leading-relaxed text-[var(--wb-ink)]">
                       {JSON.stringify(
                         {
                           evaluatedFacts: result.evaluatedFacts,
@@ -637,7 +677,7 @@ export function RuleDemoView({
                 )}
               </div>
             )}
-          </SurfaceCard>
+          </WorkbenchPane>
         }
       />
     </div>
