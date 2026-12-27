@@ -193,14 +193,18 @@ describe("Code-as-Auditor Midnight Transit Enamel Workbench", () => {
       (screen.getByLabelText(/Rule or Regulation Name/i) as HTMLInputElement).value
     ).toBe("State Retail Lending Cap Amendment");
     const dock = screen.getByRole("navigation", { name: "Compliance workspaces" });
-    expect(dock.querySelectorAll("button")).toHaveLength(9);
+    expect(dock.querySelectorAll("button")).toHaveLength(13);
+    expect(screen.getByText("Decision Gate")).toBeInTheDocument();
     expect(screen.getByText("Rules & Approval")).toBeInTheDocument();
+    expect(screen.getByText("Jurisdiction Packs")).toBeInTheDocument();
     expect(screen.getByText("Exceptions & Waivers")).toBeInTheDocument();
     expect(screen.getByText("Document Checks")).toBeInTheDocument();
     expect(screen.getByText("Spreadsheet Batch")).toBeInTheDocument();
     expect(screen.getByText("Rule Impact")).toBeInTheDocument();
     expect(screen.getByText("Policy Chat")).toBeInTheDocument();
     expect(screen.getByText("Logs & Privacy")).toBeInTheDocument();
+    expect(screen.getByText("Webhooks & DLQ")).toBeInTheDocument();
+    expect(screen.getByText("Async Jobs")).toBeInTheDocument();
     expect(screen.getByText("System Health")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Rule Demo/i })).toBeNull();
 
