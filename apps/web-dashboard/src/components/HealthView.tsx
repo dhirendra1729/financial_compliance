@@ -26,6 +26,7 @@ interface HealthViewProps {
   health: SystemHealth | null;
   metrics: OverviewMetrics;
   checkpoint: TesseraCheckpoint | null;
+  tesseraHealth?: Record<string, unknown> | null;
   llmSettings: LlmSettingsViewDto | null;
   refreshing: boolean;
   onRefresh: () => void;
@@ -36,6 +37,7 @@ export function HealthView({
   health,
   metrics,
   checkpoint,
+  tesseraHealth = null,
   llmSettings,
   refreshing,
   onRefresh,
@@ -48,7 +50,15 @@ export function HealthView({
   const pyModel =
     health?.pythonLlm?.model ?? llmSettings?.defaultLocalModel ?? "qwen2.5:7b";
   const pyProvider = health?.pythonLlm?.provider ?? "ollama";
-  const tesseraUp = checkpoint !== null && metrics.tesseraTreeSize !== null;
+  const thStatusRaw =
+    tesseraHealth && typeof tesseraHealth.status === "string"
+      ? tesseraHealth.status.toUpperCase()
+      : null;
+  const tesseraUp =
+    thStatusRaw === "OK" ||
+    thStatusRaw === "UP" ||
+    Boolean(checkpoint) ||
+    (tesseraHealth !== null && "checkpoint" in tesseraHealth && Boolean(tesseraHealth.checkpoint));
   const savedKeys = Array.isArray(llmSettings?.keys) ? llmSettings.keys : [];
   const activeKey = savedKeys.find((k) => k.keyId === llmSettings?.activeKeyId);
   const isByok = llmSettings?.activeMode === "BYOK_API";
@@ -80,9 +90,11 @@ export function HealthView({
       name: "Proof Receipt Log",
       role: "Saves tamper-proof compliance receipts",
       status: tesseraUp ? "ONLINE" : "OFFLINE",
-      detail: tesseraUp
+      detail: checkpoint
         ? `${checkpoint.treeSize} receipts recorded`
-        : "Receipt service offline",
+        : tesseraUp
+          ? "Tessera witness health OK"
+          : "Receipt service offline",
       icon: ShieldCheck,
     },
   ];
@@ -110,6 +122,34 @@ export function HealthView({
           : "No draft rules waiting right now.",
       tab: "rules",
       cta: "Open Queue",
+    },
+    {
+      label: "Open Cases",
+      value: backendUp ? String(metrics.openCasesCount ?? 0) : "—",
+      hint: "Exception cases requiring triage, remediation, or waiver review.",
+      tab: "cases",
+      cta: "Open Cases",
+    },
+    {
+      label: "Signed Packs",
+      value: backendUp ? String(metrics.signedPacksCount ?? 0) : "—",
+      hint: "Registered Ed25519 jurisdiction rule packs and schemas.",
+      tab: "packs",
+      cta: "Manage Packs",
+    },
+    {
+      label: "Webhook DLQ",
+      value: backendUp ? String(metrics.webhookDlqCount ?? 0) : "—",
+      hint: "Dead-lettered outbound webhook deliveries waiting for replay.",
+      tab: "webhooks",
+      cta: "Inspect DLQ",
+    },
+    {
+      label: "Async Jobs",
+      value: backendUp ? String(metrics.activeJobsCount ?? 0) : "—",
+      hint: "Queued, running, or failed durable background worker jobs.",
+      tab: "jobs",
+      cta: "Open Jobs",
     },
     {
       label: "Flags & Changes",
@@ -271,6 +311,16 @@ export function HealthView({
                 </p>
                 <pre className="max-h-52 overflow-auto rounded-lg border border-slate-200 bg-white p-3 font-mono text-[11px] text-slate-800">
                   {health ? JSON.stringify(health, null, 2) : "Core service offline."}
+                </pre>
+              </div>
+              <div className="lg:col-span-2">
+                <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  Tessera Service Health
+                </p>
+                <pre className="max-h-52 overflow-auto rounded-lg border border-slate-200 bg-white p-3 font-mono text-[11px] text-slate-800">
+                  {tesseraHealth
+                    ? JSON.stringify(tesseraHealth, null, 2)
+                    : "Tessera health endpoint unavailable."}
                 </pre>
               </div>
             </div>

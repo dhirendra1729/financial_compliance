@@ -1,9 +1,19 @@
 import { useEffect, useState } from "react";
-import { Anchor, KeyRound, ShieldCheck } from "lucide-react";
+import {
+  Anchor,
+  Check,
+  Copy,
+  Download,
+  Eye,
+  EyeOff,
+  KeyRound,
+  ShieldCheck,
+} from "lucide-react";
 import {
   complianceApi,
   type ChainSummary,
   type ChainVerificationResult,
+  type DecryptedIdentity,
   type TesseraCheckpoint,
   type TesseraInclusionProof,
 } from "../lib/api";
@@ -24,9 +34,16 @@ import {
 interface Props {
   onError: (msg: string) => void;
   onDataChanged?: () => void;
+  initialChainId?: string | null;
+  onClearInitialChain?: () => void;
 }
 
-export function TrustLedgerView({ onError, onDataChanged }: Props) {
+export function TrustLedgerView({
+  onError,
+  onDataChanged,
+  initialChainId = null,
+  onClearInitialChain,
+}: Props) {
   const [chains, setChains] = useState<ChainSummary[]>([]);
   const [selectedVerify, setSelectedVerify] = useState<ChainVerificationResult | null>(null);
   const [chainEvents, setChainEvents] = useState<
@@ -41,6 +58,12 @@ export function TrustLedgerView({ onError, onDataChanged }: Props) {
   >([]);
   const [checkpoint, setCheckpoint] = useState<TesseraCheckpoint | null>(null);
   const [proof, setProof] = useState<TesseraInclusionProof | null>(null);
+  const [exportNotice, setExportNotice] = useState<{
+    chainId: string;
+    filename: string;
+    eventCount: number;
+  } | null>(null);
+  const [copiedCli, setCopiedCli] = useState(false);
 
   const [companyId, setCompanyId] = useState("VAULT_DEMO_CO");
   const [customerId, setCustomerId] = useState("CUST-901");
@@ -48,6 +71,9 @@ export function TrustLedgerView({ onError, onDataChanged }: Props) {
   const [retentionUntil, setRetentionUntil] = useState("2025-01-01");
   const [vaultToken, setVaultToken] = useState("");
   const [vaultStatus, setVaultStatus] = useState("");
+  const [revealedPii, setRevealedPii] = useState<DecryptedIdentity | null>(null);
+  const [revealing, setRevealing] = useState(false);
+  const [exportingChainId, setExportingChainId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
   async function refresh() {
@@ -65,6 +91,12 @@ export function TrustLedgerView({ onError, onDataChanged }: Props) {
     void refresh();
   }, []);
 
+  useEffect(() => {
+    if (!initialChainId) return;
+    void inspectChain(initialChainId);
+    onClearInitialChain?.();
+  }, [initialChainId, onClearInitialChain]);
+
   async function inspectChain(chainId: string) {
     try {
       const [ver, evs] = await Promise.all([
@@ -75,6 +107,32 @@ export function TrustLedgerView({ onError, onDataChanged }: Props) {
       setChainEvents(evs);
     } catch (e) {
       onError((e as Error).message);
+    }
+  }
+
+  async function handleExportBundle(chainId: string) {
+    setExportingChainId(chainId);
+    setCopiedCli(false);
+    try {
+      const { bundle, filename } = await complianceApi.downloadKfsProofBundle(chainId);
+      setExportNotice({
+        chainId,
+        filename,
+        eventCount: bundle.events?.length ?? 0,
+      });
+    } catch (e) {
+      onError((e as Error).message);
+    } finally {
+      setExportingChainId(null);
+    }
+  }
+
+  async function handleCopyCli(snippet: string) {
+    try {
+      await navigator.clipboard.writeText(snippet);
+      setCopiedCli(true);
+    } catch {
+      setCopiedCli(false);
     }
   }
 
@@ -110,14 +168,29 @@ export function TrustLedgerView({ onError, onDataChanged }: Props) {
     }
   }
 
-  async function handleErase() {
-    if (!vaultToken) return;
+  async function handleRevealPii() {
+    const trimmed = vaultToken.trim();
+    if (!trimmed) return;
+    setRevealing(true);
     try {
-      const res = await complianceApi.eraseVaultToken(
-        vaultToken,
-        new Date().toISOString().slice(0, 10)
-      );
-      setVaultStatus(`Erased personal data for ${vaultToken}: ${res.status}`);
+      const identity = await complianceApi.resolveVaultToken(trimmed);
+      setRevealedPii(identity);
+      setVaultStatus(`Audited PII reveal completed for token ${identity.customerPseudonymToken}.`);
+    } catch (err) {
+      setRevealedPii(null);
+      onError((err as Error).message);
+    } finally {
+      setRevealing(false);
+    }
+  }
+
+  async function handleErase() {
+    const trimmed = vaultToken.trim();
+    if (!trimmed) return;
+    try {
+      const res = await complianceApi.eraseVaultToken(trimmed);
+      setRevealedPii(null);
+      setVaultStatus(`Erased personal data for ${trimmed}: ${res.status}`);
     } catch (err) {
       onError((err as Error).message);
     }
@@ -177,6 +250,15 @@ export function TrustLedgerView({ onError, onDataChanged }: Props) {
                               <Anchor className="h-3.5 w-3.5" aria-hidden="true" />
                               Save Receipt
                             </button>
+                            <button
+                              type="button"
+                              disabled={exportingChainId === c.chainId}
+                              onClick={() => void handleExportBundle(c.chainId)}
+                              className={MOSS_PILL_BTN_CLS}
+                            >
+                              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                              {exportingChainId === c.chainId ? "Exporting…" : "Export .kfsproof.json"}
+                            </button>
                           </div>
                         </td>
                       </tr>
@@ -187,13 +269,66 @@ export function TrustLedgerView({ onError, onDataChanged }: Props) {
             )}
           </SurfaceCard>
 
+          {exportNotice && (
+            <div
+              role="status"
+              className="wb-item-enter rounded-2xl border border-[#A7F3D0] bg-[#ECFDF5] p-4 text-xs text-[#065F46]"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="font-bold">
+                  Exported {exportNotice.filename} ({exportNotice.eventCount} events for{" "}
+                  <span className="font-mono">{exportNotice.chainId}</span>)
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setExportNotice(null)}
+                  className="cursor-pointer rounded-full border border-[#A7F3D0] bg-white px-2.5 py-0.5 text-[11px] font-bold text-[#065F46] hover:bg-emerald-50"
+                >
+                  Dismiss
+                </button>
+              </div>
+              <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                <code className="rounded-lg border border-[#A7F3D0] bg-white px-3 py-1.5 font-mono text-[11px] font-bold text-slate-900">
+                  {`kfs-verify --bundle ${exportNotice.filename}`}
+                </code>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void handleCopyCli(`kfs-verify --bundle ${exportNotice.filename}`)
+                  }
+                  className={SOFT_PILL_BTN_CLS}
+                >
+                  {copiedCli ? (
+                    <Check className="h-3.5 w-3.5 text-[#059669]" aria-hidden="true" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                  <span>{copiedCli ? "Copied" : "Copy CLI"}</span>
+                </button>
+              </div>
+            </div>
+          )}
+
           {selectedVerify && (
             <SurfaceCard
               className="wb-item-enter"
               title={`Log Verification · ${selectedVerify.chainId}`}
               highlightWord="Verification"
               subtitle={`${selectedVerify.detail} (${selectedVerify.totalEvents} entries)`}
-              actions={<VerdictPill status={selectedVerify.valid ? "VALID" : "BROKEN"} />}
+              actions={
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={exportingChainId === selectedVerify.chainId}
+                    onClick={() => void handleExportBundle(selectedVerify.chainId)}
+                    className={MOSS_PILL_BTN_CLS}
+                  >
+                    <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                    Export .kfsproof.json
+                  </button>
+                  <VerdictPill status={selectedVerify.valid ? "VALID" : "BROKEN"} />
+                </div>
+              }
             >
               <div className="ft-table-wrap scroll-thin max-h-64 rounded-xl">
                 <table className="ft-table">
@@ -289,16 +424,87 @@ export function TrustLedgerView({ onError, onDataChanged }: Props) {
                 <button type="submit" className={MOSS_PILL_BTN_CLS}>
                   Lock Personal Data
                 </button>
+              </div>
+            </form>
+
+            <div className="space-y-2.5 border-t border-slate-100 pt-4">
+              <FieldGroup
+                label="Pseudonym Token"
+                htmlFor="v-token"
+                hint="Auto-filled after locking data, or paste any existing token to reveal (DPO/ADMIN audited) or crypto-shred."
+              >
+                <input
+                  id="v-token"
+                  value={vaultToken}
+                  onChange={(e) => {
+                    setVaultToken(e.target.value);
+                    if (revealedPii) setRevealedPii(null);
+                  }}
+                  placeholder="Paste pseudonym token..."
+                  className={`${INPUT_CLS} font-mono text-xs`}
+                />
+              </FieldGroup>
+
+              <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
-                  disabled={!vaultToken}
+                  disabled={!vaultToken.trim() || revealing}
+                  onClick={() => void handleRevealPii()}
+                  className={SOFT_PILL_BTN_CLS}
+                >
+                  <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{revealing ? "Revealing…" : "Reveal PII (Audited)"}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={!vaultToken.trim()}
                   onClick={handleErase}
                   className="inline-flex min-h-[40px] cursor-pointer items-center rounded-full border border-[#FECACA] bg-[#FEF2F2] px-4 py-1.5 text-xs font-bold text-[#991B1B] hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-45"
                 >
                   Erase Personal Data
                 </button>
               </div>
-            </form>
+            </div>
+
+            {revealedPii && (
+              <TraceDisclosure
+                label="Decrypted Identity (Audited Reveal)"
+                badge="DPO / ADMIN"
+                badgeTone="fail"
+                defaultOpen
+              >
+                <div className="space-y-2.5 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-[#FFFBEB] px-3 py-2 text-amber-950">
+                    <span className="font-semibold">
+                      Sensitive PII displayed. This access is recorded in the audit ledger.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setRevealedPii(null)}
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-amber-300 bg-white px-2.5 py-0.5 text-[11px] font-bold text-amber-900 hover:bg-amber-50"
+                    >
+                      <EyeOff className="h-3 w-3" aria-hidden="true" />
+                      <span>Hide / Clear</span>
+                    </button>
+                  </div>
+                  <p className="font-mono text-[11px] text-slate-600">
+                    Company: <strong className="text-slate-900">{revealedPii.companyId}</strong> ·
+                    Retention:{" "}
+                    <strong className="text-slate-900">{revealedPii.legalRetentionUntil}</strong>
+                  </p>
+                  <pre className="overflow-x-auto rounded-lg border border-slate-200 bg-slate-50 p-3 font-mono text-[11px] font-medium text-slate-800">
+                    {(() => {
+                      try {
+                        return JSON.stringify(JSON.parse(revealedPii.piiJson), null, 2);
+                      } catch {
+                        return revealedPii.piiJson;
+                      }
+                    })()}
+                  </pre>
+                </div>
+              </TraceDisclosure>
+            )}
+
             {vaultStatus && (
               <p className="wb-item-enter rounded-xl border border-blue-200 bg-[#EFF6FF] p-3 text-xs font-semibold text-[#1E3A8A]">
                 {vaultStatus}

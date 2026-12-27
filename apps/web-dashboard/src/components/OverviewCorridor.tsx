@@ -6,6 +6,9 @@ export interface OverviewMetrics {
   activeRulesCount: number;
   reviewQueueCount: number;
   openCasesCount?: number;
+  signedPacksCount?: number;
+  webhookDlqCount?: number;
+  activeJobsCount?: number;
   docExceptionCount: number;
   batchRunCount: number;
   totalDiffChanges: number;
@@ -15,11 +18,15 @@ export interface OverviewMetrics {
 }
 
 const TAB_TITLES: Record<WorkbenchTabId, { title: string; highlight: string }> = {
+  gate: { title: "Pre-Disbursal Decision Gate", highlight: "Decision Gate" },
   rules: { title: "Rules & Approval", highlight: "Approval" },
   cases: { title: "Exceptions & Waivers", highlight: "Waivers" },
   docs: { title: "Document Checks", highlight: "Document Checks" },
   batches: { title: "Spreadsheet Batch", highlight: "Batch" },
   diff: { title: "Rule Impact & Changes", highlight: "Rule Impact" },
+  packs: { title: "Jurisdiction Packs & Installer", highlight: "Jurisdiction Packs" },
+  webhooks: { title: "Webhooks & Dead-Letter Queue", highlight: "Webhooks" },
+  jobs: { title: "Async Background Jobs", highlight: "Background Jobs" },
   qa: { title: "Policy Chat", highlight: "Policy Chat" },
   trust: { title: "Logs & Privacy", highlight: "Privacy" },
   health: { title: "System Health", highlight: "Health" },

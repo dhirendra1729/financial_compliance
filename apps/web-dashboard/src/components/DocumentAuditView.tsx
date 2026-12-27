@@ -4,6 +4,7 @@ import {
   complianceApi,
   type DocumentAuditRecord,
   type DocumentAuditResult,
+  type DocumentRuleResult,
 } from "../lib/api";
 import {
   DARK_PILL_BTN_CLS,
@@ -51,9 +52,71 @@ function validateSelectedFile(file: File | null): string | null {
   return null;
 }
 
+function safeParseStringArray(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.map((item) => String(item)) : [];
+  } catch {
+    return [];
+  }
+}
+
+function recordToAuditResult(rec: DocumentAuditRecord): DocumentAuditResult {
+  let unverifiedFields: string[] = [];
+  let ruleResults: DocumentRuleResult[] = [];
+  if (rec.traceJson) {
+    try {
+      const parsed: unknown = JSON.parse(rec.traceJson);
+      if (Array.isArray(parsed)) {
+        ruleResults = parsed as DocumentRuleResult[];
+      } else if (parsed && typeof parsed === "object") {
+        const obj = parsed as Record<string, unknown>;
+        if (Array.isArray(obj.unverifiedFields)) {
+          unverifiedFields = obj.unverifiedFields.map((x) => String(x));
+        }
+        if (Array.isArray(obj.rules)) {
+          ruleResults = obj.rules as DocumentRuleResult[];
+        } else if (Array.isArray(obj.ruleResults)) {
+          ruleResults = obj.ruleResults as DocumentRuleResult[];
+        } else if (Array.isArray(obj.results)) {
+          ruleResults = obj.results as DocumentRuleResult[];
+        }
+      }
+    } catch {
+      ruleResults = [];
+    }
+  }
+  return {
+    auditRunId: rec.auditRunId,
+    companyId: rec.companyId,
+    companyType: rec.companyType,
+    targetState: rec.targetState,
+    asOfDate: rec.asOfDate,
+    overallVerdict: rec.overallVerdict,
+    docSha256: rec.docSha256,
+    ipiFlags: safeParseStringArray(rec.ipiFlagsJson),
+    unverifiedFields,
+    missingFields: safeParseStringArray(rec.missingFieldsJson),
+    ruleResults,
+  };
+}
+
+function prettyJsonOrRaw(raw: string | null): string {
+  if (!raw) return "{}";
+  try {
+    return JSON.stringify(JSON.parse(raw), null, 2);
+  } catch {
+    return raw;
+  }
+}
+
 export function DocumentAuditView({ onError, onDataChanged }: Props) {
   const [history, setHistory] = useState<DocumentAuditRecord[]>([]);
   const [latest, setLatest] = useState<DocumentAuditResult | null>(null);
+  const [selectedAuditId, setSelectedAuditId] = useState<string | null>(null);
+  const [selectedFactsJson, setSelectedFactsJson] = useState<string | null>(null);
+  const [loadingDetail, setLoadingDetail] = useState(false);
   const [inputMode, setInputMode] = useState<"text" | "upload">("text");
   const [companyId, setCompanyId] = useState("NBFC-DEMO-1");
   const [companyType, setCompanyType] = useState("RBI_NBFC");
@@ -130,12 +193,28 @@ export function DocumentAuditView({ onError, onDataChanged }: Props) {
               rawContent,
             });
       setLatest(res);
+      setSelectedAuditId(res.auditRunId);
+      setSelectedFactsJson(null);
       await refresh();
       onDataChanged?.();
     } catch (err) {
       onError((err as Error).message);
     } finally {
       setRunning(false);
+    }
+  }
+
+  async function handleSelectHistoryRow(auditRunId: string) {
+    setSelectedAuditId(auditRunId);
+    setLoadingDetail(true);
+    try {
+      const rec = await complianceApi.getDocumentAudit(auditRunId);
+      setLatest(recordToAuditResult(rec));
+      setSelectedFactsJson(rec.factsJson ?? "{}");
+    } catch (err) {
+      onError((err as Error).message);
+    } finally {
+      setLoadingDetail(false);
     }
   }
 
@@ -328,23 +407,40 @@ export function DocumentAuditView({ onError, onDataChanged }: Props) {
                     </tr>
                   </thead>
                   <tbody>
-                    {history.map((h) => (
-                      <tr key={h.auditRunId}>
-                        <td>
-                          <span className="block font-bold text-slate-900">{h.companyId}</span>
-                          <span className="text-[11px] text-slate-500">
-                            {LENDER_TYPE_LABELS[h.companyType] ?? h.companyType}
-                          </span>
-                        </td>
-                        <td className="font-mono font-bold text-slate-800">{h.targetState}</td>
-                        <td>
-                          <VerdictPill status={h.overallVerdict} />
-                        </td>
-                        <td className="font-mono text-xs font-semibold text-slate-700">
-                          {h.asOfDate}
-                        </td>
-                      </tr>
-                    ))}
+                    {history.map((h) => {
+                      const isActive = selectedAuditId === h.auditRunId;
+                      return (
+                        <tr
+                          key={h.auditRunId}
+                          tabIndex={0}
+                          aria-current={isActive ? "true" : undefined}
+                          onClick={() => void handleSelectHistoryRow(h.auditRunId)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              void handleSelectHistoryRow(h.auditRunId);
+                            }
+                          }}
+                          className={`cursor-pointer transition hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-[#1D4ED8] ${
+                            isActive ? "bg-[#EFF6FF]/65" : ""
+                          }`}
+                        >
+                          <td>
+                            <span className="block font-bold text-slate-900">{h.companyId}</span>
+                            <span className="text-[11px] text-slate-500">
+                              {LENDER_TYPE_LABELS[h.companyType] ?? h.companyType}
+                            </span>
+                          </td>
+                          <td className="font-mono font-bold text-slate-800">{h.targetState}</td>
+                          <td>
+                            <VerdictPill status={h.overallVerdict} />
+                          </td>
+                          <td className="font-mono text-xs font-semibold text-slate-700">
+                            {h.asOfDate}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -358,8 +454,10 @@ export function DocumentAuditView({ onError, onDataChanged }: Props) {
           highlightWord={latest ? latest.companyId : "Results"}
           actions={latest ? <VerdictPill status={latest.overallVerdict} /> : undefined}
         >
-          {!latest ? (
-            <SectionEmpty message="Check a document on the left to see which rules passed or failed." />
+          {loadingDetail ? (
+            <TableSkeleton rows={4} />
+          ) : !latest ? (
+            <SectionEmpty message="Check a document on the left or click a row in Past Checks to inspect rules." />
           ) : (
             <div className="wb-item-enter space-y-4 text-xs">
               {((latest.ipiFlags?.length ?? 0) > 0 ||
@@ -423,8 +521,19 @@ export function DocumentAuditView({ onError, onDataChanged }: Props) {
                 })}
               </ul>
 
+              {selectedFactsJson !== null && (
+                <TraceDisclosure label="Extracted facts snapshot (historical run)" badge="JSON">
+                  <pre className="max-h-56 overflow-auto font-mono text-[11px] font-medium text-slate-800">
+                    {prettyJsonOrRaw(selectedFactsJson)}
+                  </pre>
+                </TraceDisclosure>
+              )}
+
               <TraceDisclosure label="Technical receipt">
                 <p className="break-all font-mono text-[11px] font-semibold text-slate-700">
+                  Audit Run ID: {latest.auditRunId}
+                </p>
+                <p className="mt-1 break-all font-mono text-[11px] font-semibold text-slate-700">
                   Document fingerprint: {latest.docSha256}
                 </p>
               </TraceDisclosure>

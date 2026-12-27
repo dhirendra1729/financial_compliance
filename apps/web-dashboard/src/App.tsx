@@ -8,13 +8,17 @@ import {
   FlaskConical,
   GitCompare,
   KeyRound,
+  ListTodo,
   LogOut,
   MessageSquare,
+  Package,
   Scale,
   Settings,
   Shield,
   ShieldAlert,
   UserCheck,
+  Webhook,
+  Zap,
 } from "lucide-react";
 import {
   ApiHttpError,
@@ -26,18 +30,22 @@ import {
 } from "./lib/api";
 import { AuthProvider, useAuth } from "./lib/auth";
 import { type OverviewMetrics, OverviewCorridor } from "./components/OverviewCorridor";
+import { AsyncJobsView } from "./components/AsyncJobsView";
 import { BatchMappingView } from "./components/BatchMappingView";
 import { CasesWaiversView } from "./components/CasesWaiversView";
 import { ChangeDiffView } from "./components/ChangeDiffView";
+import { DecisionGateView } from "./components/DecisionGateView";
 import { DocumentAuditView } from "./components/DocumentAuditView";
 import { EmployeeQaView } from "./components/EmployeeQaView";
 import { HealthView } from "./components/HealthView";
+import { JurisdictionPacksView } from "./components/JurisdictionPacksView";
 import { LandingPage } from "./components/LandingPage";
 import { LlmSettingsView } from "./components/LlmSettingsView";
 import { MissingKeyModal } from "./components/MissingKeyModal";
 import { RuleDemoView } from "./components/RuleDemoView";
 import { RulesView } from "./components/RulesView";
 import { TrustLedgerView } from "./components/TrustLedgerView";
+import { WebhooksView } from "./components/WebhooksView";
 import {
   DARK_PILL_BTN_CLS,
   INPUT_CLS,
@@ -51,18 +59,31 @@ import {
 const WORKBENCH_NAV_ITEMS: Array<{
   id: WorkbenchTabId;
   label: string;
-  group: "verification" | "governance";
+  group: "checks" | "rules" | "ops";
   icon: typeof Scale;
 }> = [
-  { id: "rules", label: "Rules & Approval", group: "verification", icon: Scale },
-  { id: "cases", label: "Exceptions & Waivers", group: "verification", icon: ShieldAlert },
-  { id: "docs", label: "Document Checks", group: "verification", icon: FileText },
-  { id: "batches", label: "Spreadsheet Batch", group: "verification", icon: Database },
-  { id: "diff", label: "Rule Impact", group: "verification", icon: GitCompare },
-  { id: "qa", label: "Policy Chat", group: "governance", icon: MessageSquare },
-  { id: "trust", label: "Logs & Privacy", group: "governance", icon: Shield },
-  { id: "health", label: "System Health", group: "governance", icon: Activity },
-  { id: "settings", label: "AI & Keys", group: "governance", icon: Settings },
+  // Core Checks
+  { id: "gate", label: "Decision Gate", group: "checks", icon: Zap },
+  { id: "docs", label: "Document Checks", group: "checks", icon: FileText },
+  { id: "batches", label: "Spreadsheet Batch", group: "checks", icon: Database },
+  { id: "cases", label: "Exceptions & Waivers", group: "checks", icon: ShieldAlert },
+  { id: "diff", label: "Rule Impact", group: "checks", icon: GitCompare },
+  // Rules & Packs
+  { id: "rules", label: "Rules & Approval", group: "rules", icon: Scale },
+  { id: "packs", label: "Jurisdiction Packs", group: "rules", icon: Package },
+  { id: "qa", label: "Policy Chat", group: "rules", icon: MessageSquare },
+  // Trust & Ops
+  { id: "trust", label: "Logs & Privacy", group: "ops", icon: Shield },
+  { id: "webhooks", label: "Webhooks & DLQ", group: "ops", icon: Webhook },
+  { id: "jobs", label: "Async Jobs", group: "ops", icon: ListTodo },
+  { id: "health", label: "System Health", group: "ops", icon: Activity },
+  { id: "settings", label: "AI & Keys", group: "ops", icon: Settings },
+];
+
+const NAV_GROUPS: Array<{ key: "checks" | "rules" | "ops"; label: string }> = [
+  { key: "checks", label: "Core Checks" },
+  { key: "rules", label: "Rules & Packs" },
+  { key: "ops", label: "Trust & Ops" },
 ];
 
 function readHashRoute(): RouteView {
@@ -75,6 +96,9 @@ const INITIAL_OVERVIEW: OverviewMetrics = {
   activeRulesCount: 0,
   reviewQueueCount: 0,
   openCasesCount: 0,
+  signedPacksCount: 0,
+  webhookDlqCount: 0,
+  activeJobsCount: 0,
   docExceptionCount: 0,
   batchRunCount: 0,
   totalDiffChanges: 0,
@@ -107,7 +131,10 @@ function AppShell() {
   const [route, setRoute] = useState<RouteView>(readHashRoute);
   const [health, setHealth] = useState<SystemHealth | null>(null);
   const [checkpoint, setCheckpoint] = useState<TesseraCheckpoint | null>(null);
+  const [tesseraHealth, setTesseraHealth] = useState<Record<string, unknown> | null>(null);
   const [overview, setOverview] = useState<OverviewMetrics>(INITIAL_OVERVIEW);
+  const [focusedCaseId, setFocusedCaseId] = useState<string | null>(null);
+  const [focusedChainId, setFocusedChainId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [loadingOverview, setLoadingOverview] = useState(false);
   const [llmSettings, setLlmSettings] = useState<LlmSettingsViewDto | null>(null);
@@ -153,30 +180,45 @@ function AppShell() {
         setHealth(null);
       }
       setCheckpoint(null);
+      setTesseraHealth(null);
       setLlmSettings(null);
       setOverview(INITIAL_OVERVIEW);
       return;
     }
     try {
-      const [h, rules, queue, openCases, docs, batches, diffs, chains, cp, llm] = await Promise.all([
-        complianceApi.getHealth(),
-        complianceApi.listActiveRules().catch(() => []),
-        complianceApi.listReviewQueue().catch(() => []),
-        complianceApi.listCases({ status: "OPEN" }).catch(() => []),
-        complianceApi.listDocumentAudits().catch(() => []),
-        complianceApi.listBatches().catch(() => []),
-        complianceApi.listDiffs().catch(() => []),
-        complianceApi.listAuditChains().catch(() => []),
-        complianceApi.getTesseraCheckpoint().catch(() => null),
-        complianceApi.getLlmSettings().catch(() => null),
-      ]);
+      const [h, rules, queue, openCases, docs, batches, diffs, chains, cp, llm, packs, dlq, jobs, tHealth] =
+        await Promise.all([
+          complianceApi.getHealth(),
+          complianceApi.listActiveRules().catch(() => []),
+          complianceApi.listReviewQueue().catch(() => []),
+          complianceApi.listCases({ status: "OPEN" }).catch(() => []),
+          complianceApi.listDocumentAudits().catch(() => []),
+          complianceApi.listBatches().catch(() => []),
+          complianceApi.listDiffs().catch(() => []),
+          complianceApi.listAuditChains().catch(() => []),
+          complianceApi.getTesseraCheckpoint().catch(() => null),
+          complianceApi.getLlmSettings().catch(() => null),
+          complianceApi.listJurisdictionPacks().catch(() => []),
+          complianceApi.listWebhookDlq().catch(() => []),
+          complianceApi.listAsyncJobs(50).catch(() => []),
+          complianceApi.tesseraHealth().catch(() => null),
+        ]);
+      const activeJobsCount = Array.isArray(jobs)
+        ? jobs.filter(
+            (j) => j.status === "QUEUED" || j.status === "RUNNING" || j.status === "FAILED"
+          ).length
+        : 0;
       setHealth(h);
       setCheckpoint(cp);
+      setTesseraHealth(tHealth);
       setLlmSettings(llm);
       setOverview({
         activeRulesCount: rules.length,
         reviewQueueCount: queue.length,
         openCasesCount: openCases.length,
+        signedPacksCount: packs.length,
+        webhookDlqCount: dlq.length,
+        activeJobsCount,
         docExceptionCount: docs.filter((d) => d.overallVerdict !== "PASS").length,
         batchRunCount: batches.length,
         totalDiffChanges: diffs.reduce((acc, d) => acc + (d.changedCount || 0), 0),
@@ -187,6 +229,7 @@ function AppShell() {
     } catch {
       setHealth(null);
       setCheckpoint(null);
+      setTesseraHealth(null);
       setLlmSettings(null);
       setOverview(INITIAL_OVERVIEW);
     }
@@ -474,8 +517,6 @@ function AppShell() {
   }
 
   const tab: WorkbenchTabId = route;
-  const verificationItems = WORKBENCH_NAV_ITEMS.filter((i) => i.group === "verification");
-  const governanceItems = WORKBENCH_NAV_ITEMS.filter((i) => i.group === "governance");
   const activeScopeKey = `${tab}-${session?.subject ?? "anon"}-${session?.tenantId ?? "none"}`;
 
   if (authMode === "oidc" && !session && !authLoading) {
@@ -605,71 +646,58 @@ function AppShell() {
             </button>
           </div>
 
-          <nav aria-label="Compliance workspaces" className="mt-2 space-y-5">
-            <div>
-              <p className="mb-1.5 px-2.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                Checks
-              </p>
-              <div className="flex flex-wrap gap-1 lg:flex-col">
-                {verificationItems.map((item) => {
-                  const Icon = item.icon;
-                  const active = tab === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => selectRoute(item.id)}
-                      aria-current={active ? "page" : undefined}
-                      className={`signal-transition flex min-h-[40px] cursor-pointer items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs font-semibold lg:w-full ${
-                        active
-                          ? "border border-slate-200 bg-white font-bold text-[#1D4ED8] shadow-2xs"
-                          : "border border-transparent text-slate-600 hover:bg-white/75 hover:text-slate-900"
-                      }`}
-                    >
-                      <span className="flex items-center gap-2.5">
-                        <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                        <span>{item.label}</span>
-                      </span>
-                      {item.id === "rules" && overview.reviewQueueCount > 0 && (
-                        <span className="rounded-full bg-[#1D4ED8] px-2 py-0.5 font-mono text-[10px] font-bold text-white">
-                          {overview.reviewQueueCount}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div>
-              <p className="mb-1.5 px-2.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                Workspace
-              </p>
-              <div className="flex flex-wrap gap-1 lg:flex-col">
-                {governanceItems.map((item) => {
-                  const Icon = item.icon;
-                  const active = tab === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => selectRoute(item.id)}
-                      aria-current={active ? "page" : undefined}
-                      className={`signal-transition flex min-h-[40px] cursor-pointer items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs font-semibold lg:w-full ${
-                        active
-                          ? "border border-slate-200 bg-white font-bold text-[#1D4ED8] shadow-2xs"
-                          : "border border-transparent text-slate-600 hover:bg-white/75 hover:text-slate-900"
-                      }`}
-                    >
-                      <span className="flex items-center gap-2.5">
-                        <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                        <span>{item.label}</span>
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+          <nav aria-label="Compliance workspaces" className="mt-2 space-y-4">
+            {NAV_GROUPS.map((group) => {
+              const items = WORKBENCH_NAV_ITEMS.filter((i) => i.group === group.key);
+              return (
+                <div key={group.key}>
+                  <p className="mb-1.5 px-2.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                    {group.label}
+                  </p>
+                  <div className="flex flex-wrap gap-1 lg:flex-col">
+                    {items.map((item) => {
+                      const Icon = item.icon;
+                      const active = tab === item.id;
+                      const badge =
+                        item.id === "rules" && overview.reviewQueueCount > 0
+                          ? { count: overview.reviewQueueCount, cls: "bg-[#1D4ED8] text-white" }
+                          : item.id === "cases" && (overview.openCasesCount ?? 0) > 0
+                            ? { count: overview.openCasesCount ?? 0, cls: "bg-[#D97706] text-white" }
+                            : item.id === "webhooks" && (overview.webhookDlqCount ?? 0) > 0
+                              ? { count: overview.webhookDlqCount ?? 0, cls: "bg-[#DC2626] text-white" }
+                              : item.id === "jobs" && (overview.activeJobsCount ?? 0) > 0
+                                ? { count: overview.activeJobsCount ?? 0, cls: "bg-slate-600 text-white" }
+                                : null;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => selectRoute(item.id)}
+                          aria-current={active ? "page" : undefined}
+                          className={`signal-transition flex min-h-[38px] cursor-pointer items-center justify-between gap-2 rounded-xl px-3 py-1.5 text-xs font-semibold lg:w-full ${
+                            active
+                              ? "border border-slate-200 bg-white font-bold text-[#1D4ED8] shadow-2xs"
+                              : "border border-transparent text-slate-600 hover:bg-white/75 hover:text-slate-900"
+                          }`}
+                        >
+                          <span className="flex items-center gap-2.5">
+                            <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                            <span>{item.label}</span>
+                          </span>
+                          {badge && (
+                            <span
+                              className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-bold ${badge.cls}`}
+                            >
+                              {badge.count}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
           </nav>
         </div>
 
@@ -764,6 +792,20 @@ function AppShell() {
           <main className={health === null || errorMsg || activeMode === "BYOK_API" ? "mt-5" : ""}>
             <ViewErrorBoundary resetKey={activeScopeKey}>
               <div key={activeScopeKey}>
+                {tab === "gate" && (
+                  <DecisionGateView
+                    onError={handleViewError}
+                    onDataChanged={refreshOverview}
+                    onOpenCase={(caseId) => {
+                      setFocusedCaseId(caseId);
+                      selectRoute("cases");
+                    }}
+                    onOpenChain={(chainId) => {
+                      setFocusedChainId(chainId);
+                      selectRoute("trust");
+                    }}
+                  />
+                )}
                 {tab === "rules" && (
                   <RulesView
                     onError={handleViewError}
@@ -773,8 +815,20 @@ function AppShell() {
                     onNavigate={selectTab}
                   />
                 )}
+                {tab === "packs" && (
+                  <JurisdictionPacksView
+                    onError={handleViewError}
+                    onDataChanged={refreshOverview}
+                    onOpenRulesQueue={() => selectRoute("rules")}
+                  />
+                )}
                 {tab === "cases" && (
-                  <CasesWaiversView onError={handleViewError} onDataChanged={refreshOverview} />
+                  <CasesWaiversView
+                    onError={handleViewError}
+                    onDataChanged={refreshOverview}
+                    initialCaseId={focusedCaseId}
+                    onClearInitialCase={() => setFocusedCaseId(null)}
+                  />
                 )}
                 {tab === "docs" && (
                   <DocumentAuditView onError={handleViewError} onDataChanged={refreshOverview} />
@@ -787,13 +841,25 @@ function AppShell() {
                 )}
                 {tab === "qa" && <EmployeeQaView onError={handleViewError} />}
                 {tab === "trust" && (
-                  <TrustLedgerView onError={handleViewError} onDataChanged={refreshOverview} />
+                  <TrustLedgerView
+                    onError={handleViewError}
+                    onDataChanged={refreshOverview}
+                    initialChainId={focusedChainId}
+                    onClearInitialChain={() => setFocusedChainId(null)}
+                  />
+                )}
+                {tab === "webhooks" && (
+                  <WebhooksView onError={handleViewError} onDataChanged={refreshOverview} />
+                )}
+                {tab === "jobs" && (
+                  <AsyncJobsView onError={handleViewError} onDataChanged={refreshOverview} />
                 )}
                 {tab === "health" && (
                   <HealthView
                     health={health}
                     metrics={overview}
                     checkpoint={checkpoint}
+                    tesseraHealth={tesseraHealth}
                     llmSettings={llmSettings}
                     refreshing={loadingOverview}
                     onRefresh={() => void refreshOverview()}

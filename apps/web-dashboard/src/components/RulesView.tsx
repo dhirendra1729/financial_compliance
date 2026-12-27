@@ -1,6 +1,21 @@
 import { useEffect, useRef, useState } from "react";
-import { CheckCircle2, FileText, PackagePlus, Play, ShieldCheck, Sparkles, Upload } from "lucide-react";
-import { complianceApi, type RuleVersion } from "../lib/api";
+import {
+  CheckCircle2,
+  Code2,
+  FileText,
+  Package,
+  PackagePlus,
+  Play,
+  ShieldCheck,
+  Sparkles,
+  Upload,
+  Zap,
+} from "lucide-react";
+import {
+  complianceApi,
+  type RuleEvaluationResult,
+  type RuleVersion,
+} from "../lib/api";
 import { useAuth } from "../lib/auth";
 import type { OverviewMetrics } from "./OverviewCorridor";
 import {
@@ -31,6 +46,70 @@ const DEFAULT_PACKS = [
   { label: "MH Lending Act", path: "rule-packs/states/mh_mla_2014.yaml" },
   { label: "MH Shops Act", path: "rule-packs/states/mh_shops_2017.yaml" },
 ];
+
+const STARTER_APPLICABILITY_AST = JSON.stringify(
+  {
+    op: "IN_SET",
+    nodeId: "app-state-match",
+    fieldPath: "target_state",
+    allowedValues: ["MH"],
+    negate: false,
+  },
+  null,
+  2
+);
+
+const STARTER_RULE_AST = JSON.stringify(
+  {
+    op: "DECIMAL_CMP",
+    nodeId: "apr-cap-check",
+    leftFieldPath: "stated_apr_pct",
+    operator: "LTE",
+    rightLiteral: 18.0,
+    tolerance: 0.01,
+  },
+  null,
+  2
+);
+
+const STARTER_FIXTURES_JSON = JSON.stringify(
+  [
+    {
+      name: "boundary_pass_18",
+      facts: { stated_apr_pct: 18.0 },
+      expectedVerdict: "PASS",
+    },
+    {
+      name: "boundary_fail_18_5",
+      facts: { stated_apr_pct: 18.5 },
+      expectedVerdict: "FAIL",
+    },
+  ],
+  null,
+  2
+);
+
+const STARTER_COMPILE_METRICS_JSON = JSON.stringify(
+  {
+    totalClauses: 1,
+    schemaValidRate: 1,
+    boundaryFixturePassRate: 1,
+    astRoundTripRate: 1,
+    citationGroundednessRate: 1,
+  },
+  null,
+  2
+);
+
+const STARTER_EVAL_FACTS_JSON = JSON.stringify(
+  {
+    stated_apr_pct: 17.5,
+    mh_licence_valid: "true",
+    compound_interest_charged: "false",
+  },
+  null,
+  2
+);
 
 function buildRuleCodeSlug(title: string): string {
   const stem = title
@@ -76,29 +155,50 @@ export function RulesView({
   const actorRole = session?.primaryRole ?? "COMPLIANCE_OFFICER";
   const actorTenant = session?.tenantId ?? "TENANT_ALPHA";
 
+  const todayIso = new Date().toISOString().slice(0, 10);
   const [queue, setQueue] = useState<RuleVersion[]>([]);
   const [active, setActive] = useState<RuleVersion[]>([]);
+  const [activeAsOfDate, setActiveAsOfDate] = useState(todayIso);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
+  const [addMode, setAddMode] = useState<"ai" | "manual">("ai");
   const [title, setTitle] = useState("");
   const [issuer, setIssuer] = useState("RBI");
   const [jurisdiction, setJurisdiction] = useState("MH");
-  const [validFrom, setValidFrom] = useState(new Date().toISOString().slice(0, 10));
+  const [validFrom, setValidFrom] = useState(todayIso);
+  const [validTo, setValidTo] = useState("");
   const [rawContent, setRawContent] = useState("");
   const [ruleId, setRuleId] = useState("");
   const [citationRef, setCitationRef] = useState("");
   const [domainPack, setDomainPack] = useState("LENDING_CAP");
 
+  // Manual AST Draft JSON fields
+  const [applicabilityAstJson, setApplicabilityAstJson] = useState(STARTER_APPLICABILITY_AST);
+  const [ruleAstJson, setRuleAstJson] = useState(STARTER_RULE_AST);
+  const [deoGenFixturesJson, setDeoGenFixturesJson] = useState(STARTER_FIXTURES_JSON);
+  const [compileMetricsJson, setCompileMetricsJson] = useState(STARTER_COMPILE_METRICS_JSON);
+
+  // Quick Evaluate Active Rules state
+  const [evalCompanyId, setEvalCompanyId] = useState("NBFC-QUICK-EVAL");
+  const [evalCompanyType, setEvalCompanyType] = useState("STATE_LENDER");
+  const [evalTargetState, setEvalTargetState] = useState("MH");
+  const [evalOperatingStates, setEvalOperatingStates] = useState("MH,KA");
+  const [evalAsOfDate, setEvalAsOfDate] = useState(todayIso);
+  const [evalFactsJson, setEvalFactsJson] = useState(STARTER_EVAL_FACTS_JSON);
+  const [evalBusy, setEvalBusy] = useState(false);
+  const [evalResults, setEvalResults] = useState<RuleEvaluationResult[] | null>(null);
+
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  async function refresh() {
+  async function refresh(asOfOverride?: string) {
+    const effectiveAsOf = asOfOverride !== undefined ? asOfOverride : activeAsOfDate;
     setLoading(true);
     try {
       const [q, a] = await Promise.all([
         complianceApi.listReviewQueue(),
-        complianceApi.listActiveRules(),
+        complianceApi.listActiveRules(effectiveAsOf || undefined),
       ]);
       setQueue(q);
       setActive(a);
@@ -110,8 +210,8 @@ export function RulesView({
   }
 
   useEffect(() => {
-    void refresh();
-  }, []);
+    void refresh(activeAsOfDate);
+  }, [activeAsOfDate]);
 
   function handleFillExample() {
     setNotice(null);
@@ -202,6 +302,108 @@ export function RulesView({
     }
   }
 
+  function validateJsonField(label: string, raw: string, allowBlank = false): string | null {
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      return allowBlank ? "" : `${label} cannot be empty.`;
+    }
+    try {
+      JSON.parse(trimmed);
+      return null;
+    } catch (err) {
+      return `${label} is invalid JSON: ${err instanceof Error ? err.message : String(err)}`;
+    }
+  }
+
+  async function handleManualDraft(e: React.FormEvent) {
+    e.preventDefault();
+    if (!title.trim() || !rawContent.trim()) {
+      onError("Please enter both a rule name and the source regulation text.");
+      return;
+    }
+    const validationErr =
+      validateJsonField("Applicability AST JSON", applicabilityAstJson) ??
+      validateJsonField("Rule AST JSON", ruleAstJson) ??
+      validateJsonField("Boundary Fixtures JSON", deoGenFixturesJson, true) ??
+      validateJsonField("Compile Metrics JSON", compileMetricsJson, true);
+    if (validationErr) {
+      onError(validationErr);
+      return;
+    }
+    setSubmitting(true);
+    setNotice(null);
+    try {
+      const effectiveRuleId = ruleId.trim() || buildRuleCodeSlug(title);
+      const effectiveCitation = citationRef.trim() || `${issuer} (${validFrom})`;
+      const created = await complianceApi.submitManualRuleDraft({
+        ruleId: effectiveRuleId,
+        issuer,
+        jurisdiction,
+        domainPack,
+        title: title.trim(),
+        citationRef: effectiveCitation,
+        validFrom: validFrom || todayIso,
+        validTo: validTo.trim() || null,
+        amendmentType: "ORIGINAL",
+        sourceText: rawContent.trim(),
+        applicabilityAstJson: applicabilityAstJson.trim(),
+        ruleAstJson: ruleAstJson.trim(),
+        deoGenFixturesJson: deoGenFixturesJson.trim() || undefined,
+        compileMetricsJson: compileMetricsJson.trim() || undefined,
+      });
+      await refresh();
+      onDataChanged?.();
+      setNotice(
+        `Staged manual AST draft "${created.title || created.ruleId}" (v${created.versionNum}) as REVIEW_PENDING in Waiting Approval.`
+      );
+      setTitle("");
+      setRawContent("");
+      setRuleId("");
+      setCitationRef("");
+      setValidTo("");
+    } catch (err) {
+      onError((err as Error).message);
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleQuickEvaluate(e: React.FormEvent) {
+    e.preventDefault();
+    let parsedFacts: Record<string, unknown>;
+    try {
+      const val: unknown = JSON.parse(evalFactsJson.trim() || "{}");
+      if (!val || typeof val !== "object" || Array.isArray(val)) {
+        onError("Facts JSON must be a JSON object (e.g. {\"stated_apr_pct\": 17.5}).");
+        return;
+      }
+      parsedFacts = val as Record<string, unknown>;
+    } catch (err) {
+      onError(`Invalid Facts JSON: ${err instanceof Error ? err.message : String(err)}`);
+      return;
+    }
+    setEvalBusy(true);
+    try {
+      const operatingStates = evalOperatingStates
+        .split(",")
+        .map((s) => s.trim().toUpperCase())
+        .filter(Boolean);
+      const res = await complianceApi.evaluateActiveRules({
+        companyId: evalCompanyId.trim() || undefined,
+        companyType: evalCompanyType,
+        targetState: evalTargetState.trim().toUpperCase() || undefined,
+        operatingStates: operatingStates.length > 0 ? operatingStates : undefined,
+        asOfDate: evalAsOfDate || undefined,
+        facts: parsedFacts,
+      });
+      setEvalResults(res);
+    } catch (err) {
+      onError((err as Error).message);
+    } finally {
+      setEvalBusy(false);
+    }
+  }
+
   async function handleTransition(
     versionId: string,
     action: "approve" | "activate" | "repeal"
@@ -262,141 +464,326 @@ export function RulesView({
               subtitle="Write, paste, or upload any circular, RBI guideline, or internal policy."
               actions={
                 <div className="flex flex-wrap items-center gap-2">
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept=".txt,.md,.csv,.text"
-                    className="hidden"
-                    onChange={(e) => void handleFileUpload(e)}
-                  />
-                  <button
-                    type="button"
-                    disabled={submitting}
-                    onClick={() => fileInputRef.current?.click()}
-                    className={SOFT_PILL_BTN_CLS}
+                  <div
+                    role="tablist"
+                    aria-label="Rule authoring mode"
+                    className="inline-flex rounded-full border border-slate-200 bg-slate-100 p-0.5 text-xs font-bold"
                   >
-                    <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>Upload Text File</span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={submitting}
-                    onClick={handleFillExample}
-                    className={SOFT_PILL_BTN_CLS}
-                  >
-                    <Sparkles className="h-3.5 w-3.5 text-[#1D4ED8]" aria-hidden="true" />
-                    <span>Try Example</span>
-                  </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={addMode === "ai"}
+                      onClick={() => setAddMode("ai")}
+                      className={`inline-flex cursor-pointer items-center gap-1 rounded-full px-3 py-1 transition ${
+                        addMode === "ai"
+                          ? "bg-white text-[#1D4ED8] shadow-xs"
+                          : "text-slate-600 hover:text-slate-900"
+                      }`}
+                    >
+                      <Sparkles className="h-3 w-3" aria-hidden="true" />
+                      <span>AI Compile Circular</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={addMode === "manual"}
+                      onClick={() => setAddMode("manual")}
+                      className={`inline-flex cursor-pointer items-center gap-1 rounded-full px-3 py-1 transition ${
+                        addMode === "manual"
+                          ? "bg-white text-[#1D4ED8] shadow-xs"
+                          : "text-slate-600 hover:text-slate-900"
+                      }`}
+                    >
+                      <Code2 className="h-3 w-3" aria-hidden="true" />
+                      <span>Manual AST Draft</span>
+                    </button>
+                  </div>
+                  {addMode === "ai" && (
+                    <>
+                      <input
+                        ref={fileInputRef}
+                        type="file"
+                        accept=".txt,.md,.csv,.text"
+                        className="hidden"
+                        onChange={(e) => void handleFileUpload(e)}
+                      />
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        onClick={() => fileInputRef.current?.click()}
+                        className={SOFT_PILL_BTN_CLS}
+                      >
+                        <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Upload Text File</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        onClick={handleFillExample}
+                        className={SOFT_PILL_BTN_CLS}
+                      >
+                        <Sparkles className="h-3.5 w-3.5 text-[#1D4ED8]" aria-hidden="true" />
+                        <span>Try Example</span>
+                      </button>
+                    </>
+                  )}
                 </div>
               }
             >
-              <form onSubmit={handleIngest} className="space-y-3.5">
-                <FieldGroup label="Rule or Regulation Name" htmlFor="rule-title-in">
-                  <input
-                    id="rule-title-in"
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                    placeholder="e.g. Maximum Penal Interest & Late Fee Cap"
-                    className={INPUT_CLS}
-                  />
-                </FieldGroup>
-
-                <div className="grid gap-3 sm:grid-cols-3">
-                  <FieldGroup label="Issued By" htmlFor="rule-issuer-in">
-                    <select
-                      id="rule-issuer-in"
-                      value={issuer}
-                      onChange={(e) => setIssuer(e.target.value)}
-                      className={INPUT_CLS}
-                    >
-                      <option value="RBI">RBI (Reserve Bank)</option>
-                      <option value="STATE_GOVT">State Government</option>
-                      <option value="COMPANY_POLICY">Company Policy</option>
-                      <option value="SEBI">SEBI / Sectoral</option>
-                    </select>
-                  </FieldGroup>
-
-                  <FieldGroup label="Applies To" htmlFor="rule-state-in">
-                    <select
-                      id="rule-state-in"
-                      value={jurisdiction}
-                      onChange={(e) => setJurisdiction(e.target.value)}
-                      className={INPUT_CLS}
-                    >
-                      <option value="ALL">All States (Central)</option>
-                      <option value="MH">Maharashtra (MH)</option>
-                      <option value="KA">Karnataka (KA)</option>
-                      <option value="DL">Delhi (DL)</option>
-                      <option value="TN">Tamil Nadu (TN)</option>
-                      <option value="GJ">Gujarat (GJ)</option>
-                    </select>
-                  </FieldGroup>
-
-                  <FieldGroup label="Effective Date" htmlFor="rule-date-in">
+              {addMode === "ai" ? (
+                <form onSubmit={handleIngest} className="space-y-3.5">
+                  <FieldGroup label="Rule or Regulation Name" htmlFor="rule-title-in">
                     <input
-                      id="rule-date-in"
-                      type="date"
-                      value={validFrom}
-                      onChange={(e) => setValidFrom(e.target.value)}
-                      className={`${INPUT_CLS} font-mono text-xs`}
+                      id="rule-title-in"
+                      value={title}
+                      onChange={(e) => setTitle(e.target.value)}
+                      placeholder="e.g. Maximum Penal Interest & Late Fee Cap"
+                      className={INPUT_CLS}
                     />
                   </FieldGroup>
-                </div>
 
-                <FieldGroup label="Rule or Regulation Text" htmlFor="rule-text-in">
-                  <textarea
-                    id="rule-text-in"
-                    rows={4}
-                    value={rawContent}
-                    onChange={(e) => setRawContent(e.target.value)}
-                    placeholder="Paste or type the full rule clause here (e.g. For retail lenders in MH, stated APR shall not exceed 18% simple interest per annum)..."
-                    className={INPUT_CLS}
-                  />
-                </FieldGroup>
-
-                <TraceDisclosure label="Rule code & source reference (optional)">
                   <div className="grid gap-3 sm:grid-cols-3">
-                    <FieldGroup label="Rule Code" htmlFor="rule-id-in">
+                    <FieldGroup label="Issued By" htmlFor="rule-issuer-in">
+                      <select
+                        id="rule-issuer-in"
+                        value={issuer}
+                        onChange={(e) => setIssuer(e.target.value)}
+                        className={INPUT_CLS}
+                      >
+                        <option value="RBI">RBI (Reserve Bank)</option>
+                        <option value="STATE_GOVT">State Government</option>
+                        <option value="COMPANY_POLICY">Company Policy</option>
+                        <option value="SEBI">SEBI / Sectoral</option>
+                      </select>
+                    </FieldGroup>
+
+                    <FieldGroup label="Applies To" htmlFor="rule-state-in">
+                      <select
+                        id="rule-state-in"
+                        value={jurisdiction}
+                        onChange={(e) => setJurisdiction(e.target.value)}
+                        className={INPUT_CLS}
+                      >
+                        <option value="ALL">All States (Central)</option>
+                        <option value="MH">Maharashtra (MH)</option>
+                        <option value="KA">Karnataka (KA)</option>
+                        <option value="DL">Delhi (DL)</option>
+                        <option value="TN">Tamil Nadu (TN)</option>
+                        <option value="GJ">Gujarat (GJ)</option>
+                      </select>
+                    </FieldGroup>
+
+                    <FieldGroup label="Effective Date" htmlFor="rule-date-in">
                       <input
-                        id="rule-id-in"
+                        id="rule-date-in"
+                        type="date"
+                        value={validFrom}
+                        onChange={(e) => setValidFrom(e.target.value)}
+                        className={`${INPUT_CLS} font-mono text-xs`}
+                      />
+                    </FieldGroup>
+                  </div>
+
+                  <FieldGroup label="Rule or Regulation Text" htmlFor="rule-text-in">
+                    <textarea
+                      id="rule-text-in"
+                      rows={4}
+                      value={rawContent}
+                      onChange={(e) => setRawContent(e.target.value)}
+                      placeholder="Paste or type the full rule clause here (e.g. For retail lenders in MH, stated APR shall not exceed 18% simple interest per annum)..."
+                      className={INPUT_CLS}
+                    />
+                  </FieldGroup>
+
+                  <TraceDisclosure label="Rule code & source reference (optional)">
+                    <div className="grid gap-3 sm:grid-cols-3">
+                      <FieldGroup label="Rule Code" htmlFor="rule-id-in">
+                        <input
+                          id="rule-id-in"
+                          value={ruleId}
+                          onChange={(e) => setRuleId(e.target.value)}
+                          placeholder="Auto-generated if blank"
+                          className={`${INPUT_CLS} font-mono text-xs`}
+                        />
+                      </FieldGroup>
+                      <FieldGroup label="Category" htmlFor="rule-pack-in">
+                        <select
+                          id="rule-pack-in"
+                          value={domainPack}
+                          onChange={(e) => setDomainPack(e.target.value)}
+                          className={`${INPUT_CLS} text-xs`}
+                        >
+                          <option value="LENDING_CAP">Interest &amp; Fee Caps</option>
+                          <option value="KFS_DISCLOSURE">Key Fact Disclosure</option>
+                          <option value="FAIR_PRACTICE">Fair Practice</option>
+                          <option value="INTERNAL_POLICY">Company Policy</option>
+                        </select>
+                      </FieldGroup>
+                      <FieldGroup label="Source Reference" htmlFor="rule-cit-in">
+                        <input
+                          id="rule-cit-in"
+                          value={citationRef}
+                          onChange={(e) => setCitationRef(e.target.value)}
+                          placeholder="e.g. Circular 2026/Sec 4"
+                          className={`${INPUT_CLS} text-xs`}
+                        />
+                      </FieldGroup>
+                    </div>
+                  </TraceDisclosure>
+
+                  <div className="flex items-center justify-end pt-1">
+                    <button type="submit" disabled={submitting} className={DARK_PILL_BTN_CLS}>
+                      <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                      {submitting ? "Adding Rule…" : "Add Rule or Regulation"}
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <form onSubmit={handleManualDraft} className="space-y-3.5">
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <FieldGroup label="Rule or Regulation Name" htmlFor="manual-title-in">
+                      <input
+                        id="manual-title-in"
+                        value={title}
+                        onChange={(e) => setTitle(e.target.value)}
+                        placeholder="e.g. MH APR Ceiling Manual AST"
+                        className={INPUT_CLS}
+                      />
+                    </FieldGroup>
+                    <FieldGroup label="Rule Code (optional)" htmlFor="manual-rule-id-in">
+                      <input
+                        id="manual-rule-id-in"
                         value={ruleId}
                         onChange={(e) => setRuleId(e.target.value)}
                         placeholder="Auto-generated if blank"
                         className={`${INPUT_CLS} font-mono text-xs`}
                       />
                     </FieldGroup>
-                    <FieldGroup label="Category" htmlFor="rule-pack-in">
-                      <select
-                        id="rule-pack-in"
+                  </div>
+
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <FieldGroup label="Issuer" htmlFor="manual-issuer-in">
+                      <input
+                        id="manual-issuer-in"
+                        value={issuer}
+                        onChange={(e) => setIssuer(e.target.value)}
+                        className={`${INPUT_CLS} font-mono text-xs`}
+                      />
+                    </FieldGroup>
+                    <FieldGroup label="Jurisdiction" htmlFor="manual-jurisdiction-in">
+                      <input
+                        id="manual-jurisdiction-in"
+                        value={jurisdiction}
+                        onChange={(e) => setJurisdiction(e.target.value)}
+                        className={`${INPUT_CLS} font-mono text-xs`}
+                      />
+                    </FieldGroup>
+                    <FieldGroup label="Domain Pack" htmlFor="manual-pack-in">
+                      <input
+                        id="manual-pack-in"
                         value={domainPack}
                         onChange={(e) => setDomainPack(e.target.value)}
-                        className={`${INPUT_CLS} text-xs`}
-                      >
-                        <option value="LENDING_CAP">Interest &amp; Fee Caps</option>
-                        <option value="KFS_DISCLOSURE">Key Fact Disclosure</option>
-                        <option value="FAIR_PRACTICE">Fair Practice</option>
-                        <option value="INTERNAL_POLICY">Company Policy</option>
-                      </select>
+                        className={`${INPUT_CLS} font-mono text-xs`}
+                      />
                     </FieldGroup>
-                    <FieldGroup label="Source Reference" htmlFor="rule-cit-in">
+                  </div>
+
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <FieldGroup label="Citation Ref" htmlFor="manual-citation-in">
                       <input
-                        id="rule-cit-in"
+                        id="manual-citation-in"
                         value={citationRef}
                         onChange={(e) => setCitationRef(e.target.value)}
                         placeholder="e.g. Circular 2026/Sec 4"
                         className={`${INPUT_CLS} text-xs`}
                       />
                     </FieldGroup>
+                    <FieldGroup label="Valid From" htmlFor="manual-valid-from">
+                      <input
+                        id="manual-valid-from"
+                        type="date"
+                        value={validFrom}
+                        onChange={(e) => setValidFrom(e.target.value)}
+                        className={`${INPUT_CLS} font-mono text-xs`}
+                      />
+                    </FieldGroup>
+                    <FieldGroup label="Valid To (optional)" htmlFor="manual-valid-to">
+                      <input
+                        id="manual-valid-to"
+                        type="date"
+                        value={validTo}
+                        onChange={(e) => setValidTo(e.target.value)}
+                        className={`${INPUT_CLS} font-mono text-xs`}
+                      />
+                    </FieldGroup>
                   </div>
-                </TraceDisclosure>
 
-                <div className="flex items-center justify-end pt-1">
-                  <button type="submit" disabled={submitting} className={DARK_PILL_BTN_CLS}>
-                    <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                    {submitting ? "Adding Rule…" : "Add Rule or Regulation"}
-                  </button>
-                </div>
-              </form>
+                  <FieldGroup label="Source Regulation Text" htmlFor="manual-source-text">
+                    <textarea
+                      id="manual-source-text"
+                      rows={2}
+                      value={rawContent}
+                      onChange={(e) => setRawContent(e.target.value)}
+                      placeholder="Verbatim statutory clause backing this AST..."
+                      className={INPUT_CLS}
+                    />
+                  </FieldGroup>
+
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <FieldGroup label="Applicability AST JSON" htmlFor="manual-app-ast">
+                      <textarea
+                        id="manual-app-ast"
+                        rows={6}
+                        value={applicabilityAstJson}
+                        onChange={(e) => setApplicabilityAstJson(e.target.value)}
+                        className={`${INPUT_CLS} font-mono text-[11px]`}
+                      />
+                    </FieldGroup>
+                    <FieldGroup label="Rule AST JSON" htmlFor="manual-rule-ast">
+                      <textarea
+                        id="manual-rule-ast"
+                        rows={6}
+                        value={ruleAstJson}
+                        onChange={(e) => setRuleAstJson(e.target.value)}
+                        className={`${INPUT_CLS} font-mono text-[11px]`}
+                      />
+                    </FieldGroup>
+                  </div>
+
+                  <TraceDisclosure label="Boundary fixtures & compile metrics JSON (optional)">
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <FieldGroup label="Fixtures JSON" htmlFor="manual-fixtures-json">
+                        <textarea
+                          id="manual-fixtures-json"
+                          rows={5}
+                          value={deoGenFixturesJson}
+                          onChange={(e) => setDeoGenFixturesJson(e.target.value)}
+                          className={`${INPUT_CLS} font-mono text-[11px]`}
+                        />
+                      </FieldGroup>
+                      <FieldGroup label="Compile Metrics JSON" htmlFor="manual-metrics-json">
+                        <textarea
+                          id="manual-metrics-json"
+                          rows={5}
+                          value={compileMetricsJson}
+                          onChange={(e) => setCompileMetricsJson(e.target.value)}
+                          className={`${INPUT_CLS} font-mono text-[11px]`}
+                        />
+                      </FieldGroup>
+                    </div>
+                  </TraceDisclosure>
+
+                  <div className="flex items-center justify-between gap-2 pt-1">
+                    <span className="text-[11px] font-medium text-slate-500">
+                      Stages directly as <strong className="font-mono">REVIEW_PENDING</strong> (requires 4-eyes approval).
+                    </span>
+                    <button type="submit" disabled={submitting} className={DARK_PILL_BTN_CLS}>
+                      <Code2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      {submitting ? "Staging Draft…" : "Stage Manual AST Draft"}
+                    </button>
+                  </div>
+                </form>
+              )}
             </SurfaceCard>
 
             <SurfaceCard
@@ -404,6 +791,16 @@ export function RulesView({
               highlightWord="Rule Packs"
               titleIcon={<PackagePlus className="h-4 w-4 text-[#1D4ED8]" aria-hidden="true" />}
               subtitle="One click adds ready-made official regulations directly into Active Rules."
+              actions={
+                <button
+                  type="button"
+                  onClick={() => onNavigate("packs")}
+                  className={MOSS_PILL_BTN_CLS}
+                >
+                  <Package className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Manage Signed Jurisdiction Packs</span>
+                </button>
+              }
             >
               <div className="flex flex-wrap items-center gap-2">
                 {DEFAULT_PACKS.map((p) => (
@@ -425,7 +822,29 @@ export function RulesView({
               highlightWord="Active Rules"
               titleIcon={<CheckCircle2 className="h-4 w-4 text-[#059669]" aria-hidden="true" />}
               actions={
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1">
+                    <label
+                      htmlFor="active-rules-asof"
+                      className="text-[11px] font-bold text-slate-600"
+                    >
+                      As of
+                    </label>
+                    <input
+                      id="active-rules-asof"
+                      type="date"
+                      value={activeAsOfDate}
+                      onChange={(e) => setActiveAsOfDate(e.target.value)}
+                      className="bg-transparent font-mono text-[11px] font-semibold text-slate-900 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setActiveAsOfDate(new Date().toISOString().slice(0, 10))}
+                      className="cursor-pointer rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-bold text-[#1D4ED8] hover:bg-blue-50"
+                    >
+                      Today
+                    </button>
+                  </div>
                   <button
                     type="button"
                     onClick={() => onNavigate("docs")}
@@ -623,6 +1042,128 @@ export function RulesView({
           </SurfaceCard>
         }
       />
+
+      <SurfaceCard
+        title="Quick Evaluate Active Rules"
+        highlightWord="Quick Evaluate"
+        titleIcon={<Zap className="h-4 w-4 text-[#1D4ED8]" aria-hidden="true" />}
+        subtitle="Dry-run deterministic active rules against a JSON facts snapshot without opening a case."
+      >
+        <TraceDisclosure
+          label="Open bitemporal rule evaluator"
+          badge={evalResults ? `${evalResults.length} rules evaluated` : "POST /api/v1/rules/evaluate"}
+        >
+          <form onSubmit={handleQuickEvaluate} className="space-y-3.5">
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+              <FieldGroup label="Company ID" htmlFor="eval-company-id">
+                <input
+                  id="eval-company-id"
+                  value={evalCompanyId}
+                  onChange={(e) => setEvalCompanyId(e.target.value)}
+                  className={`${INPUT_CLS} text-xs`}
+                />
+              </FieldGroup>
+              <FieldGroup label="Company Type" htmlFor="eval-company-type">
+                <select
+                  id="eval-company-type"
+                  value={evalCompanyType}
+                  onChange={(e) => setEvalCompanyType(e.target.value)}
+                  className={`${INPUT_CLS} text-xs`}
+                >
+                  <option value="STATE_LENDER">STATE_LENDER</option>
+                  <option value="RBI_NBFC">RBI_NBFC</option>
+                  <option value="SCHEDULED_BANK">SCHEDULED_BANK</option>
+                </select>
+              </FieldGroup>
+              <FieldGroup label="Target State" htmlFor="eval-target-state">
+                <input
+                  id="eval-target-state"
+                  value={evalTargetState}
+                  onChange={(e) => setEvalTargetState(e.target.value)}
+                  className={`${INPUT_CLS} font-mono text-xs`}
+                />
+              </FieldGroup>
+              <FieldGroup label="Operating States" htmlFor="eval-op-states">
+                <input
+                  id="eval-op-states"
+                  value={evalOperatingStates}
+                  onChange={(e) => setEvalOperatingStates(e.target.value)}
+                  placeholder="MH,KA"
+                  className={`${INPUT_CLS} font-mono text-xs`}
+                />
+              </FieldGroup>
+              <FieldGroup label="As-Of Date" htmlFor="eval-asof-date">
+                <input
+                  id="eval-asof-date"
+                  type="date"
+                  value={evalAsOfDate}
+                  onChange={(e) => setEvalAsOfDate(e.target.value)}
+                  className={`${INPUT_CLS} font-mono text-xs`}
+                />
+              </FieldGroup>
+            </div>
+
+            <FieldGroup label="Facts JSON" htmlFor="eval-facts-json">
+              <textarea
+                id="eval-facts-json"
+                rows={4}
+                value={evalFactsJson}
+                onChange={(e) => setEvalFactsJson(e.target.value)}
+                className={`${INPUT_CLS} font-mono text-xs`}
+              />
+            </FieldGroup>
+
+            <div className="flex items-center justify-end">
+              <button type="submit" disabled={evalBusy} className={DARK_PILL_BTN_CLS}>
+                <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                {evalBusy ? "Evaluating…" : "Evaluate Active Rules"}
+              </button>
+            </div>
+          </form>
+
+          {evalResults && (
+            <div className="mt-4 space-y-2.5 border-t border-slate-200 pt-4">
+              {evalResults.length === 0 ? (
+                <SectionEmpty message="No active rules matched this as-of date." />
+              ) : (
+                <ul className="space-y-2.5">
+                  {evalResults.map((res) => {
+                    const verdict = res.applicability?.applicable
+                      ? res.trace?.verdict ?? "PASS"
+                      : res.applicability?.status ?? "INDETERMINATE";
+                    const detail =
+                      res.trace?.detail ??
+                      res.applicability?.trace?.detail ??
+                      res.citationRef ??
+                      "—";
+                    return (
+                      <li
+                        key={`${res.ruleVersionId}-v${res.versionNum}`}
+                        className="ft-well rounded-xl p-3.5 text-xs"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-mono font-bold text-slate-900">
+                            {res.ruleId} v{res.versionNum} ({res.jurisdiction})
+                          </span>
+                          <VerdictPill status={verdict} />
+                        </div>
+                        <p className="mt-1 font-medium text-slate-600">{detail}</p>
+                        <div className="mt-2">
+                          <TraceDisclosure label="Full evaluation trace JSON">
+                            <pre className="max-h-48 overflow-auto font-mono text-[11px] text-slate-800">
+                              {JSON.stringify(res, null, 2)}
+                            </pre>
+                          </TraceDisclosure>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          )}
+        </TraceDisclosure>
+      </SurfaceCard>
     </div>
   );
 }

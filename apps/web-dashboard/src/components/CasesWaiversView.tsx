@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   CheckCircle2,
   Clock,
   Cpu,
+  ExternalLink,
   Lock,
   RefreshCw,
   ShieldAlert,
@@ -12,6 +13,7 @@ import {
   complianceApi,
   type CaseDetailDto,
   type ExceptionCaseDto,
+  type WaiverRequestDto,
 } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import {
@@ -32,6 +34,8 @@ import {
 interface CasesWaiversViewProps {
   onError: (msg: string) => void;
   onDataChanged: () => Promise<void> | void;
+  initialCaseId?: string | null;
+  onClearInitialCase?: () => void;
 }
 
 function formatSlaCountdown(slaDueAt: string, status: string): { text: string; breached: boolean } {
@@ -57,13 +61,26 @@ function formatSlaCountdown(slaDueAt: string, status: string): { text: string; b
   return { text: `${Math.round(hrs / 24)}d left`, breached: false };
 }
 
-export function CasesWaiversView({ onError, onDataChanged }: CasesWaiversViewProps) {
+export function CasesWaiversView({
+  onError,
+  onDataChanged,
+  initialCaseId = null,
+  onClearInitialCase,
+}: CasesWaiversViewProps) {
   const { session } = useAuth();
+  const [subView, setSubView] = useState<"cases" | "waivers">("cases");
   const [cases, setCases] = useState<ExceptionCaseDto[]>([]);
   const [selectedCaseId, setSelectedCaseId] = useState<string | null>(null);
   const [detail, setDetail] = useState<CaseDetailDto | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+
+  // All Waivers Register state
+  const [allWaivers, setAllWaivers] = useState<WaiverRequestDto[]>([]);
+  const [waiverStatusFilter, setWaiverStatusFilter] = useState("");
+  const [loadingWaivers, setLoadingWaivers] = useState(false);
+
+  const pendingDeepLinkRef = useRef<string | null>(null);
 
   const [statusFilter, setStatusFilter] = useState("");
   const [severityFilter, setSeverityFilter] = useState("");
@@ -102,6 +119,7 @@ export function CasesWaiversView({ onError, onDataChanged }: CasesWaiversViewPro
       });
       setCases(list);
       setSelectedCaseId((prev) => {
+        if (pendingDeepLinkRef.current) return pendingDeepLinkRef.current;
         if (prev && list.some((c) => c.caseId === prev)) return prev;
         return list.length > 0 ? list[0].caseId : null;
       });
@@ -111,6 +129,18 @@ export function CasesWaiversView({ onError, onDataChanged }: CasesWaiversViewPro
       setLoading(false);
     }
   }, [statusFilter, severityFilter, slaBreachedOnly, onError]);
+
+  const loadAllWaivers = useCallback(async () => {
+    setLoadingWaivers(true);
+    try {
+      const list = await complianceApi.listWaivers(waiverStatusFilter || undefined);
+      setAllWaivers(list);
+    } catch (err) {
+      onError((err as Error).message);
+    } finally {
+      setLoadingWaivers(false);
+    }
+  }, [waiverStatusFilter, onError]);
 
   const loadDetail = useCallback(
     async (caseId: string | null) => {
@@ -123,6 +153,9 @@ export function CasesWaiversView({ onError, onDataChanged }: CasesWaiversViewPro
         setDetail(res);
         setAssigneeInput(res.exceptionCase.assigneeSubject ?? "");
         setScopeKey(res.exceptionCase.companyId ?? "*");
+        if (pendingDeepLinkRef.current === caseId) {
+          pendingDeepLinkRef.current = null;
+        }
       } catch (err) {
         onError((err as Error).message);
       }
@@ -135,12 +168,32 @@ export function CasesWaiversView({ onError, onDataChanged }: CasesWaiversViewPro
   }, [loadCases]);
 
   useEffect(() => {
+    if (subView === "waivers") {
+      void loadAllWaivers();
+    }
+  }, [subView, loadAllWaivers]);
+
+  useEffect(() => {
     void loadDetail(selectedCaseId);
   }, [selectedCaseId, loadDetail]);
+
+  useEffect(() => {
+    if (!initialCaseId) return;
+    pendingDeepLinkRef.current = initialCaseId;
+    setSubView("cases");
+    setStatusFilter("");
+    setSeverityFilter("");
+    setSlaBreachedOnly(false);
+    setSelectedCaseId(initialCaseId);
+    onClearInitialCase?.();
+  }, [initialCaseId, onClearInitialCase]);
 
   async function refreshAll(targetCaseId?: string | null) {
     await loadCases();
     await loadDetail(targetCaseId !== undefined ? targetCaseId : selectedCaseId);
+    if (subView === "waivers") {
+      await loadAllWaivers();
+    }
     await onDataChanged();
   }
 
@@ -273,14 +326,220 @@ export function CasesWaiversView({ onError, onDataChanged }: CasesWaiversViewPro
 
   return (
     <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div
+          role="tablist"
+          aria-label="Exceptions and waivers sub-views"
+          className="inline-flex rounded-full border border-slate-200 bg-slate-100 p-1 text-xs font-bold"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subView === "cases"}
+            onClick={() => setSubView("cases")}
+            className={`cursor-pointer rounded-full px-4 py-1.5 transition ${
+              subView === "cases"
+                ? "bg-white text-[#1D4ED8] shadow-xs"
+                : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            Exception Cases ({cases.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={subView === "waivers"}
+            onClick={() => setSubView("waivers")}
+            className={`cursor-pointer rounded-full px-4 py-1.5 transition ${
+              subView === "waivers"
+                ? "bg-white text-[#1D4ED8] shadow-xs"
+                : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            All Waivers Register ({allWaivers.length})
+          </button>
+        </div>
+      </div>
+
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <StatTile label="Open Cases" value={openCount} hint="Unresolved FAIL, INDETERMINATE & IPI cases" />
         <StatTile label="Critical Active" value={criticalCount} hint="4-hour SLA & non-waivable stops" />
         <StatTile label="Waived Active" value={waivedCount} hint="Time-bounded dual-approved waivers" />
       </div>
 
-      <WorkspaceSplit
-        ratio="7/5"
+      {subView === "waivers" ? (
+        <SurfaceCard
+          title="All Waivers Register"
+          highlightWord="Waivers Register"
+          titleIcon={<Clock className="h-4 w-4 text-[#1D4ED8]" aria-hidden="true" />}
+          subtitle="Cross-case register of dual-control waiver requests, expirations, and revocations."
+          actions={
+            <div className="flex flex-wrap items-center gap-2">
+              {canMutate && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleSweepExpired()}
+                  className={SOFT_PILL_BTN_CLS}
+                >
+                  <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Sweep Expired</span>
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={loadingWaivers}
+                onClick={() => void loadAllWaivers()}
+                className={SOFT_PILL_BTN_CLS}
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${loadingWaivers ? "animate-spin" : ""}`}
+                  aria-hidden="true"
+                />
+                <span>Refresh</span>
+              </button>
+            </div>
+          }
+        >
+          <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <FieldGroup label="Waiver Status" htmlFor="waiver-status-filter">
+              <select
+                id="waiver-status-filter"
+                value={waiverStatusFilter}
+                onChange={(e) => setWaiverStatusFilter(e.target.value)}
+                className={INPUT_CLS}
+              >
+                <option value="">All Statuses</option>
+                <option value="PENDING">PENDING</option>
+                <option value="APPROVED">APPROVED</option>
+                <option value="REJECTED">REJECTED</option>
+                <option value="EXPIRED">EXPIRED</option>
+                <option value="REVOKED">REVOKED</option>
+              </select>
+            </FieldGroup>
+            {isApprover && (
+              <div className="sm:col-span-2">
+                <FieldGroup label="Review Note (applied on inline decisions)" htmlFor="waiver-register-note">
+                  <input
+                    id="waiver-register-note"
+                    type="text"
+                    value={waiverActionNote}
+                    onChange={(e) => setWaiverActionNote(e.target.value)}
+                    className={INPUT_CLS}
+                  />
+                </FieldGroup>
+              </div>
+            )}
+          </div>
+
+          {loadingWaivers ? (
+            <TableSkeleton rows={4} />
+          ) : allWaivers.length === 0 ? (
+            <SectionEmpty message="No waivers found for the selected status filter." />
+          ) : (
+            <div className="ft-table-wrap scroll-thin rounded-xl">
+              <table className="ft-table">
+                <thead>
+                  <tr>
+                    <th>Rule / Scope</th>
+                    <th>Status</th>
+                    <th>Requested / Approver</th>
+                    <th>Expires</th>
+                    <th>Justification</th>
+                    <th className="text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {allWaivers.map((w) => {
+                    const selfRequested =
+                      session?.subject?.toLowerCase() === w.requestedBy.toLowerCase();
+                    return (
+                      <tr key={w.waiverId}>
+                        <td>
+                          <span className="block font-mono text-xs font-bold text-slate-900">
+                            {w.ruleId}
+                          </span>
+                          <span className="font-mono text-[11px] text-slate-500">
+                            Scope: {w.scopeKey}
+                          </span>
+                        </td>
+                        <td>
+                          <VerdictPill status={w.status} />
+                        </td>
+                        <td className="text-xs text-slate-700">
+                          <span className="block font-mono">{w.requestedBy}</span>
+                          <span className="font-mono text-[11px] text-slate-500">
+                            {w.approverSubject ? `Approver: ${w.approverSubject}` : "Awaiting approver"}
+                          </span>
+                        </td>
+                        <td className="font-mono text-xs font-semibold text-slate-700">
+                          {w.expiresAt.slice(0, 10)}
+                        </td>
+                        <td className="max-w-[240px] text-xs text-slate-600">
+                          {w.justification}
+                        </td>
+                        <td className="text-right">
+                          <div className="flex flex-wrap justify-end gap-1.5">
+                            {w.status === "PENDING" && isApprover && (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={busy || selfRequested}
+                                  title={
+                                    selfRequested
+                                      ? "4-eyes violation: requester cannot approve own waiver"
+                                      : ""
+                                  }
+                                  onClick={() => void handleWaiverDecision(w.waiverId, "approve")}
+                                  className={DARK_PILL_BTN_CLS}
+                                >
+                                  Approve
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => void handleWaiverDecision(w.waiverId, "reject")}
+                                  className={SOFT_PILL_BTN_CLS}
+                                >
+                                  Reject
+                                </button>
+                              </>
+                            )}
+                            {w.status === "APPROVED" && isApprover && (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => void handleWaiverDecision(w.waiverId, "revoke")}
+                                className={SOFT_PILL_BTN_CLS}
+                              >
+                                Revoke
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                pendingDeepLinkRef.current = w.caseId;
+                                setSubView("cases");
+                                setSelectedCaseId(w.caseId);
+                              }}
+                              className={MOSS_PILL_BTN_CLS}
+                            >
+                              <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Open Case</span>
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </SurfaceCard>
+      ) : (
+        <WorkspaceSplit
+          ratio="7/5"
         primary={
           <SurfaceCard
             title="Exception Case Queue"
@@ -702,6 +961,7 @@ export function CasesWaiversView({ onError, onDataChanged }: CasesWaiversViewPro
           </SurfaceCard>
         }
       />
+      )}
     </div>
   );
 }

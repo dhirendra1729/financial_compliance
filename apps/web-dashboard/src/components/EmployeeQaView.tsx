@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import {
   BookOpenCheck,
+  Library,
   Lock,
   PlusCircle,
+  RefreshCw,
   RotateCcw,
   Send,
   ShieldX,
@@ -12,6 +14,7 @@ import {
   complianceApi,
   type AssistantChatTurn,
   type AssistantCitation,
+  type KnowledgeChunk,
 } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import {
@@ -21,6 +24,7 @@ import {
   SOFT_PILL_BTN_CLS,
   SectionEmpty,
   SurfaceCard,
+  TableSkeleton,
   TraceDisclosure,
   VerdictPill,
   WorkspaceSplit,
@@ -118,8 +122,27 @@ export function EmployeeQaView({ onError }: Props) {
   );
   const [policySavedMsg, setPolicySavedMsg] = useState<string | null>(null);
 
+  // Knowledge Base Chunks Browser
+  const [chunks, setChunks] = useState<KnowledgeChunk[]>([]);
+  const [loadingChunks, setLoadingChunks] = useState(false);
+
   const threadEndRef = useRef<HTMLDivElement | null>(null);
   const msgSeqRef = useRef(0);
+
+  async function refreshChunks() {
+    setLoadingChunks(true);
+    try {
+      setChunks(await complianceApi.listAssistantChunks(tenantId, includeHistory));
+    } catch (err) {
+      onError((err as Error).message);
+    } finally {
+      setLoadingChunks(false);
+    }
+  }
+
+  useEffect(() => {
+    void refreshChunks();
+  }, [tenantId, includeHistory]);
 
   useEffect(() => {
     threadEndRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -198,6 +221,7 @@ export function EmployeeQaView({ onError }: Props) {
         content: policyBody,
       });
       setPolicySavedMsg(`Saved policy for ${res.tenantId}`);
+      await refreshChunks();
     } catch (err) {
       onError((err as Error).message);
     } finally {
@@ -537,6 +561,68 @@ export function EmployeeQaView({ onError }: Props) {
                 })}
               </ul>
             )}
+          </SurfaceCard>
+
+          <SurfaceCard
+            title={`Knowledge Base Chunks (${chunks.length})`}
+            highlightWord="Knowledge Base"
+            titleIcon={<Library className="h-4 w-4 text-[#1D4ED8]" aria-hidden="true" />}
+            subtitle={`Scoped to ${tenantId}${includeHistory ? " (including historical/repealed rules)" : " (active rules & policies only)"}.`}
+            actions={
+              <button
+                type="button"
+                disabled={loadingChunks}
+                onClick={() => void refreshChunks()}
+                className={SOFT_PILL_BTN_CLS}
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${loadingChunks ? "animate-spin" : ""}`}
+                  aria-hidden="true"
+                />
+                <span>Refresh</span>
+              </button>
+            }
+          >
+            <TraceDisclosure
+              label="Browse indexed chunks & ACL metadata"
+              badge={`${chunks.length} chunks`}
+            >
+              {loadingChunks ? (
+                <TableSkeleton rows={3} />
+              ) : chunks.length === 0 ? (
+                <SectionEmpty message="No knowledge base chunks indexed for this tenant and filter." />
+              ) : (
+                <ul className="scroll-thin max-h-96 space-y-2.5 overflow-y-auto pr-1 text-xs">
+                  {chunks.map((chunk) => (
+                    <li key={chunk.chunkId} className="ft-well rounded-xl p-3.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-bold text-slate-900">
+                          {chunk.sectionTitle || chunk.ruleId || "Untitled Chunk"}
+                        </span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="rounded-full border border-slate-200 bg-white px-2 py-0.5 font-mono text-[10px] font-bold text-slate-700">
+                            {chunk.sourceKind}
+                          </span>
+                          <VerdictPill status={chunk.ruleStatus} />
+                        </div>
+                      </div>
+                      <p className="mt-1 font-mono text-[11px] text-slate-500">
+                        {chunk.ruleId ? `${chunk.ruleId} · ` : ""}
+                        {chunk.validFrom ?? "—"} – {chunk.validTo ?? "present"} · ACL:{" "}
+                        {(chunk.roleAcl ?? []).join(", ") || "ALL"}
+                      </p>
+                      <div className="mt-2">
+                        <TraceDisclosure label="View chunk content">
+                          <p className="whitespace-pre-wrap leading-relaxed text-slate-700">
+                            {chunk.content}
+                          </p>
+                        </TraceDisclosure>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </TraceDisclosure>
           </SurfaceCard>
         </>
       }

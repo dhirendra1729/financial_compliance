@@ -11,11 +11,15 @@ import {
   FlaskConical,
   GitCompare,
   KeyRound,
+  ListTodo,
   Lock,
   MessageSquare,
+  Package,
   Scale,
   ShieldAlert,
   ShieldCheck,
+  Webhook,
+  Zap,
 } from "lucide-react";
 import { LaptopPrototypePlayer } from "./LaptopPrototypePlayer";
 import type { TabId } from "./ui";
@@ -123,9 +127,17 @@ const SOFTWARE_MODULES: Array<{
   icon: typeof Scale;
 }> = [
   {
+    title: "Pre-Disbursal Decision Gate",
+    plainDesc:
+      "Idempotent real-time allow/block/hold decisions before funds disburse, linked directly to opened cases and proof chains.",
+    tag: "Live Gate",
+    tab: "gate",
+    icon: Zap,
+  },
+  {
     title: "Rules & Approval Gate",
     plainDesc:
-      "Paste circular text or load RBI / state packs. Draft rules stay locked until a reviewer approves boundary test cases.",
+      "Paste circular text, author manual AST drafts, or load RBI packs. Draft rules require 4-eyes approval before going live.",
     tag: "Human Sign-Off",
     tab: "rules",
     icon: Scale,
@@ -133,18 +145,26 @@ const SOFTWARE_MODULES: Array<{
   {
     title: "Document Compliance Audits",
     plainDesc:
-      "Scan loan contracts and Key Facts Statements. Every extracted figure is checked against active rules with quoted evidence.",
+      "Scan loan contracts and Key Facts Statements. Every figure is checked against active rules with quoted evidence and history.",
     tag: "PDF & Text Scan",
     tab: "docs",
     icon: FileSearch,
   },
   {
-    title: "Bulk CSV Batch Checker",
+    title: "Bulk CSV & JSON Batch Checker",
     plainDesc:
-      "Upload thousands of borrower loan rows in a single spreadsheet and see pass, fail, or review-needed results row by row.",
+      "Paste CSV, upload spreadsheets, or ingest JSON payloads with JSONata mapping and inspect quarantined rows cleanly.",
     tag: "Spreadsheet Scale",
     tab: "batches",
     icon: Database,
+  },
+  {
+    title: "Exceptions & Waivers",
+    plainDesc:
+      "Triage SLA-tracked failure cases, generate Z3 minimal fixes, and manage dual-control time-bounded waivers.",
+    tag: "Case Workflow",
+    tab: "cases",
+    icon: ShieldAlert,
   },
   {
     title: "Rule Change-Diff & Conflict Check",
@@ -155,12 +175,44 @@ const SOFTWARE_MODULES: Array<{
     icon: GitCompare,
   },
   {
+    title: "Jurisdiction Packs",
+    plainDesc:
+      "Register Ed25519 signing keys, FactSchemas, golden fixtures, and signed multi-jurisdiction rule pack installers.",
+    tag: "Signed Packs",
+    tab: "packs",
+    icon: Package,
+  },
+  {
     title: "Policy Q&A Chat With Memory",
     plainDesc:
-      "Ask follow-up questions across company policies and laws in normal conversation, backed by clickable page citations.",
+      "Ask follow-up questions across company policies and laws, backed by clickable citations and indexed chunk browser.",
     tag: "Multi-Turn Chat",
     tab: "qa",
     icon: MessageSquare,
+  },
+  {
+    title: "Audit Proofs & Vault",
+    plainDesc:
+      "Verify tamper-evident SHA-256 chains, export .kfsproof.json bundles, and operate the erasable PII privacy vault.",
+    tag: "Crypto Proofs",
+    tab: "trust",
+    icon: ShieldCheck,
+  },
+  {
+    title: "Webhooks & DLQ",
+    plainDesc:
+      "Manage HMAC-signed outbound webhooks, dispatch deliveries immediately, rotate secrets, and replay dead-lettered events.",
+    tag: "Event Delivery",
+    tab: "webhooks",
+    icon: Webhook,
+  },
+  {
+    title: "Async Jobs",
+    plainDesc:
+      "Enqueue and monitor durable background worker jobs for batch audits, rule compilation, change-diffs, and document scans.",
+    tag: "Worker Queue",
+    tab: "jobs",
+    icon: ListTodo,
   },
   {
     title: "Local AI or Your Own API Key",
@@ -753,20 +805,21 @@ export function LandingPage({
                     </span>
                   </h2>
                   <p className="mt-1.5 max-w-[58ch] text-sm font-medium text-slate-700">
-                    Scroll down on desktop to glide horizontally across all six compliance
+                    Scroll down on desktop to glide horizontally across all twelve compliance
                     workspaces.
                   </p>
                 </div>
 
                 <span className="rounded-full border-2 border-slate-900 bg-white px-3.5 py-1 font-mono text-xs font-extrabold text-[#1D4ED8] shadow-[3px_3px_0_#0F172A]">
-                  0{railIdx + 1} / 0{SOFTWARE_MODULES.length}
+                  {String(railIdx + 1).padStart(2, "0")} /{" "}
+                  {String(SOFTWARE_MODULES.length).padStart(2, "0")}
                 </span>
               </div>
 
               <div className="mt-8 overflow-visible">
                 <div
                   ref={railTrackRef}
-                  className="ft-rail-track grid grid-cols-1 gap-5 md:grid-cols-2 lg:flex lg:w-max lg:flex-nowrap lg:gap-6"
+                  className="ft-rail-track grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-flow-col lg:grid-rows-2 lg:auto-cols-[340px] lg:gap-5"
                 >
                   {SOFTWARE_MODULES.map((mod) => {
                     const Icon = mod.icon;
@@ -775,26 +828,26 @@ export function LandingPage({
                         key={mod.tab}
                         type="button"
                         onClick={() => onNavigate(mod.tab)}
-                        className="ft-brutal-interactive group w-full cursor-pointer text-left lg:w-[350px] lg:shrink-0"
+                        className="ft-brutal-interactive group w-full cursor-pointer text-left"
                       >
-                        <div className="ft-brutal-surface ft-brutal-box flex h-full flex-col justify-between rounded-3xl p-6">
+                        <div className="ft-brutal-surface ft-brutal-box flex h-full flex-col justify-between rounded-2xl p-5">
                           <div>
                             <div className="flex items-center justify-between gap-2">
-                              <span className="inline-flex h-12 w-12 items-center justify-center rounded-xl border-2 border-slate-900 bg-[#EFF6FF] text-[#1D4ED8]">
-                                <Icon className="h-5 w-5" aria-hidden="true" />
+                              <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl border-2 border-slate-900 bg-[#EFF6FF] text-[#1D4ED8]">
+                                <Icon className="h-4.5 w-4.5" aria-hidden="true" />
                               </span>
-                              <span className="rounded-full border-2 border-slate-900 bg-slate-100 px-3 py-0.5 font-mono text-[11px] font-extrabold text-slate-800">
+                              <span className="rounded-full border-2 border-slate-900 bg-slate-100 px-2.5 py-0.5 font-mono text-[10px] font-extrabold text-slate-800">
                                 {mod.tag}
                               </span>
                             </div>
-                            <h3 className="ft-display mt-5 text-xl font-extrabold text-slate-900">
+                            <h3 className="ft-display mt-3.5 text-lg font-extrabold text-slate-900">
                               {mod.title}
                             </h3>
-                            <p className="mt-2.5 text-sm font-medium leading-relaxed text-slate-700">
+                            <p className="mt-1.5 text-xs font-medium leading-relaxed text-slate-700">
                               {mod.plainDesc}
                             </p>
                           </div>
-                          <div className="mt-5 flex items-center gap-1.5 pt-2 text-xs font-extrabold text-[#1D4ED8] group-hover:underline">
+                          <div className="mt-3.5 flex items-center gap-1.5 pt-1 text-xs font-extrabold text-[#1D4ED8] group-hover:underline">
                             <span>Open workspace</span>
                             <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                           </div>
@@ -1268,6 +1321,34 @@ export function LandingPage({
               LLM Settings
             </button>
           </div>
+
+          <nav aria-label="Platform sitemap links" className="mt-5 flex flex-wrap items-center justify-center gap-2">
+            {(
+              [
+                ["demo", "#demo"],
+                ["gate", "#gate"],
+                ["rules", "#rules"],
+                ["packs", "#packs"],
+                ["cases", "#cases"],
+                ["docs", "#docs"],
+                ["batches", "#batches"],
+                ["trust", "#trust"],
+                ["webhooks", "#webhooks"],
+                ["jobs", "#jobs"],
+                ["health", "#health"],
+                ["settings", "#settings"],
+              ] as Array<[TabId, string]>
+            ).map(([tab, label]) => (
+              <button
+                key={tab}
+                type="button"
+                onClick={() => onNavigate(tab)}
+                className="cursor-pointer rounded-full border border-slate-300 bg-slate-50 px-3 py-1 font-mono text-[11px] font-bold text-slate-700 transition hover:border-slate-900 hover:bg-[#EFF6FF] hover:text-[#1D4ED8]"
+              >
+                {label}
+              </button>
+            ))}
+          </nav>
 
           <p className="mt-5 text-[11px] font-bold text-slate-500">
             Code-as-Auditor · RBI KFS 2025 · Z3 SMT Formal Proofs · C2SP Tessera Witness Log
