@@ -438,6 +438,7 @@ export function LandingPage({
       if (reduced) {
         laptopScrubRef.current?.style.setProperty("--hero-p", "1");
         railTrackRef.current?.style.setProperty("--rail-p", "0");
+        railTrackRef.current?.style.setProperty("--rail-x", "0px");
         compareSectionRef.current?.style.setProperty("--pair-p", "1");
         maskRefs.current.forEach((m) => m?.style.setProperty("--mask-p", "1"));
         stackCardRefs.current.forEach((c) => c?.style.setProperty("--overlap", "0"));
@@ -469,7 +470,13 @@ export function LandingPage({
 
       // 3. Horizontal Rail Scrub
       const railP = measurePinProgress(railPinRef.current);
-      railTrackRef.current?.style.setProperty("--rail-p", railP.toFixed(4));
+      const railEl = railTrackRef.current;
+      if (railEl) {
+        const containerWidth = railEl.parentElement?.clientWidth ?? 1280;
+        const maxShift = Math.max(0, railEl.scrollWidth - containerWidth);
+        railEl.style.setProperty("--rail-p", railP.toFixed(4));
+        railEl.style.setProperty("--rail-x", `${(-railP * maxShift).toFixed(1)}px`);
+      }
       const nextRailIdx = Math.min(
         SOFTWARE_MODULES.length - 1,
         Math.floor(railP * SOFTWARE_MODULES.length)
@@ -784,7 +791,7 @@ export function LandingPage({
         <section
           id="rail-modules"
           ref={railPinRef}
-          className="relative w-full border-t-2 border-slate-900 bg-[#F1F5F9] lg:h-[225dvh]"
+          className="relative w-full border-t-2 border-slate-900 bg-[#F1F5F9] lg:h-[320dvh]"
         >
           <div className="px-5 py-16 sm:px-10 lg:sticky lg:top-[76px] lg:flex lg:h-[calc(100dvh-76px)] lg:flex-col lg:justify-center lg:overflow-hidden lg:px-14 lg:py-8">
             <div className="mx-auto w-full max-w-[1280px]">
@@ -819,7 +826,7 @@ export function LandingPage({
               <div className="mt-8 overflow-visible">
                 <div
                   ref={railTrackRef}
-                  className="ft-rail-track grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-flow-col lg:grid-rows-2 lg:auto-cols-[340px] lg:gap-5"
+                  className="ft-rail-track grid grid-cols-1 gap-5 md:grid-cols-2 lg:flex lg:w-max lg:flex-nowrap lg:gap-6"
                 >
                   {SOFTWARE_MODULES.map((mod) => {
                     const Icon = mod.icon;
@@ -828,26 +835,26 @@ export function LandingPage({
                         key={mod.tab}
                         type="button"
                         onClick={() => onNavigate(mod.tab)}
-                        className="ft-brutal-interactive group w-full cursor-pointer text-left"
+                        className="ft-brutal-interactive group w-full cursor-pointer text-left lg:w-[350px] lg:shrink-0"
                       >
-                        <div className="ft-brutal-surface ft-brutal-box flex h-full flex-col justify-between rounded-2xl p-5">
+                        <div className="ft-brutal-surface ft-brutal-box flex h-full flex-col justify-between rounded-3xl p-6">
                           <div>
                             <div className="flex items-center justify-between gap-2">
-                              <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl border-2 border-slate-900 bg-[#EFF6FF] text-[#1D4ED8]">
-                                <Icon className="h-4.5 w-4.5" aria-hidden="true" />
+                              <span className="inline-flex h-12 w-12 items-center justify-center rounded-xl border-2 border-slate-900 bg-[#EFF6FF] text-[#1D4ED8]">
+                                <Icon className="h-5 w-5" aria-hidden="true" />
                               </span>
-                              <span className="rounded-full border-2 border-slate-900 bg-slate-100 px-2.5 py-0.5 font-mono text-[10px] font-extrabold text-slate-800">
+                              <span className="rounded-full border-2 border-slate-900 bg-slate-100 px-3 py-0.5 font-mono text-[11px] font-extrabold text-slate-800">
                                 {mod.tag}
                               </span>
                             </div>
-                            <h3 className="ft-display mt-3.5 text-lg font-extrabold text-slate-900">
+                            <h3 className="ft-display mt-5 text-xl font-extrabold text-slate-900">
                               {mod.title}
                             </h3>
-                            <p className="mt-1.5 text-xs font-medium leading-relaxed text-slate-700">
+                            <p className="mt-2.5 text-sm font-medium leading-relaxed text-slate-700">
                               {mod.plainDesc}
                             </p>
                           </div>
-                          <div className="mt-3.5 flex items-center gap-1.5 pt-1 text-xs font-extrabold text-[#1D4ED8] group-hover:underline">
+                          <div className="mt-5 flex items-center gap-1.5 pt-2 text-xs font-extrabold text-[#1D4ED8] group-hover:underline">
                             <span>Open workspace</span>
                             <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                           </div>

@@ -342,7 +342,7 @@ button {
   }
 
   .ft-rail-track {
-    transform: translate3d(calc(var(--rail-p, 0) * -52%), 0, 0);
+    transform: translate3d(var(--rail-x, calc(var(--rail-p, 0) * -72%)), 0, 0);
     will-change: transform;
   }
 
