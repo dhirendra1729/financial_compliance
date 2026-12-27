@@ -424,3 +424,277 @@ button {
     opacity: 1 !important;
   }
 }
+
+/* ============================================================================
+   IDE Workbench 3-Layer Design Token System (Scoped strictly under .wb-shell)
+   Layer 1: Primitives -> Layer 2: Semantic (--wb-*) -> Layer 3: Component
+   Leaves #home (LandingPage.tsx) outside .wb-shell 100% untouched.
+   ============================================================================ */
+
+.wb-shell,
+.wb-shell[data-wb-theme="dark"] {
+  color-scheme: dark;
+
+  /* Layer 1: Primitive Palette (Dark IDE) */
+  --wb-p-canvas-0: #090D12;
+  --wb-p-canvas-1: #0D1117;
+  --wb-p-canvas-2: #161B22;
+  --wb-p-canvas-3: #1C2128;
+  --wb-p-line-subtle: #21262D;
+  --wb-p-line-default: #30363D;
+  --wb-p-line-strong: #484F58;
+  --wb-p-line-hover: #6E7681;
+  --wb-p-fg-primary: #E6EDF3;
+  --wb-p-fg-secondary: #8B949E;
+  --wb-p-fg-muted: #6E7681;
+  --wb-p-blue-500: #2F81F7;
+  --wb-p-blue-400: #58A6FF;
+  --wb-p-blue-alpha: rgba(56, 139, 253, 0.14);
+  --wb-p-green-400: #3FB950;
+  --wb-p-green-bg: rgba(46, 160, 67, 0.15);
+  --wb-p-green-line: rgba(63, 185, 80, 0.4);
+  --wb-p-red-400: #F85149;
+  --wb-p-red-bg: rgba(248, 81, 73, 0.15);
+  --wb-p-red-line: rgba(248, 81, 73, 0.4);
+  --wb-p-amber-400: #D29922;
+  --wb-p-amber-bg: rgba(210, 153, 34, 0.15);
+  --wb-p-amber-line: rgba(210, 153, 34, 0.4);
+
+  /* Layer 2: Semantic Tokens (Dark IDE Default) */
+  --wb-bg: var(--wb-p-canvas-1);
+  --wb-surface: var(--wb-p-canvas-2);
+  --wb-surface-2: var(--wb-p-canvas-3);
+  --wb-input-bg: var(--wb-p-canvas-1);
+  --wb-input-focus-bg: var(--wb-p-canvas-0);
+  --wb-input-border: var(--wb-p-line-strong);
+  --wb-input-border-hover: var(--wb-p-line-hover);
+  --wb-border: var(--wb-p-line-default);
+  --wb-border-subtle: var(--wb-p-line-subtle);
+  --wb-ink: var(--wb-p-fg-primary);
+  --wb-ink-2: var(--wb-p-fg-secondary);
+  --wb-ink-3: var(--wb-p-fg-muted);
+  --wb-accent: var(--wb-p-blue-500);
+  --wb-accent-hover: var(--wb-p-blue-400);
+  --wb-accent-soft: var(--wb-p-blue-alpha);
+  --wb-pass-ink: var(--wb-p-green-400);
+  --wb-pass-bg: var(--wb-p-green-bg);
+  --wb-pass-border: var(--wb-p-green-line);
+  --wb-fail-ink: var(--wb-p-red-400);
+  --wb-fail-bg: var(--wb-p-red-bg);
+  --wb-fail-border: var(--wb-p-red-line);
+  --wb-warn-ink: var(--wb-p-amber-400);
+  --wb-warn-bg: var(--wb-p-amber-bg);
+  --wb-warn-border: var(--wb-p-amber-line);
+
+  /* Layer 3: Component Tokens */
+  --wb-pane-bg: var(--wb-surface);
+  --wb-pane-header-bg: var(--wb-surface-2);
+  --wb-pane-border: var(--wb-border);
+  --wb-pane-radius: 6px;
+  --wb-table-head-bg: var(--wb-surface-2);
+  --wb-table-row-hover: var(--wb-surface-2);
+
+  background-color: var(--wb-bg);
+  color: var(--wb-ink);
+  font-family: var(--font-sans);
+}
+
+.wb-shell[data-wb-theme="light"] {
+  color-scheme: light;
+
+  /* Layer 1: Primitive Palette (Crisp Light IDE) */
+  --wb-p-canvas-0: #FFFFFF;
+  --wb-p-canvas-1: #F6F8FA;
+  --wb-p-canvas-2: #FFFFFF;
+  --wb-p-canvas-3: #F3F4F6;
+  --wb-p-line-subtle: #EAEEF2;
+  --wb-p-line-default: #D0D7DE;
+  --wb-p-line-strong: #8C959F;
+  --wb-p-line-hover: #57606A;
+  --wb-p-fg-primary: #1F2328;
+  --wb-p-fg-secondary: #59636E;
+  --wb-p-fg-muted: #6E7781;
+  --wb-p-blue-500: #0969DA;
+  --wb-p-blue-400: #0550AE;
+  --wb-p-blue-alpha: rgba(9, 105, 218, 0.10);
+  --wb-p-green-400: #1A7F37;
+  --wb-p-green-bg: #DAFBE1;
+  --wb-p-green-line: #4AC26B;
+  --wb-p-red-400: #CF222E;
+  --wb-p-red-bg: #FFEBE9;
+  --wb-p-red-line: #FF8182;
+  --wb-p-amber-400: #9A6700;
+  --wb-p-amber-bg: #FFF8C5;
+  --wb-p-amber-line: #D4A72C;
+
+  /* Layer 2: Semantic Tokens (Crisp Light) */
+  --wb-bg: var(--wb-p-canvas-1);
+  --wb-surface: var(--wb-p-canvas-2);
+  --wb-surface-2: var(--wb-p-canvas-3);
+  --wb-input-bg: var(--wb-p-canvas-1);
+  --wb-input-focus-bg: var(--wb-p-canvas-0);
+  --wb-input-border: var(--wb-p-line-strong);
+  --wb-input-border-hover: var(--wb-p-line-hover);
+  --wb-border: var(--wb-p-line-default);
+  --wb-border-subtle: var(--wb-p-line-subtle);
+  --wb-ink: var(--wb-p-fg-primary);
+  --wb-ink-2: var(--wb-p-fg-secondary);
+  --wb-ink-3: var(--wb-p-fg-muted);
+  --wb-accent: var(--wb-p-blue-500);
+  --wb-accent-hover: var(--wb-p-blue-400);
+  --wb-accent-soft: var(--wb-p-blue-alpha);
+  --wb-pass-ink: var(--wb-p-green-400);
+  --wb-pass-bg: var(--wb-p-green-bg);
+  --wb-pass-border: var(--wb-p-green-line);
+  --wb-fail-ink: var(--wb-p-red-400);
+  --wb-fail-bg: var(--wb-p-red-bg);
+  --wb-fail-border: var(--wb-p-red-line);
+  --wb-warn-ink: var(--wb-p-amber-400);
+  --wb-warn-bg: var(--wb-p-amber-bg);
+  --wb-warn-border: var(--wb-p-amber-line);
+}
+
+.wb-shell ::selection {
+  background: var(--wb-accent-soft);
+  color: var(--wb-ink);
+}
+
+.wb-shell :focus-visible {
+  outline: 2px solid var(--wb-accent);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 3px var(--wb-accent-soft);
+}
+
+.wb-shell input,
+.wb-shell textarea,
+.wb-shell select {
+  caret-color: var(--wb-accent);
+}
+
+.wb-shell input[type="checkbox"] {
+  accent-color: var(--wb-accent);
+}
+
+/* Scoped IDE Surface & Table Primitives */
+.wb-shell .ft-card {
+  background-color: var(--wb-pane-bg);
+  border: 1px solid var(--wb-pane-border);
+  border-radius: var(--wb-pane-radius);
+  color: var(--wb-ink);
+}
+
+.wb-shell .ft-card-interactive:hover {
+  transform: none;
+  border-color: var(--wb-input-border-hover);
+}
+
+.wb-shell .ft-well {
+  background-color: var(--wb-bg);
+  border: 1px solid var(--wb-border);
+  border-radius: var(--wb-pane-radius);
+  color: var(--wb-ink);
+}
+
+.wb-shell .ft-table-wrap {
+  background-color: var(--wb-surface);
+  border: 1px solid var(--wb-border);
+  border-radius: var(--wb-pane-radius);
+  overflow-x: auto;
+}
+
+.wb-shell .ft-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 0.75rem;
+  color: var(--wb-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.wb-shell .ft-table thead tr {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  border-bottom: 1px solid var(--wb-border);
+  background-color: var(--wb-table-head-bg);
+  color: var(--wb-ink-2);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.wb-shell .ft-table th,
+.wb-shell .ft-table td {
+  padding: 0.5rem 0.75rem;
+  vertical-align: top;
+}
+
+.wb-shell .ft-table tbody tr + tr {
+  border-top: 1px solid var(--wb-border-subtle);
+}
+
+.wb-shell .ft-table tbody tr:hover {
+  background-color: var(--wb-table-row-hover);
+}
+
+/* Crisp Recessed >= 3.1:1 Contrast Input Primitive */
+.wb-shell .wb-input {
+  background-color: var(--wb-input-bg);
+  border: 1px solid var(--wb-input-border);
+  color: var(--wb-ink);
+  box-shadow: inset 0 1px 0 rgba(0, 0, 0, 0.06);
+  transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
+}
+
+.wb-shell .wb-input::placeholder {
+  color: var(--wb-ink-3);
+}
+
+.wb-shell .wb-input:hover:not(:disabled):not(:focus) {
+  border-color: var(--wb-input-border-hover);
+}
+
+.wb-shell .wb-input:focus {
+  background-color: var(--wb-input-focus-bg);
+  border-color: var(--wb-accent);
+  box-shadow: 0 0 0 2px var(--wb-accent-soft);
+  outline: none;
+}
+
+.wb-shell .scroll-thin {
+  scrollbar-width: thin;
+  scrollbar-color: var(--wb-border) transparent;
+}
+
+/* Dark-mode readability bridge for views not yet migrated to --wb-* tokens */
+.wb-shell[data-wb-theme="dark"] .bg-white {
+  background-color: var(--wb-surface);
+}
+
+.wb-shell[data-wb-theme="dark"] .bg-slate-50,
+.wb-shell[data-wb-theme="dark"] .bg-slate-100,
+.wb-shell[data-wb-theme="dark"] .bg-\[\#F8FAFC\] {
+  background-color: var(--wb-surface-2);
+}
+
+.wb-shell[data-wb-theme="dark"] .text-slate-900,
+.wb-shell[data-wb-theme="dark"] .text-slate-800 {
+  color: var(--wb-ink);
+}
+
+.wb-shell[data-wb-theme="dark"] .text-slate-700,
+.wb-shell[data-wb-theme="dark"] .text-slate-600,
+.wb-shell[data-wb-theme="dark"] .text-slate-500 {
+  color: var(--wb-ink-2);
+}
+
+.wb-shell[data-wb-theme="dark"] .text-slate-400 {
+  color: var(--wb-ink-3);
+}
+
+.wb-shell[data-wb-theme="dark"] .border-slate-100,
+.wb-shell[data-wb-theme="dark"] .border-slate-200,
+.wb-shell[data-wb-theme="dark"] .border-slate-300 {
+  border-color: var(--wb-border);
+}

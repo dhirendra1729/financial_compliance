@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import {
   Activity,
   ArrowLeft,
@@ -11,11 +11,13 @@ import {
   ListTodo,
   LogOut,
   MessageSquare,
+  Moon,
   Package,
   Scale,
   Settings,
   Shield,
   ShieldAlert,
+  Sun,
   UserCheck,
   Webhook,
   Zap,
@@ -29,32 +31,89 @@ import {
   type TesseraCheckpoint,
 } from "./lib/api";
 import { AuthProvider, useAuth } from "./lib/auth";
-import { type OverviewMetrics, OverviewCorridor } from "./components/OverviewCorridor";
-import { AsyncJobsView } from "./components/AsyncJobsView";
-import { BatchMappingView } from "./components/BatchMappingView";
-import { CasesWaiversView } from "./components/CasesWaiversView";
-import { ChangeDiffView } from "./components/ChangeDiffView";
-import { DecisionGateView } from "./components/DecisionGateView";
-import { DocumentAuditView } from "./components/DocumentAuditView";
-import { EmployeeQaView } from "./components/EmployeeQaView";
-import { HealthView } from "./components/HealthView";
-import { JurisdictionPacksView } from "./components/JurisdictionPacksView";
+import { CommandPalette } from "./components/CommandPalette";
 import { LandingPage } from "./components/LandingPage";
-import { LlmSettingsView } from "./components/LlmSettingsView";
 import { MissingKeyModal } from "./components/MissingKeyModal";
-import { RuleDemoView } from "./components/RuleDemoView";
-import { RulesView } from "./components/RulesView";
-import { TrustLedgerView } from "./components/TrustLedgerView";
-import { WebhooksView } from "./components/WebhooksView";
+import { type OverviewMetrics, OverviewCorridor } from "./components/OverviewCorridor";
 import {
-  DARK_PILL_BTN_CLS,
+  BTN_PRIMARY,
+  BTN_SECONDARY,
   INPUT_CLS,
-  SOFT_PILL_BTN_CLS,
+  TableSkeleton,
   ViewErrorBoundary,
   type RouteView,
   type TabId,
   type WorkbenchTabId,
 } from "./components/ui";
+
+const AsyncJobsView = lazy(() =>
+  import("./components/AsyncJobsView").then((m) => ({ default: m.AsyncJobsView }))
+);
+const BatchMappingView = lazy(() =>
+  import("./components/BatchMappingView").then((m) => ({ default: m.BatchMappingView }))
+);
+const CasesWaiversView = lazy(() =>
+  import("./components/CasesWaiversView").then((m) => ({ default: m.CasesWaiversView }))
+);
+const ChangeDiffView = lazy(() =>
+  import("./components/ChangeDiffView").then((m) => ({ default: m.ChangeDiffView }))
+);
+const DecisionGateView = lazy(() =>
+  import("./components/DecisionGateView").then((m) => ({ default: m.DecisionGateView }))
+);
+const DocumentAuditView = lazy(() =>
+  import("./components/DocumentAuditView").then((m) => ({ default: m.DocumentAuditView }))
+);
+const EmployeeQaView = lazy(() =>
+  import("./components/EmployeeQaView").then((m) => ({ default: m.EmployeeQaView }))
+);
+const HealthView = lazy(() =>
+  import("./components/HealthView").then((m) => ({ default: m.HealthView }))
+);
+const JurisdictionPacksView = lazy(() =>
+  import("./components/JurisdictionPacksView").then((m) => ({
+    default: m.JurisdictionPacksView,
+  }))
+);
+const LlmSettingsView = lazy(() =>
+  import("./components/LlmSettingsView").then((m) => ({ default: m.LlmSettingsView }))
+);
+const RuleDemoView = lazy(() =>
+  import("./components/RuleDemoView").then((m) => ({ default: m.RuleDemoView }))
+);
+const RulesView = lazy(() =>
+  import("./components/RulesView").then((m) => ({ default: m.RulesView }))
+);
+const TrustLedgerView = lazy(() =>
+  import("./components/TrustLedgerView").then((m) => ({ default: m.TrustLedgerView }))
+);
+const WebhooksView = lazy(() =>
+  import("./components/WebhooksView").then((m) => ({ default: m.WebhooksView }))
+);
+
+const THEME_STORAGE_KEY = "kfs_wb_theme_v1";
+
+function readInitialTheme(): "dark" | "light" {
+  try {
+    const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
+    if (stored === "light" || stored === "dark") return stored;
+  } catch {
+    // Ignore storage access failures in private browsing or test sandboxes
+  }
+  return "dark";
+}
+
+function ViewLoadingFallback() {
+  return (
+    <div
+      className="rounded-md border border-[var(--wb-border)] bg-[var(--wb-surface)] p-4"
+      aria-busy="true"
+      aria-label="Loading workspace module"
+    >
+      <TableSkeleton rows={4} />
+    </div>
+  );
+}
 
 const WORKBENCH_NAV_ITEMS: Array<{
   id: WorkbenchTabId;
@@ -129,6 +188,9 @@ function AppShell() {
     signOut,
   } = useAuth();
   const [route, setRoute] = useState<RouteView>(readHashRoute);
+  const [theme, setTheme] = useState<"dark" | "light">(readInitialTheme);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const [health, setHealth] = useState<SystemHealth | null>(null);
   const [checkpoint, setCheckpoint] = useState<TesseraCheckpoint | null>(null);
   const [tesseraHealth, setTesseraHealth] = useState<Record<string, unknown> | null>(null);
@@ -145,6 +207,18 @@ function AppShell() {
   const [keyModalReason, setKeyModalReason] = useState<"missing_key" | "consent_required" | null>(
     null
   );
+
+  const toggleTheme = useCallback(() => {
+    setTheme((prev) => {
+      const next = prev === "dark" ? "light" : "dark";
+      try {
+        window.localStorage.setItem(THEME_STORAGE_KEY, next);
+      } catch {
+        // Ignore storage write errors
+      }
+      return next;
+    });
+  }, []);
 
   const selectRoute = useCallback((next: RouteView) => {
     setErrorMsg(null);
@@ -169,6 +243,17 @@ function AppShell() {
     };
     window.addEventListener("hashchange", handleHashChange);
     return () => window.removeEventListener("hashchange", handleHashChange);
+  }, []);
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPaletteOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
   }, []);
 
   const refreshOverview = useCallback(async () => {
@@ -314,39 +399,57 @@ function AppShell() {
 
   const activeMode = llmSettings?.activeMode ?? "LOCAL_OLLAMA";
 
-  const sharedModal = (
-    <MissingKeyModal
-      open={keyModalReason !== null}
-      reason={keyModalReason ?? "missing_key"}
-      settings={llmSettings}
-      onClose={() => setKeyModalReason(null)}
-      onActivated={(next) => {
-        setLlmSettings(next);
-        setKeyModalReason(null);
-      }}
-      onOpenFullSettings={() => {
-        setKeyModalReason(null);
-        selectRoute("settings");
-      }}
-    />
+  const sharedOverlays = (
+    <>
+      <MissingKeyModal
+        open={keyModalReason !== null}
+        reason={keyModalReason ?? "missing_key"}
+        settings={llmSettings}
+        onClose={() => setKeyModalReason(null)}
+        onActivated={(next) => {
+          setLlmSettings(next);
+          setKeyModalReason(null);
+        }}
+        onOpenFullSettings={() => {
+          setKeyModalReason(null);
+          selectRoute("settings");
+        }}
+      />
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        activeRoute={route}
+        onNavigate={selectRoute}
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        activeLlmMode={activeMode}
+        onSwitchLlmMode={(mode) => void handleSwitchLlmMode(mode)}
+        authMode={authMode}
+        personas={personas}
+        activePersonaId={session?.personaId ?? session?.subject ?? null}
+        onSelectPersona={(personaId) => void handlePersonaChange(personaId)}
+      />
+    </>
   );
 
-  const statusBanners = (
-    <>
+  const hasBanner = activeMode === "BYOK_API" || health === null || Boolean(errorMsg);
+
+  const statusBanners = hasBanner ? (
+    <div className="mb-4 space-y-2">
       {activeMode === "BYOK_API" && (
         <div
           role="status"
-          className="wb-item-enter mt-4 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-blue-200 bg-[#EFF6FF] px-4 py-2.5 text-xs font-medium text-slate-900"
+          className="wb-item-enter flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--wb-accent)]/40 bg-[var(--wb-accent-soft)] px-3.5 py-2 text-xs text-[var(--wb-ink)]"
         >
           <span>
-            <strong className="font-bold">API Key Mode Active:</strong> Document reading, rule creation,
-            and policy chat are using your saved API key.
+            <strong className="font-semibold">API Key Mode Active:</strong> Document reading, rule
+            creation, and policy chat are using your saved API key.
           </span>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               onClick={() => selectRoute("settings")}
-              className="min-h-[36px] cursor-pointer rounded-full border border-slate-200 bg-white px-3.5 py-1 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+              className={BTN_SECONDARY}
             >
               Manage Keys
             </button>
@@ -354,7 +457,7 @@ function AppShell() {
               type="button"
               disabled={llmSwitching}
               onClick={() => void handleSwitchLlmMode("LOCAL_OLLAMA")}
-              className="min-h-[36px] cursor-pointer rounded-full bg-[#1D4ED8] px-3.5 py-1 text-xs font-bold text-white hover:bg-[#1E40AF]"
+              className={BTN_PRIMARY}
             >
               Use Local AI
             </button>
@@ -365,16 +468,16 @@ function AppShell() {
       {health === null && (
         <div
           role="status"
-          className="wb-item-enter mt-4 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-amber-200 bg-[#FFFBEB] px-4 py-2.5 text-xs font-medium text-amber-950"
+          className="wb-item-enter flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--wb-warn-border)] bg-[var(--wb-warn-bg)] px-3.5 py-2 text-xs text-[var(--wb-warn-ink)]"
         >
           <span>
-            Compliance service offline (<span className="font-mono font-bold">:8080</span>). Start
-            the backend stack to run live checks.
+            Compliance service offline (<span className="font-mono font-semibold">:8080</span>).
+            Start the backend stack to run live checks.
           </span>
           <button
             type="button"
             onClick={() => void refreshOverview()}
-            className="min-h-[36px] cursor-pointer rounded-full border border-amber-300 bg-white px-3.5 py-1 text-xs font-bold text-amber-900 hover:bg-amber-50"
+            className="inline-flex h-7 cursor-pointer items-center rounded-md border border-[var(--wb-warn-border)] bg-[var(--wb-surface)] px-2.5 text-[11px] font-semibold text-[var(--wb-ink)] hover:bg-[var(--wb-surface-2)]"
           >
             Retry Connection
           </button>
@@ -384,21 +487,22 @@ function AppShell() {
       {errorMsg && (
         <div
           role="alert"
-          className="wb-item-enter mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-2.5 text-xs font-bold text-[#991B1B]"
+          className="wb-item-enter flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--wb-fail-border)] bg-[var(--wb-fail-bg)] px-3.5 py-2 text-xs font-semibold text-[var(--wb-fail-ink)]"
         >
           <span className="font-mono">{errorMsg}</span>
           <button
             type="button"
             onClick={() => setErrorMsg(null)}
-            className="min-h-[36px] cursor-pointer rounded-full border border-red-200 bg-white px-3 py-1 text-xs font-bold text-[#991B1B] hover:bg-red-50"
+            className="inline-flex h-7 cursor-pointer items-center rounded-md border border-[var(--wb-fail-border)] bg-[var(--wb-surface)] px-2.5 text-[11px] font-semibold text-[var(--wb-ink)] hover:bg-[var(--wb-surface-2)]"
           >
             Dismiss
           </button>
         </div>
       )}
-    </>
-  );
+    </div>
+  ) : null;
 
+  /* #home remains OUTSIDE .wb-shell so LandingPage.tsx renders 100% untouched */
   if (route === "home") {
     return (
       <>
@@ -407,111 +511,124 @@ function AppShell() {
           activeRulesCount={overview.activeRulesCount}
           tesseraTreeSize={overview.tesseraTreeSize}
         />
-        {sharedModal}
+        <div className="wb-shell" data-wb-theme={theme}>
+          {sharedOverlays}
+        </div>
       </>
     );
   }
 
+  /* #demo Practice Sandbox inside .wb-shell */
   if (route === "demo") {
     return (
-      <div className="ft-shell px-4 py-5 sm:px-8 sm:py-6">
-        <div className="ft-frame mx-auto max-w-[1360px] rounded-[24px] bg-white p-4 sm:p-6">
-          <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 pb-4">
-            <div className="flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                onClick={() => selectRoute("home")}
-                className="inline-flex min-h-[42px] cursor-pointer items-center gap-2 rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-sm font-extrabold tracking-tight text-slate-900 transition hover:border-blue-300"
-              >
-                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#1D4ED8] text-white">
-                  <FlaskConical className="h-3.5 w-3.5" aria-hidden="true" />
-                </span>
-                <span className="ft-display">code-as-auditor</span>
-              </button>
-              <span className="inline-flex items-center rounded-full border border-blue-200 bg-[#EFF6FF] px-3 py-1 text-xs font-bold text-[#1D4ED8]">
-                Safe Practice Mode
+      <div className="wb-shell flex min-h-dvh flex-col" data-wb-theme={theme}>
+        <header className="sticky top-0 z-20 flex min-h-[44px] flex-wrap items-center justify-between gap-2 border-b border-[var(--wb-border)] bg-[var(--wb-surface)] px-4 py-1.5">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => selectRoute("home")}
+              className="inline-flex h-7 cursor-pointer items-center gap-2 rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] px-2.5 text-xs font-semibold text-[var(--wb-ink)] transition hover:border-[var(--wb-input-border-hover)]"
+            >
+              <span className="flex h-4 w-4 items-center justify-center rounded bg-[var(--wb-accent)] text-white">
+                <FlaskConical className="h-3 w-3" aria-hidden="true" />
               </span>
-            </div>
+              <span>code-as-auditor</span>
+            </button>
+            <span className="inline-flex items-center rounded-md border border-[var(--wb-accent)]/40 bg-[var(--wb-accent-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--wb-accent-hover)]">
+              Safe Practice Mode
+            </span>
+          </div>
 
-            <div className="flex flex-wrap items-center gap-2.5">
-              <div
-                role="group"
-                aria-label="LLM execution mode"
-                className="inline-flex items-center rounded-full border border-slate-200 bg-slate-100 p-1"
-              >
-                <button
-                  type="button"
-                  disabled={llmSwitching}
-                  aria-pressed={activeMode === "LOCAL_OLLAMA"}
-                  onClick={() => void handleSwitchLlmMode("LOCAL_OLLAMA")}
-                  className={`min-h-[36px] cursor-pointer rounded-full px-3.5 py-1 text-xs font-bold transition ${
-                    activeMode === "LOCAL_OLLAMA"
-                      ? "bg-[#1D4ED8] text-white shadow-xs"
-                      : "text-slate-600 hover:text-slate-900"
-                  }`}
-                >
-                  Local LLM
-                </button>
-                <button
-                  type="button"
-                  disabled={llmSwitching}
-                  aria-pressed={activeMode === "BYOK_API"}
-                  onClick={() => void handleSwitchLlmMode("BYOK_API")}
-                  className={`min-h-[36px] cursor-pointer rounded-full px-3.5 py-1 text-xs font-bold transition ${
-                    activeMode === "BYOK_API"
-                      ? "bg-[#1D4ED8] text-white shadow-xs"
-                      : "text-slate-600 hover:text-slate-900"
-                  }`}
-                >
-                  API Key
-                </button>
-              </div>
-
+          <div className="flex flex-wrap items-center gap-1.5">
+            <div
+              role="group"
+              aria-label="LLM execution mode"
+              className="inline-flex items-center rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] p-0.5"
+            >
               <button
                 type="button"
-                onClick={() => selectRoute("settings")}
-                className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                disabled={llmSwitching}
+                aria-pressed={activeMode === "LOCAL_OLLAMA"}
+                onClick={() => void handleSwitchLlmMode("LOCAL_OLLAMA")}
+                className={`h-6 cursor-pointer rounded px-2 text-[11px] font-semibold transition ${
+                  activeMode === "LOCAL_OLLAMA"
+                    ? "bg-[var(--wb-accent)] text-white"
+                    : "text-[var(--wb-ink-2)] hover:text-[var(--wb-ink)]"
+                }`}
               >
-                <Settings className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>AI Settings</span>
+                Local LLM
               </button>
-
               <button
                 type="button"
-                onClick={() => selectRoute("home")}
-                className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                disabled={llmSwitching}
+                aria-pressed={activeMode === "BYOK_API"}
+                onClick={() => void handleSwitchLlmMode("BYOK_API")}
+                className={`h-6 cursor-pointer rounded px-2 text-[11px] font-semibold transition ${
+                  activeMode === "BYOK_API"
+                    ? "bg-[var(--wb-accent)] text-white"
+                    : "text-[var(--wb-ink-2)] hover:text-[var(--wb-ink)]"
+                }`}
               >
-                <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Home</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => selectRoute("rules")}
-                className="inline-flex min-h-[42px] cursor-pointer items-center gap-2 rounded-full bg-[#1D4ED8] py-1.5 pr-2 pl-4 text-xs font-bold text-white shadow-xs transition hover:bg-[#1E40AF]"
-              >
-                <span>Open Workbench</span>
-                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-white text-[#1D4ED8]">
-                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                </span>
+                API Key
               </button>
             </div>
-          </header>
 
+            <button
+              type="button"
+              onClick={() => selectRoute("settings")}
+              className={BTN_SECONDARY}
+            >
+              <Settings className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>AI Settings</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => selectRoute("home")}
+              className={BTN_SECONDARY}
+            >
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Home</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => selectRoute("rules")}
+              className={BTN_PRIMARY}
+            >
+              <span>Open Workbench</span>
+              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label="Toggle color theme"
+              className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] text-[var(--wb-ink-2)] hover:border-[var(--wb-input-border-hover)] hover:text-[var(--wb-ink)]"
+            >
+              {theme === "dark" ? (
+                <Sun className="h-3.5 w-3.5" aria-hidden="true" />
+              ) : (
+                <Moon className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+            </button>
+          </div>
+        </header>
+
+        <main className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-4 sm:px-6">
           {statusBanners}
-
-          <main className="mt-5">
-            <ViewErrorBoundary resetKey="demo">
+          <ViewErrorBoundary resetKey="demo">
+            <Suspense fallback={<ViewLoadingFallback />}>
               <RuleDemoView
                 llmSettings={llmSettings}
                 onError={handleViewError}
                 onOpenSettings={() => selectRoute("settings")}
               />
-            </ViewErrorBoundary>
-          </main>
-        </div>
+            </Suspense>
+          </ViewErrorBoundary>
+        </main>
 
-        {sharedModal}
+        {sharedOverlays}
       </div>
     );
   }
@@ -519,40 +636,58 @@ function AppShell() {
   const tab: WorkbenchTabId = route;
   const activeScopeKey = `${tab}-${session?.subject ?? "anon"}-${session?.tenantId ?? "none"}`;
 
+  /* Enterprise OIDC SSO Sign-In inside .wb-shell */
   if (authMode === "oidc" && !session && !authLoading) {
     return (
-      <div className="flex min-h-dvh flex-col items-center justify-center bg-[#F8FAFC] px-4 py-10 text-slate-900">
-        <div className="ft-card w-full max-w-md rounded-2xl p-6 sm:p-7">
-          <div className="flex items-center gap-3">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#1D4ED8] text-white shadow-xs">
-              <Shield className="h-5 w-5" aria-hidden="true" />
-            </span>
-            <div>
-              <h1 className="text-lg font-extrabold tracking-tight text-slate-900">
-                Enterprise SSO Sign-In
-              </h1>
-              <p className="text-xs font-medium text-slate-500">
-                Code-as-Auditor Compliance Workbench
-              </p>
+      <div
+        className="wb-shell flex min-h-dvh flex-col items-center justify-center px-4 py-10"
+        data-wb-theme={theme}
+      >
+        <div className="w-full max-w-md rounded-md border border-[var(--wb-border)] bg-[var(--wb-surface)] p-6">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-[var(--wb-accent)] text-white">
+                <Shield className="h-4.5 w-4.5" aria-hidden="true" />
+              </span>
+              <div>
+                <h1 className="text-base font-semibold tracking-tight text-[var(--wb-ink)]">
+                  Enterprise SSO Sign-In
+                </h1>
+                <p className="text-xs text-[var(--wb-ink-2)]">
+                  Code-as-Auditor Compliance Workbench
+                </p>
+              </div>
             </div>
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label="Toggle color theme"
+              className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] text-[var(--wb-ink-2)] hover:text-[var(--wb-ink)]"
+            >
+              {theme === "dark" ? (
+                <Sun className="h-3.5 w-3.5" aria-hidden="true" />
+              ) : (
+                <Moon className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+            </button>
           </div>
 
-          <p className="mt-4 text-xs leading-relaxed text-slate-600">
+          <p className="mt-4 text-xs leading-relaxed text-[var(--wb-ink-2)]">
             This environment requires an authenticated OIDC identity token with verified tenant and
             role claims before opening workspace records.
           </p>
 
           {oidcIssuerUri && (
-            <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-[11px] text-slate-700">
-              <span className="font-semibold text-slate-500">OIDC Issuer:</span>{" "}
-              <span className="font-mono font-semibold text-slate-900">{oidcIssuerUri}</span>
+            <div className="mt-3 rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] px-3 py-2 text-[11px] text-[var(--wb-ink-2)]">
+              <span className="font-medium text-[var(--wb-ink-3)]">OIDC Issuer:</span>{" "}
+              <span className="font-mono font-semibold text-[var(--wb-ink)]">{oidcIssuerUri}</span>
             </div>
           )}
 
           {!oidcConfigured && (
             <div
               role="status"
-              className="mt-3 rounded-xl border border-amber-200 bg-[#FFFBEB] px-3 py-2 text-xs font-medium text-amber-950"
+              className="mt-3 rounded-md border border-[var(--wb-warn-border)] bg-[var(--wb-warn-bg)] px-3 py-2 text-xs text-[var(--wb-warn-ink)]"
             >
               OIDC issuer is not configured yet. Contact your platform administrator to complete
               identity provider setup.
@@ -562,7 +697,7 @@ function AppShell() {
           {authError && (
             <div
               role="alert"
-              className="mt-3 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-xs font-semibold text-[#991B1B]"
+              className="mt-3 rounded-md border border-[var(--wb-fail-border)] bg-[var(--wb-fail-bg)] px-3 py-2 text-xs font-semibold text-[var(--wb-fail-ink)]"
             >
               {authError}
             </div>
@@ -572,7 +707,7 @@ function AppShell() {
             <div>
               <label
                 htmlFor="oidc-bearer-input"
-                className="mb-1 block text-xs font-bold text-slate-700"
+                className="mb-1 block text-xs font-medium text-[var(--wb-ink-2)]"
               >
                 Enterprise Bearer Token (JWT)
               </label>
@@ -590,18 +725,18 @@ function AppShell() {
             <button
               type="submit"
               disabled={oidcSubmitting || !oidcTokenInput.trim()}
-              className={`${DARK_PILL_BTN_CLS} w-full`}
+              className={`${BTN_PRIMARY} w-full`}
             >
               <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
               <span>{oidcSubmitting ? "Verifying Token…" : "Sign In with SSO Token"}</span>
             </button>
           </form>
 
-          <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-4">
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--wb-border)] pt-4">
             <button
               type="button"
               onClick={() => selectRoute("home")}
-              className={SOFT_PILL_BTN_CLS}
+              className={BTN_SECONDARY}
             >
               <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Home</span>
@@ -609,9 +744,12 @@ function AppShell() {
             <button
               type="button"
               onClick={() => selectRoute("demo")}
-              className={SOFT_PILL_BTN_CLS}
+              className={BTN_SECONDARY}
             >
-              <FlaskConical className="h-3.5 w-3.5 text-[#1D4ED8]" aria-hidden="true" />
+              <FlaskConical
+                className="h-3.5 w-3.5 text-[var(--wb-accent-hover)]"
+                aria-hidden="true"
+              />
               <span>Try Rule Sandbox</span>
             </button>
           </div>
@@ -620,267 +758,411 @@ function AppShell() {
     );
   }
 
+  /* 4-Zone IDE Workbench Shell */
   return (
-    <div className="min-h-dvh bg-[#F8FAFC] text-slate-900 lg:flex">
-      {/* Left App Sidebar Rail — Clean Financial Navigation Layer */}
-      <aside className="flex flex-col justify-between border-b border-slate-200 bg-[#F1F5F9]/85 p-4 lg:sticky lg:top-0 lg:h-dvh lg:w-[248px] lg:shrink-0 lg:border-r lg:border-b-0">
-        <div>
-          <div className="flex items-center justify-between gap-2 pb-4">
-            <button
-              type="button"
-              onClick={() => selectRoute("home")}
-              title="Back to landing page"
-              className="flex min-h-[42px] cursor-pointer items-center gap-2.5 text-left"
+    <div
+      className="wb-shell flex min-h-dvh flex-col"
+      data-wb-theme={theme}
+    >
+      <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+        {/* Zone 1: Collapsible Left IDE Sidebar (228px expanded / 52px collapsed) */}
+        <aside
+          className={`flex shrink-0 flex-col justify-between border-b border-[var(--wb-border)] bg-[var(--wb-surface)] lg:sticky lg:top-0 lg:h-[calc(100dvh-26px)] lg:border-r lg:border-b-0 ${
+            sidebarCollapsed ? "lg:w-[52px]" : "lg:w-[228px]"
+          }`}
+        >
+          <div className="scroll-thin flex min-h-0 flex-1 flex-col overflow-y-auto">
+            {/* Compact Brand Header */}
+            <div
+              className={`flex h-11 shrink-0 items-center border-b border-[var(--wb-border)] ${
+                sidebarCollapsed ? "justify-center px-1" : "px-3"
+              }`}
             >
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#1D4ED8] text-white shadow-xs">
-                <Scale className="h-4.5 w-4.5" aria-hidden="true" />
-              </span>
-              <div>
-                <span className="block text-sm font-extrabold tracking-tight text-slate-900">
-                  Code-as-Auditor
+              <button
+                type="button"
+                onClick={() => selectRoute("home")}
+                title="Back to landing page"
+                className="flex cursor-pointer items-center gap-2 text-left"
+              >
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-[var(--wb-accent)] text-white">
+                  <Scale className="h-3.5 w-3.5" aria-hidden="true" />
                 </span>
-                <span className="block text-[11px] font-medium text-slate-500">
-                  Loan Compliance
-                </span>
-              </div>
-            </button>
+                {!sidebarCollapsed && (
+                  <div className="min-w-0 leading-tight">
+                    <span className="block truncate text-xs font-semibold tracking-tight text-[var(--wb-ink)]">
+                      Code-as-Auditor
+                    </span>
+                    <span className="block truncate font-mono text-[10px] text-[var(--wb-ink-3)]">
+                      IDE Workbench
+                    </span>
+                  </div>
+                )}
+              </button>
+            </div>
+
+            {/* 13 Workbench Nav Buttons in 3 Groups */}
+            <nav
+              aria-label="Compliance workspaces"
+              className={`space-y-3 py-2.5 ${sidebarCollapsed ? "px-1" : "px-2"}`}
+            >
+              {NAV_GROUPS.map((group) => {
+                const items = WORKBENCH_NAV_ITEMS.filter((i) => i.group === group.key);
+                return (
+                  <div key={group.key}>
+                    {!sidebarCollapsed && (
+                      <p className="mb-1 px-2 text-[10px] font-semibold uppercase tracking-wider text-[var(--wb-ink-3)]">
+                        {group.label}
+                      </p>
+                    )}
+                    <div className="flex flex-wrap gap-0.5 lg:flex-col">
+                      {items.map((item) => {
+                        const Icon = item.icon;
+                        const active = tab === item.id;
+                        const badge =
+                          item.id === "rules" && overview.reviewQueueCount > 0
+                            ? {
+                                count: overview.reviewQueueCount,
+                                cls: "border-[var(--wb-accent)]/40 bg-[var(--wb-accent-soft)] text-[var(--wb-accent-hover)]",
+                              }
+                            : item.id === "cases" && (overview.openCasesCount ?? 0) > 0
+                              ? {
+                                  count: overview.openCasesCount ?? 0,
+                                  cls: "border-[var(--wb-warn-border)] bg-[var(--wb-warn-bg)] text-[var(--wb-warn-ink)]",
+                                }
+                              : item.id === "webhooks" && (overview.webhookDlqCount ?? 0) > 0
+                                ? {
+                                    count: overview.webhookDlqCount ?? 0,
+                                    cls: "border-[var(--wb-fail-border)] bg-[var(--wb-fail-bg)] text-[var(--wb-fail-ink)]",
+                                  }
+                                : item.id === "jobs" && (overview.activeJobsCount ?? 0) > 0
+                                  ? {
+                                      count: overview.activeJobsCount ?? 0,
+                                      cls: "border-[var(--wb-border)] bg-[var(--wb-bg)] text-[var(--wb-ink-2)]",
+                                    }
+                                  : null;
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => selectRoute(item.id)}
+                            aria-current={active ? "page" : undefined}
+                            title={item.label}
+                            className={`signal-transition flex h-8 cursor-pointer items-center rounded-r-md border-l-2 text-xs lg:w-full ${
+                              sidebarCollapsed
+                                ? "justify-center px-1.5"
+                                : "justify-between gap-2 px-2.5"
+                            } ${
+                              active
+                                ? "border-[var(--wb-accent)] bg-[var(--wb-accent-soft)] font-semibold text-[var(--wb-ink)]"
+                                : "border-transparent font-medium text-[var(--wb-ink-2)] hover:bg-[var(--wb-surface-2)] hover:text-[var(--wb-ink)]"
+                            }`}
+                          >
+                            <span className="flex min-w-0 items-center gap-2">
+                              <Icon
+                                className={`h-3.5 w-3.5 shrink-0 ${
+                                  active ? "text-[var(--wb-accent-hover)]" : ""
+                                }`}
+                                aria-hidden="true"
+                              />
+                              <span className={sidebarCollapsed ? "sr-only" : "truncate"}>
+                                {item.label}
+                              </span>
+                            </span>
+                            {!sidebarCollapsed && badge && (
+                              <span
+                                className={`shrink-0 rounded border px-1.5 py-0.25 font-mono text-[10px] font-semibold tabular-nums ${badge.cls}`}
+                              >
+                                {badge.count}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </nav>
           </div>
 
-          <nav aria-label="Compliance workspaces" className="mt-2 space-y-4">
-            {NAV_GROUPS.map((group) => {
-              const items = WORKBENCH_NAV_ITEMS.filter((i) => i.group === group.key);
-              return (
-                <div key={group.key}>
-                  <p className="mb-1.5 px-2.5 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                    {group.label}
-                  </p>
-                  <div className="flex flex-wrap gap-1 lg:flex-col">
-                    {items.map((item) => {
-                      const Icon = item.icon;
-                      const active = tab === item.id;
-                      const badge =
-                        item.id === "rules" && overview.reviewQueueCount > 0
-                          ? { count: overview.reviewQueueCount, cls: "bg-[#1D4ED8] text-white" }
-                          : item.id === "cases" && (overview.openCasesCount ?? 0) > 0
-                            ? { count: overview.openCasesCount ?? 0, cls: "bg-[#D97706] text-white" }
-                            : item.id === "webhooks" && (overview.webhookDlqCount ?? 0) > 0
-                              ? { count: overview.webhookDlqCount ?? 0, cls: "bg-[#DC2626] text-white" }
-                              : item.id === "jobs" && (overview.activeJobsCount ?? 0) > 0
-                                ? { count: overview.activeJobsCount ?? 0, cls: "bg-slate-600 text-white" }
-                                : null;
-                      return (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onClick={() => selectRoute(item.id)}
-                          aria-current={active ? "page" : undefined}
-                          className={`signal-transition flex min-h-[38px] cursor-pointer items-center justify-between gap-2 rounded-xl px-3 py-1.5 text-xs font-semibold lg:w-full ${
-                            active
-                              ? "border border-slate-200 bg-white font-bold text-[#1D4ED8] shadow-2xs"
-                              : "border border-transparent text-slate-600 hover:bg-white/75 hover:text-slate-900"
-                          }`}
-                        >
-                          <span className="flex items-center gap-2.5">
-                            <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                            <span>{item.label}</span>
-                          </span>
-                          {badge && (
-                            <span
-                              className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-bold ${badge.cls}`}
-                            >
-                              {badge.count}
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              );
-            })}
-          </nav>
-        </div>
-
-        {/* Bottom Sidebar Account / Dev Persona Switcher & Sandbox Link */}
-        <div className="mt-4 space-y-3 border-t border-slate-200 pt-4">
-          {session && (
-            <div
-              aria-label="Signed-in account"
-              className="rounded-xl border border-slate-200 bg-white p-3 text-xs shadow-2xs"
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="flex items-center gap-1.5 truncate font-bold text-slate-900">
-                    <UserCheck className="h-3.5 w-3.5 shrink-0 text-[#1D4ED8]" aria-hidden="true" />
-                    <span className="truncate">{session.displayName}</span>
-                  </p>
-                  <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-600">
-                    <span className="font-mono font-semibold text-slate-800">
-                      {session.tenantId}
-                    </span>
-                    <span className="rounded-full bg-[#EFF6FF] px-2 py-0.5 font-mono text-[10px] font-bold text-[#1D4ED8] ring-1 ring-blue-200">
-                      {formatRoleLabel(session.primaryRole)}
-                    </span>
-                  </p>
-                </div>
-                {authMode === "oidc" && (
-                  <button
-                    type="button"
-                    onClick={signOut}
-                    aria-label="Sign out"
-                    title="Sign out"
-                    className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 hover:text-slate-900"
-                  >
-                    <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-                  </button>
-                )}
-              </div>
-
-              {authMode === "dev" && personas.length > 0 && (
-                <div className="mt-2.5 border-t border-slate-100 pt-2.5">
-                  <label htmlFor="dev-persona-select" className="sr-only">
-                    Switch demo account
-                  </label>
-                  <select
-                    id="dev-persona-select"
-                    aria-label="Switch demo account"
-                    disabled={personaSwitching}
-                    value={session.personaId ?? session.subject}
-                    onChange={(e) => void handlePersonaChange(e.target.value)}
-                    className="w-full cursor-pointer rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-semibold text-slate-800 transition focus:border-[#1D4ED8] focus:bg-white focus:outline-none disabled:opacity-50"
-                  >
-                    {personas.map((persona) => (
-                      <option key={persona.personaId} value={persona.personaId}>
-                        {persona.displayName} · {persona.tenantId}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-            </div>
-          )}
-
-          <button
-            type="button"
-            onClick={() => selectRoute("demo")}
-            className="hidden min-h-[40px] w-full cursor-pointer items-center justify-between rounded-xl border border-blue-200 bg-[#EFF6FF] px-3 py-2 text-xs font-bold text-[#1D4ED8] transition hover:bg-blue-100 lg:flex"
+          {/* Bottom Sidebar Account / Dev Persona Switcher & Rule Sandbox */}
+          <div
+            className={`shrink-0 space-y-2 border-t border-[var(--wb-border)] ${
+              sidebarCollapsed ? "p-1.5" : "p-2.5"
+            }`}
           >
-            <span className="flex items-center gap-2">
-              <FlaskConical className="h-4 w-4" aria-hidden="true" />
-              <span>Rule Sandbox</span>
-            </span>
-            <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-          </button>
-        </div>
-      </aside>
+            {session && !sidebarCollapsed && (
+              <div
+                aria-label="Signed-in account"
+                className="rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] p-2.5 text-xs"
+              >
+                <div className="flex items-start justify-between gap-1.5">
+                  <div className="min-w-0">
+                    <p className="flex items-center gap-1.5 truncate font-semibold text-[var(--wb-ink)]">
+                      <UserCheck
+                        className="h-3.5 w-3.5 shrink-0 text-[var(--wb-accent-hover)]"
+                        aria-hidden="true"
+                      />
+                      <span className="truncate">{session.displayName}</span>
+                    </p>
+                    <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] text-[var(--wb-ink-2)]">
+                      <span className="font-mono font-semibold text-[var(--wb-ink)]">
+                        {session.tenantId}
+                      </span>
+                      <span className="rounded border border-[var(--wb-accent)]/35 bg-[var(--wb-accent-soft)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--wb-accent-hover)]">
+                        {formatRoleLabel(session.primaryRole)}
+                      </span>
+                    </p>
+                  </div>
+                  {authMode === "oidc" && (
+                    <button
+                      type="button"
+                      onClick={signOut}
+                      aria-label="Sign out"
+                      title="Sign out"
+                      className="inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded border border-[var(--wb-border)] bg-[var(--wb-surface)] text-[var(--wb-ink-2)] hover:text-[var(--wb-ink)]"
+                    >
+                      <LogOut className="h-3 w-3" aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
 
-      {/* Main Content Area */}
-      <div className="flex min-w-0 flex-1 flex-col">
-        <OverviewCorridor
-          activeTab={tab}
-          onQuickLoadPacks={handleQuickLoadPacks}
-          onRefresh={() => void refreshOverview()}
-          loadingOverview={loadingOverview}
-          llmSettings={llmSettings}
-          onSwitchLlmMode={(mode) => void handleSwitchLlmMode(mode)}
-          llmSwitching={llmSwitching}
-        />
-
-        <div className="mx-auto w-full max-w-[1280px] flex-1 px-4 py-5 sm:px-7">
-          {statusBanners}
-
-          <main className={health === null || errorMsg || activeMode === "BYOK_API" ? "mt-5" : ""}>
-            <ViewErrorBoundary resetKey={activeScopeKey}>
-              <div key={activeScopeKey}>
-                {tab === "gate" && (
-                  <DecisionGateView
-                    onError={handleViewError}
-                    onDataChanged={refreshOverview}
-                    onOpenCase={(caseId) => {
-                      setFocusedCaseId(caseId);
-                      selectRoute("cases");
-                    }}
-                    onOpenChain={(chainId) => {
-                      setFocusedChainId(chainId);
-                      selectRoute("trust");
-                    }}
-                  />
-                )}
-                {tab === "rules" && (
-                  <RulesView
-                    onError={handleViewError}
-                    onDataChanged={refreshOverview}
-                    overview={overview}
-                    backendOnline={health !== null}
-                    onNavigate={selectTab}
-                  />
-                )}
-                {tab === "packs" && (
-                  <JurisdictionPacksView
-                    onError={handleViewError}
-                    onDataChanged={refreshOverview}
-                    onOpenRulesQueue={() => selectRoute("rules")}
-                  />
-                )}
-                {tab === "cases" && (
-                  <CasesWaiversView
-                    onError={handleViewError}
-                    onDataChanged={refreshOverview}
-                    initialCaseId={focusedCaseId}
-                    onClearInitialCase={() => setFocusedCaseId(null)}
-                  />
-                )}
-                {tab === "docs" && (
-                  <DocumentAuditView onError={handleViewError} onDataChanged={refreshOverview} />
-                )}
-                {tab === "batches" && (
-                  <BatchMappingView onError={handleViewError} onDataChanged={refreshOverview} />
-                )}
-                {tab === "diff" && (
-                  <ChangeDiffView onError={handleViewError} onDataChanged={refreshOverview} />
-                )}
-                {tab === "qa" && <EmployeeQaView onError={handleViewError} />}
-                {tab === "trust" && (
-                  <TrustLedgerView
-                    onError={handleViewError}
-                    onDataChanged={refreshOverview}
-                    initialChainId={focusedChainId}
-                    onClearInitialChain={() => setFocusedChainId(null)}
-                  />
-                )}
-                {tab === "webhooks" && (
-                  <WebhooksView onError={handleViewError} onDataChanged={refreshOverview} />
-                )}
-                {tab === "jobs" && (
-                  <AsyncJobsView onError={handleViewError} onDataChanged={refreshOverview} />
-                )}
-                {tab === "health" && (
-                  <HealthView
-                    health={health}
-                    metrics={overview}
-                    checkpoint={checkpoint}
-                    tesseraHealth={tesseraHealth}
-                    llmSettings={llmSettings}
-                    refreshing={loadingOverview}
-                    onRefresh={() => void refreshOverview()}
-                    onNavigate={selectTab}
-                  />
-                )}
-                {tab === "settings" && (
-                  <LlmSettingsView
-                    settings={llmSettings}
-                    onSettingsChanged={setLlmSettings}
-                    onError={handleViewError}
-                    onRequireKeyModal={setKeyModalReason}
-                  />
+                {authMode === "dev" && personas.length > 0 && (
+                  <div className="mt-2 border-t border-[var(--wb-border-subtle)] pt-2">
+                    <label htmlFor="dev-persona-select" className="sr-only">
+                      Switch demo account
+                    </label>
+                    <select
+                      id="dev-persona-select"
+                      aria-label="Switch demo account"
+                      disabled={personaSwitching}
+                      value={session.personaId ?? session.subject}
+                      onChange={(e) => void handlePersonaChange(e.target.value)}
+                      className="wb-input w-full cursor-pointer rounded-md px-2 py-1 text-[11px] font-medium text-[var(--wb-ink)] disabled:opacity-50"
+                    >
+                      {personas.map((persona) => (
+                        <option key={persona.personaId} value={persona.personaId}>
+                          {persona.displayName} · {persona.tenantId}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 )}
               </div>
-            </ViewErrorBoundary>
-          </main>
+            )}
+
+            <button
+              type="button"
+              onClick={() => selectRoute("demo")}
+              title="Rule Sandbox"
+              className={`hidden h-8 w-full cursor-pointer items-center rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] text-xs font-medium text-[var(--wb-ink-2)] transition hover:border-[var(--wb-input-border-hover)] hover:text-[var(--wb-ink)] lg:flex ${
+                sidebarCollapsed ? "justify-center px-1" : "justify-between px-2.5"
+              }`}
+            >
+              <span className="flex items-center gap-2">
+                <FlaskConical
+                  className="h-3.5 w-3.5 shrink-0 text-[var(--wb-accent-hover)]"
+                  aria-hidden="true"
+                />
+                {!sidebarCollapsed && <span>Rule Sandbox</span>}
+              </span>
+              {!sidebarCollapsed && <ArrowRight className="h-3 w-3" aria-hidden="true" />}
+            </button>
+          </div>
+        </aside>
+
+        {/* Zones 2 & 3: Top Command Bar + Main Scrollable Workspace Canvas */}
+        <div className="flex min-w-0 flex-1 flex-col bg-[var(--wb-bg)]">
+          <OverviewCorridor
+            activeTab={tab}
+            onQuickLoadPacks={handleQuickLoadPacks}
+            onRefresh={() => void refreshOverview()}
+            loadingOverview={loadingOverview}
+            llmSettings={llmSettings}
+            onSwitchLlmMode={(mode) => void handleSwitchLlmMode(mode)}
+            llmSwitching={llmSwitching}
+            sidebarCollapsed={sidebarCollapsed}
+            onToggleSidebar={() => setSidebarCollapsed((c) => !c)}
+            theme={theme}
+            onToggleTheme={toggleTheme}
+            onOpenPalette={() => setPaletteOpen(true)}
+          />
+
+          <div className="mx-auto w-full max-w-[1440px] flex-1 px-4 py-4 sm:px-6">
+            {statusBanners}
+
+            <main>
+              <ViewErrorBoundary resetKey={activeScopeKey}>
+                <Suspense fallback={<ViewLoadingFallback />}>
+                  <div key={activeScopeKey}>
+                    {tab === "gate" && (
+                      <DecisionGateView
+                        onError={handleViewError}
+                        onDataChanged={refreshOverview}
+                        onOpenCase={(caseId) => {
+                          setFocusedCaseId(caseId);
+                          selectRoute("cases");
+                        }}
+                        onOpenChain={(chainId) => {
+                          setFocusedChainId(chainId);
+                          selectRoute("trust");
+                        }}
+                      />
+                    )}
+                    {tab === "rules" && (
+                      <RulesView
+                        onError={handleViewError}
+                        onDataChanged={refreshOverview}
+                        overview={overview}
+                        backendOnline={health !== null}
+                        onNavigate={selectTab}
+                      />
+                    )}
+                    {tab === "packs" && (
+                      <JurisdictionPacksView
+                        onError={handleViewError}
+                        onDataChanged={refreshOverview}
+                        onOpenRulesQueue={() => selectRoute("rules")}
+                      />
+                    )}
+                    {tab === "cases" && (
+                      <CasesWaiversView
+                        onError={handleViewError}
+                        onDataChanged={refreshOverview}
+                        initialCaseId={focusedCaseId}
+                        onClearInitialCase={() => setFocusedCaseId(null)}
+                      />
+                    )}
+                    {tab === "docs" && (
+                      <DocumentAuditView
+                        onError={handleViewError}
+                        onDataChanged={refreshOverview}
+                      />
+                    )}
+                    {tab === "batches" && (
+                      <BatchMappingView
+                        onError={handleViewError}
+                        onDataChanged={refreshOverview}
+                      />
+                    )}
+                    {tab === "diff" && (
+                      <ChangeDiffView
+                        onError={handleViewError}
+                        onDataChanged={refreshOverview}
+                      />
+                    )}
+                    {tab === "qa" && <EmployeeQaView onError={handleViewError} />}
+                    {tab === "trust" && (
+                      <TrustLedgerView
+                        onError={handleViewError}
+                        onDataChanged={refreshOverview}
+                        initialChainId={focusedChainId}
+                        onClearInitialChain={() => setFocusedChainId(null)}
+                      />
+                    )}
+                    {tab === "webhooks" && (
+                      <WebhooksView
+                        onError={handleViewError}
+                        onDataChanged={refreshOverview}
+                      />
+                    )}
+                    {tab === "jobs" && (
+                      <AsyncJobsView
+                        onError={handleViewError}
+                        onDataChanged={refreshOverview}
+                      />
+                    )}
+                    {tab === "health" && (
+                      <HealthView
+                        health={health}
+                        metrics={overview}
+                        checkpoint={checkpoint}
+                        tesseraHealth={tesseraHealth}
+                        llmSettings={llmSettings}
+                        refreshing={loadingOverview}
+                        onRefresh={() => void refreshOverview()}
+                        onNavigate={selectTab}
+                      />
+                    )}
+                    {tab === "settings" && (
+                      <LlmSettingsView
+                        settings={llmSettings}
+                        onSettingsChanged={setLlmSettings}
+                        onError={handleViewError}
+                        onRequireKeyModal={setKeyModalReason}
+                      />
+                    )}
+                  </div>
+                </Suspense>
+              </ViewErrorBoundary>
+            </main>
+          </div>
         </div>
       </div>
 
-      {sharedModal}
+      {/* Zone 4: 26px Bottom IDE Status Bar */}
+      <footer
+        aria-label="Workspace status bar"
+        className="sticky bottom-0 z-20 flex h-[26px] shrink-0 items-center justify-between gap-3 overflow-x-auto border-t border-[var(--wb-border)] bg-[var(--wb-surface)] px-3 font-mono text-[11px] text-[var(--wb-ink-2)] tabular-nums"
+      >
+        <div className="flex shrink-0 items-center gap-3">
+          {health !== null ? (
+            <span className="inline-flex items-center gap-1.5 text-[var(--wb-ink)]">
+              <span
+                className="h-2 w-2 rounded-full bg-[var(--wb-pass-ink)]"
+                aria-hidden="true"
+              />
+              <span>:8080 Online</span>
+            </span>
+          ) : (
+            <button
+              type="button"
+              onClick={() => void refreshOverview()}
+              className="inline-flex cursor-pointer items-center gap-1.5 text-[var(--wb-fail-ink)] hover:underline"
+              title="Click to retry backend connection"
+            >
+              <span
+                className="h-2 w-2 rounded-full bg-[var(--wb-fail-ink)]"
+                aria-hidden="true"
+              />
+              <span>:8080 Offline</span>
+            </button>
+          )}
+
+          <span className="text-[var(--wb-border)]" aria-hidden="true">
+            |
+          </span>
+          <span>PG18 RLS</span>
+
+          {session && (
+            <>
+              <span className="text-[var(--wb-border)]" aria-hidden="true">
+                |
+              </span>
+              <span className="text-[var(--wb-ink)]">
+                {session.tenantId} · {formatRoleLabel(session.primaryRole)}
+              </span>
+            </>
+          )}
+        </div>
+
+        <div className="flex shrink-0 items-center gap-3">
+          <span>Rules {overview.activeRulesCount}</span>
+          <span>Cases {overview.openCasesCount ?? 0}</span>
+          <span>DLQ {overview.webhookDlqCount ?? 0}</span>
+          <span>Tessera #{overview.tesseraTreeSize ?? "—"}</span>
+          <button
+            type="button"
+            onClick={() => setPaletteOpen(true)}
+            className="cursor-pointer rounded border border-[var(--wb-border)] bg-[var(--wb-bg)] px-1.5 py-0.25 text-[10px] text-[var(--wb-ink-2)] hover:border-[var(--wb-input-border-hover)] hover:text-[var(--wb-ink)]"
+            title="Open command palette"
+          >
+            ⌘K
+          </button>
+        </div>
+      </footer>
+
+      {sharedOverlays}
     </div>
   );
 }

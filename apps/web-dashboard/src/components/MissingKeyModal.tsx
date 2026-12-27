@@ -5,7 +5,7 @@ import {
   type LlmSettingsViewDto,
   type ProviderDialect,
 } from "../lib/api";
-import { DARK_PILL_BTN_CLS, INPUT_CLS, SOFT_PILL_BTN_CLS } from "./ui";
+import { BTN_PRIMARY, BTN_SECONDARY, INPUT_CLS, SELECT_CLS } from "./ui";
 
 interface MissingKeyModalProps {
   open: boolean;
@@ -136,7 +136,7 @@ export function MissingKeyModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-[1px]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="byok-modal-title"
@@ -144,23 +144,23 @@ export function MissingKeyModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-[540px] overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl">
-        <div className="flex items-start justify-between gap-3 border-b border-slate-100 bg-[#F8FAFC] px-5 py-4">
-          <div className="flex items-center gap-3">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#EFF6FF] text-[#1D4ED8] ring-1 ring-blue-200">
+      <div className="w-full max-w-[540px] overflow-hidden rounded-md border border-[var(--wb-border)] bg-[var(--wb-surface)] text-[var(--wb-ink)] shadow-2xl">
+        <div className="flex items-start justify-between gap-3 border-b border-[var(--wb-border)] bg-[var(--wb-surface-2)] px-4 py-3">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] text-[var(--wb-accent-hover)]">
               {reason === "missing_key" ? (
-                <KeyRound className="h-5 w-5" aria-hidden="true" />
+                <KeyRound className="h-4 w-4" aria-hidden="true" />
               ) : (
-                <ShieldAlert className="h-5 w-5" aria-hidden="true" />
+                <ShieldAlert className="h-4 w-4" aria-hidden="true" />
               )}
             </span>
             <div>
-              <h2 id="byok-modal-title" className="ft-display text-base font-extrabold text-slate-900">
+              <h2 id="byok-modal-title" className="text-sm font-semibold text-[var(--wb-ink)]">
                 {reason === "missing_key"
                   ? "Add an API Key to Enable Cloud Mode"
                   : "Confirm External API Data Disclosure"}
               </h2>
-              <p className="text-xs font-medium text-slate-600">
+              <p className="text-[11px] text-[var(--wb-ink-2)]">
                 Your key is encrypted before storage. Switch back to Local AI anytime.
               </p>
             </div>
@@ -170,16 +170,16 @@ export function MissingKeyModal({
             type="button"
             onClick={onClose}
             aria-label="Close API key modal"
-            className="inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-full border border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+            className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md border border-[var(--wb-border)] bg-[var(--wb-surface)] text-[var(--wb-ink-2)] hover:bg-[var(--wb-bg)] hover:text-[var(--wb-ink)]"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
 
-        <div className="p-5 sm:p-6">
-          <div className="rounded-xl border border-amber-200 bg-[#FFFBEB] p-3.5 text-xs font-medium leading-relaxed text-amber-950">
+        <div className="p-4 sm:p-5">
+          <div className="rounded-md border border-[var(--wb-warn-border)] bg-[var(--wb-warn-bg)] p-3 text-xs leading-relaxed text-[var(--wb-warn-ink)]">
             <div className="flex items-start gap-2">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#B45309]" aria-hidden="true" />
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               <span>
                 In <strong>API Key</strong> mode, document reading, rule checks, and chat requests
                 use your chosen provider. Switch back to <strong>Local LLM</strong> anytime with one
@@ -191,7 +191,7 @@ export function MissingKeyModal({
           {localError && (
             <div
               role="alert"
-              className="mt-3 rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-3.5 py-2 text-xs font-bold text-[#991B1B]"
+              className="mt-3 rounded-md border border-[var(--wb-fail-border)] bg-[var(--wb-fail-bg)] px-3 py-2 text-xs font-semibold text-[var(--wb-fail-ink)]"
             >
               {localError}
             </div>
@@ -199,7 +199,7 @@ export function MissingKeyModal({
 
           {reason === "consent_required" ? (
             <div className="mt-4 space-y-4">
-              <label className="ft-well flex min-h-[44px] cursor-pointer items-start gap-2.5 rounded-xl p-3 text-xs font-medium text-slate-800">
+              <label className="ft-well flex cursor-pointer items-start gap-2.5 rounded-md p-3 text-xs text-[var(--wb-ink)]">
                 <input
                   type="checkbox"
                   checked={consentChecked}
@@ -212,11 +212,11 @@ export function MissingKeyModal({
                 </span>
               </label>
 
-              <div className="flex flex-wrap items-center justify-end gap-2.5">
+              <div className="flex flex-wrap items-center justify-end gap-2">
                 <button
                   type="button"
                   onClick={onOpenFullSettings}
-                  className={SOFT_PILL_BTN_CLS}
+                  className={BTN_SECONDARY}
                 >
                   Manage Keys in Settings
                 </button>
@@ -224,7 +224,7 @@ export function MissingKeyModal({
                   type="button"
                   disabled={busy}
                   onClick={() => void handleConsentActivate()}
-                  className={DARK_PILL_BTN_CLS}
+                  className={BTN_PRIMARY}
                 >
                   {busy ? "Activating…" : "Acknowledge & Enable API Key"}
                 </button>
@@ -234,13 +234,13 @@ export function MissingKeyModal({
             <form onSubmit={(e) => void handleCreateAndActivate(e)} className="mt-4 space-y-3">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-xs font-bold text-slate-700">
+                  <label className="mb-1 block text-xs font-medium text-[var(--wb-ink-2)]">
                     Provider
                   </label>
                   <select
                     value={dialect}
                     onChange={(e) => handleDialectChange(e.target.value as ProviderDialect)}
-                    className={`${INPUT_CLS} min-h-[44px]`}
+                    className={SELECT_CLS}
                   >
                     <option value="openai">OpenAI</option>
                     <option value="anthropic">Anthropic (Claude)</option>
@@ -251,13 +251,13 @@ export function MissingKeyModal({
                   </select>
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-bold text-slate-700">
+                  <label className="mb-1 block text-xs font-medium text-[var(--wb-ink-2)]">
                     Nickname
                   </label>
                   <input
                     value={label}
                     onChange={(e) => setLabel(e.target.value)}
-                    className={`${INPUT_CLS} min-h-[44px]`}
+                    className={INPUT_CLS}
                     placeholder="Production Key"
                   />
                 </div>
@@ -265,22 +265,24 @@ export function MissingKeyModal({
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="mb-1 block text-xs font-bold text-slate-700">Model ID</label>
+                  <label className="mb-1 block text-xs font-medium text-[var(--wb-ink-2)]">
+                    Model ID
+                  </label>
                   <input
                     value={modelId}
                     onChange={(e) => setModelId(e.target.value)}
-                    className={`${INPUT_CLS} min-h-[44px] font-mono text-xs`}
+                    className={`${INPUT_CLS} font-mono text-xs`}
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-bold text-slate-700">
+                  <label className="mb-1 block text-xs font-medium text-[var(--wb-ink-2)]">
                     Endpoint URL (HTTPS only)
                   </label>
                   <input
                     value={baseUrl}
                     onChange={(e) => setBaseUrl(e.target.value)}
                     readOnly={dialect !== "openai_compatible"}
-                    className={`${INPUT_CLS} min-h-[44px] font-mono text-xs ${
+                    className={`${INPUT_CLS} font-mono text-xs ${
                       dialect !== "openai_compatible" ? "opacity-75" : ""
                     }`}
                   />
@@ -288,18 +290,20 @@ export function MissingKeyModal({
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-bold text-slate-700">API Key</label>
+                <label className="mb-1 block text-xs font-medium text-[var(--wb-ink-2)]">
+                  API Key
+                </label>
                 <input
                   type="password"
                   autoComplete="off"
                   value={apiKey}
                   onChange={(e) => setApiKey(e.target.value)}
                   placeholder={DIALECT_DEFAULTS[dialect].placeholder}
-                  className={`${INPUT_CLS} min-h-[44px] font-mono text-xs`}
+                  className={`${INPUT_CLS} font-mono text-xs`}
                 />
               </div>
 
-              <label className="ft-well flex min-h-[44px] cursor-pointer items-start gap-2.5 rounded-xl p-3 text-xs font-medium text-slate-800">
+              <label className="ft-well flex cursor-pointer items-start gap-2.5 rounded-md p-3 text-xs text-[var(--wb-ink)]">
                 <input
                   type="checkbox"
                   checked={consentChecked}
@@ -311,18 +315,18 @@ export function MissingKeyModal({
                 </span>
               </label>
 
-              <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1">
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                 <button
                   type="button"
                   onClick={() => {
                     onClose();
                     onOpenFullSettings();
                   }}
-                  className={SOFT_PILL_BTN_CLS}
+                  className={BTN_SECONDARY}
                 >
                   Open Full Settings
                 </button>
-                <button type="submit" disabled={busy} className={DARK_PILL_BTN_CLS}>
+                <button type="submit" disabled={busy} className={BTN_PRIMARY}>
                   {busy ? "Encrypting & Activating…" : "Save Key & Switch to API"}
                 </button>
               </div>
