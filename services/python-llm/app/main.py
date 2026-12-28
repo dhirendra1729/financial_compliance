@@ -18,6 +18,11 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 
+from app.agent.planner import (
+    AgentStepRequest,
+    AgentStepResponse,
+    plan_agent_step,
+)
 from app.compiler.clause_segmenter import segment_clauses
 from app.compiler.demo_parser import parse_plain_english_demo
 from app.compiler.irac_compiler import CompiledClauseArtifact, compile_clause_with_repair
@@ -699,6 +704,25 @@ async def synthesize_assistant_answer(
         citedChunkIds=res.cited_chunk_ids,
         modelUsed=res.model_used,
     )
+
+
+@app.post(
+    "/v1/internal/agent/step",
+    response_model=AgentStepResponse,
+    dependencies=[Depends(require_internal_token)],
+)
+async def internal_agent_step(
+    req: AgentStepRequest,
+    settings: Settings = Depends(get_settings),
+    dispatch_ctx: DispatchContext = Depends(resolve_dispatch_context),
+) -> AgentStepResponse:
+    async with acquire_inference_semaphore(dispatch_ctx):
+        return await asyncio.to_thread(
+            plan_agent_step,
+            req,
+            settings=settings,
+            dispatch_ctx=dispatch_ctx,
+        )
 
 
 class TestConnectionRequest(BaseModel):
