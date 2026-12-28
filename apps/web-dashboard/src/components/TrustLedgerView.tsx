@@ -231,10 +231,10 @@ export function TrustLedgerView({
   const totalEvents = chains.reduce((acc, c) => acc + c.eventCount, 0);
 
   return (
-    <div className="wb-view-enter space-y-4">
-      <div className="overflow-hidden rounded-md border border-[var(--wb-border)] bg-[var(--wb-surface)]">
+    <div className="wb-view-enter divide-y divide-[var(--wb-hairline)]">
+      <div className="bg-[var(--wb-surface)]">
         <ViewToolbar
-          className="border-b-0"
+          className=""
           left={
             <div className="flex flex-wrap items-center gap-2 text-xs">
               <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--wb-ink)]">
@@ -374,7 +374,7 @@ export function TrustLedgerView({
             {exportNotice && (
               <div
                 role="status"
-                className="wb-item-enter rounded-md border border-[var(--wb-pass-border)] bg-[var(--wb-pass-bg)] p-3.5 text-xs text-[var(--wb-pass-ink)]"
+                className="wb-item-enter border-l-2 border-l-[var(--wb-pass-border)] bg-[var(--wb-pass-bg)] p-3.5 text-xs text-[var(--wb-pass-ink)]"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="font-semibold">
@@ -392,7 +392,7 @@ export function TrustLedgerView({
                   </button>
                 </div>
                 <div className="mt-2.5 flex flex-wrap items-center gap-2">
-                  <code className="rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] px-2.5 py-1 font-mono text-[11px] font-semibold text-[var(--wb-ink)]">
+                  <code className="bg-[var(--wb-surface)]/40 px-2.5 py-1 font-mono text-[11px] font-semibold text-[var(--wb-ink)]">
                     {`kfs-verify --bundle ${exportNotice.filename}`}
                   </code>
                   <button
@@ -540,7 +540,7 @@ export function TrustLedgerView({
                   defaultOpen
                 >
                   <div className="space-y-2.5 text-xs">
-                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--wb-warn-border)] bg-[var(--wb-warn-bg)] px-3 py-2 text-[var(--wb-warn-ink)]">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-l-2 border-l-[var(--wb-warn-border)] bg-[var(--wb-warn-bg)] px-3 py-2 text-[var(--wb-warn-ink)]">
                       <span className="font-semibold">
                         Sensitive PII displayed. This access is recorded in the audit ledger.
                       </span>
@@ -561,7 +561,7 @@ export function TrustLedgerView({
                         {revealedPii.legalRetentionUntil}
                       </strong>
                     </p>
-                    <pre className="scroll-thin overflow-x-auto rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] p-3 font-mono text-[11px] text-[var(--wb-ink)]">
+                    <pre className="scroll-thin overflow-x-auto bg-[var(--wb-surface)]/40 p-3 font-mono text-[11px] text-[var(--wb-ink)]">
                       {formatPiiJson(revealedPii.piiJson)}
                     </pre>
                   </div>
@@ -571,13 +571,13 @@ export function TrustLedgerView({
               {vaultStatus && (
                 <p
                   role="status"
-                  className="wb-item-enter rounded-md border border-[var(--wb-accent)]/35 bg-[var(--wb-accent-soft)] px-3 py-2 text-xs font-medium text-[var(--wb-ink)]"
+                  className="wb-item-enter border-l-2 border-l-[var(--wb-accent)] bg-[var(--wb-accent-soft)] px-3 py-2 text-xs font-medium text-[var(--wb-ink)]"
                 >
                   {vaultStatus}
                 </p>
               )}
 
-              <div className="flex items-start gap-2 rounded-md border border-[var(--wb-border)] bg-[var(--wb-surface-2)] px-3 py-2.5 text-[11px] leading-relaxed text-[var(--wb-ink-2)]">
+              <div className="flex items-start gap-2 bg-[var(--wb-surface)]/70 px-3 py-2.5 text-[11px] leading-relaxed text-[var(--wb-ink-2)]">
                 <ShieldAlert
                   className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--wb-warn-ink)]"
                   aria-hidden="true"
@@ -609,7 +609,7 @@ export function TrustLedgerView({
                     badgeTone="pass"
                     defaultOpen
                   >
-                    <pre className="scroll-thin overflow-x-auto rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] p-3 font-mono text-[11px] text-[var(--wb-ink)]">
+                    <pre className="scroll-thin overflow-x-auto bg-[var(--wb-surface)]/40 p-3 font-mono text-[11px] text-[var(--wb-ink)]">
                       {checkpoint.checkpointText}
                     </pre>
                   </TraceDisclosure>
@@ -624,7 +624,7 @@ export function TrustLedgerView({
                     <div className="mb-2">
                       <VerdictPill status={proof.verified ? "VERIFIED" : "FAILED"} />
                     </div>
-                    <pre className="scroll-thin max-h-64 overflow-auto rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] p-3 font-mono text-[11px] text-[var(--wb-ink)]">
+                    <pre className="scroll-thin max-h-64 overflow-auto bg-[var(--wb-surface)]/40 p-3 font-mono text-[11px] text-[var(--wb-ink)]">
                       {JSON.stringify(proof, null, 2)}
                     </pre>
                   </TraceDisclosure>
@@ -662,7 +662,7 @@ export function TrustLedgerView({
         }
       >
         <form id="vault-pii-form" onSubmit={(e) => void handleVault(e)} className="space-y-4">
-          <div className="rounded-md border border-[var(--wb-border)] bg-[var(--wb-surface-2)] px-3 py-2.5 text-xs leading-relaxed text-[var(--wb-ink-2)]">
+          <div className="bg-[var(--wb-surface)]/70 px-3 py-2.5 text-xs leading-relaxed text-[var(--wb-ink-2)]">
             Personal data is sealed with a per-subject data key so future erasure requests can
             crypto-shred the identity without invalidating historical compliance proofs.
           </div>

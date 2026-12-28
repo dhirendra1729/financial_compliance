@@ -258,7 +258,7 @@ function SecretRevealBanner({
     <div
       role="alert"
       aria-live="assertive"
-      className="rounded-md border border-[var(--wb-warn-border)] bg-[var(--wb-warn-bg)] p-4 text-[var(--wb-ink)]"
+      className="border-l-2 border-l-[var(--wb-warn-border)] bg-[var(--wb-warn-bg)] p-4 text-[var(--wb-ink)]"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 items-start gap-2.5">
@@ -295,7 +295,7 @@ function SecretRevealBanner({
       </div>
 
       <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
-        <code className="block flex-1 overflow-x-auto rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] px-3 py-2 font-mono text-xs font-semibold tracking-wide text-[var(--wb-pass-ink)] select-all">
+        <code className="block flex-1 overflow-x-auto bg-[var(--wb-surface)]/40 px-3 py-2 font-mono text-xs font-semibold tracking-wide text-[var(--wb-pass-ink)] select-all">
           {revealedSecret.signingSecret}
         </code>
         <button type="button" onClick={onCopy} className={BTN_PRIMARY}>
@@ -731,7 +731,7 @@ export function WebhooksView({ onError, onDataChanged }: WebhooksViewProps) {
   }, [editingSub]);
 
   return (
-    <div className="wb-view-enter space-y-4">
+    <div className="wb-view-enter divide-y divide-[var(--wb-hairline)]">
       {revealedSecret && (
         <SecretRevealBanner
           revealedSecret={revealedSecret}
@@ -741,9 +741,9 @@ export function WebhooksView({ onError, onDataChanged }: WebhooksViewProps) {
         />
       )}
 
-      <div className="overflow-hidden rounded-md border border-[var(--wb-border)] bg-[var(--wb-surface)]">
+      <div className="bg-[var(--wb-surface)]">
         <ViewToolbar
-          className="border-b-0"
+          className=""
           left={
             <div className="flex flex-wrap items-center gap-3 text-xs">
               <div className="flex items-center gap-1.5">
@@ -848,7 +848,7 @@ export function WebhooksView({ onError, onDataChanged }: WebhooksViewProps) {
             icon={<Webhook className="h-3.5 w-3.5" aria-hidden="true" />}
             bodyClassName="p-0"
             actions={
-              <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] px-2.5 text-xs font-medium text-[var(--wb-ink-2)] select-none hover:border-[var(--wb-input-border-hover)] hover:text-[var(--wb-ink)]">
+              <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 bg-[var(--wb-surface)]/40 px-2.5 text-xs font-medium text-[var(--wb-ink-2)] select-none hover:border-[var(--wb-input-border-hover)] hover:text-[var(--wb-ink)]">
                 <input
                   type="checkbox"
                   checked={includeDeleted}
@@ -949,7 +949,7 @@ export function WebhooksView({ onError, onDataChanged }: WebhooksViewProps) {
                           <td className="text-right">
                             {!deleted && canManageWebhooks ? (
                               isConfirmingDelete ? (
-                                <div className="inline-flex flex-wrap items-center justify-end gap-1.5 rounded-md border border-[var(--wb-fail-border)] bg-[var(--wb-fail-bg)] px-2 py-1">
+                                <div className="inline-flex flex-wrap items-center justify-end gap-1.5 border-l-2 border-l-[var(--wb-fail-border)] bg-[var(--wb-fail-bg)] px-2 py-1">
                                   <span className="text-[11px] font-semibold text-[var(--wb-fail-ink)]">
                                     Delete?
                                   </span>
@@ -1065,7 +1065,7 @@ export function WebhooksView({ onError, onDataChanged }: WebhooksViewProps) {
               }
             >
               {lastDispatch ? (
-                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                <div className="grid grid-cols-2 gap-px bg-[var(--wb-hairline)] sm:grid-cols-4">
                   <StatTile label="Claimed" value={lastDispatch.claimed} />
                   <StatTile label="Delivered" value={lastDispatch.delivered} />
                   <StatTile label="Retried" value={lastDispatch.retried} />
@@ -1103,7 +1103,7 @@ export function WebhooksView({ onError, onDataChanged }: WebhooksViewProps) {
               }
             >
               {!canReplayDlq && (
-                <div className="flex items-center gap-2 rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] px-3 py-2 text-[11px] text-[var(--wb-ink-2)]">
+                <div className="flex items-center gap-2 bg-[var(--wb-surface)]/40 px-3 py-2 text-[11px] text-[var(--wb-ink-2)]">
                   <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   <span>
                     Replaying dead-lettered deliveries requires COMPLIANCE_OFFICER, APPROVER, or
@@ -1167,7 +1167,7 @@ export function WebhooksView({ onError, onDataChanged }: WebhooksViewProps) {
                         </div>
 
                         {item.lastError && (
-                          <p className="mt-2 rounded-md border border-[var(--wb-fail-border)] bg-[var(--wb-fail-bg)] px-2.5 py-1.5 font-mono text-[11px] text-[var(--wb-fail-ink)] break-words">
+                          <p className="mt-2 border-l-2 border-l-[var(--wb-fail-border)] bg-[var(--wb-fail-bg)] px-2.5 py-1.5 font-mono text-[11px] text-[var(--wb-fail-ink)] break-words">
                             {item.lastError}
                           </p>
                         )}
@@ -1178,7 +1178,7 @@ export function WebhooksView({ onError, onDataChanged }: WebhooksViewProps) {
                             badge={`event ${item.eventId.slice(0, 8)}`}
                             badgeTone="fail"
                           >
-                            <pre className="scroll-thin max-h-48 overflow-auto rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] p-2.5 font-mono text-[11px] leading-relaxed text-[var(--wb-ink)]">
+                            <pre className="scroll-thin max-h-48 overflow-auto bg-[var(--wb-surface)]/40 p-2.5 font-mono text-[11px] leading-relaxed text-[var(--wb-ink)]">
                               {formatJcsPayload(item.payloadJcsJson)}
                             </pre>
                           </TraceDisclosure>
@@ -1309,11 +1309,11 @@ export function WebhooksView({ onError, onDataChanged }: WebhooksViewProps) {
                                     <span>Delivered: {formatTimestamp(delivery.deliveredAt)}</span>
                                   </div>
                                   {delivery.lastError && (
-                                    <p className="rounded-md border border-[var(--wb-fail-border)] bg-[var(--wb-fail-bg)] px-2.5 py-1.5 font-mono text-[11px] text-[var(--wb-fail-ink)] break-words">
+                                    <p className="border-l-2 border-l-[var(--wb-fail-border)] bg-[var(--wb-fail-bg)] px-2.5 py-1.5 font-mono text-[11px] text-[var(--wb-fail-ink)] break-words">
                                       {delivery.lastError}
                                     </p>
                                   )}
-                                  <pre className="scroll-thin max-h-52 overflow-auto rounded-md border border-[var(--wb-border)] bg-[var(--wb-surface)] p-2.5 font-mono text-[11px] leading-relaxed text-[var(--wb-ink)]">
+                                  <pre className="scroll-thin max-h-52 overflow-auto bg-[var(--wb-surface)]/60 p-2.5 font-mono text-[11px] leading-relaxed text-[var(--wb-ink)]">
                                     {formatJcsPayload(delivery.payloadJcsJson)}
                                   </pre>
                                 </td>
@@ -1365,7 +1365,7 @@ export function WebhooksView({ onError, onDataChanged }: WebhooksViewProps) {
           className="space-y-4"
         >
           {!canManageWebhooks && (
-            <div className="flex items-center gap-2 rounded-md border border-[var(--wb-warn-border)] bg-[var(--wb-warn-bg)] px-3 py-2 text-xs text-[var(--wb-warn-ink)]">
+            <div className="flex items-center gap-2 border-l-2 border-l-[var(--wb-warn-border)] bg-[var(--wb-warn-bg)] px-3 py-2 text-xs text-[var(--wb-warn-ink)]">
               <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <span>
                 Creating subscriptions requires <strong>COMPLIANCE_OFFICER</strong> or{" "}
@@ -1426,13 +1426,13 @@ export function WebhooksView({ onError, onDataChanged }: WebhooksViewProps) {
           {createValidationError && (
             <p
               role="alert"
-              className="rounded-md border border-[var(--wb-fail-border)] bg-[var(--wb-fail-bg)] px-3 py-2 text-xs font-medium text-[var(--wb-fail-ink)]"
+              className="border-l-2 border-l-[var(--wb-fail-border)] bg-[var(--wb-fail-bg)] px-3 py-2 text-xs font-medium text-[var(--wb-fail-ink)]"
             >
               {createValidationError}
             </p>
           )}
 
-          <p className="rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] px-3 py-2 text-[11px] text-[var(--wb-ink-2)]">
+          <p className="bg-[var(--wb-surface)]/40 px-3 py-2 text-[11px] text-[var(--wb-ink-2)]">
             Outbound events are signed with{" "}
             <code className="font-mono font-semibold text-[var(--wb-ink)]">
               X-Kfs-Signature-256
@@ -1520,7 +1520,7 @@ export function WebhooksView({ onError, onDataChanged }: WebhooksViewProps) {
           {editValidationError && (
             <p
               role="alert"
-              className="rounded-md border border-[var(--wb-fail-border)] bg-[var(--wb-fail-bg)] px-3 py-2 text-xs font-medium text-[var(--wb-fail-ink)]"
+              className="border-l-2 border-l-[var(--wb-fail-border)] bg-[var(--wb-fail-bg)] px-3 py-2 text-xs font-medium text-[var(--wb-fail-ink)]"
             >
               {editValidationError}
             </p>

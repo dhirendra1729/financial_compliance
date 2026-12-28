@@ -182,7 +182,7 @@ export function MissingKeyModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-[1px]"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[var(--wb-scrim)] p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="byok-modal-title"
@@ -193,11 +193,11 @@ export function MissingKeyModal({
       <div
         ref={dialogPanelRef}
         tabIndex={-1}
-        className="w-full max-w-[540px] overflow-hidden rounded-md border border-[var(--wb-border)] bg-[var(--wb-surface)] text-[var(--wb-ink)] shadow-2xl focus:outline-none"
+        className="wb-overlay w-full max-w-[540px] overflow-hidden rounded-[6px] focus:outline-none"
       >
-        <div className="flex items-start justify-between gap-3 border-b border-[var(--wb-border)] bg-[var(--wb-surface-2)] px-4 py-3">
+        <div className="flex items-start justify-between gap-3 border-b border-[var(--wb-hairline)] bg-[var(--wb-surface-2)] px-4 py-3">
           <div className="flex items-center gap-2.5">
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] text-[var(--wb-accent-hover)]">
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center text-[var(--wb-accent-hover)]">
               {reason === "missing_key" ? (
                 <KeyRound className="h-4 w-4" aria-hidden="true" />
               ) : (
@@ -205,12 +205,12 @@ export function MissingKeyModal({
               )}
             </span>
             <div>
-              <h2 id="byok-modal-title" className="text-sm font-semibold text-[var(--wb-ink)]">
+              <h2 id="byok-modal-title" className="text-[13px] font-semibold text-[var(--wb-ink)]">
                 {reason === "missing_key"
                   ? "Add an API Key to Enable Cloud Mode"
                   : "Confirm External API Data Disclosure"}
               </h2>
-              <p className="text-[11px] text-[var(--wb-ink-2)]">
+              <p className="text-[11px] text-[var(--wb-ink-3)]">
                 Your key is encrypted before storage. Switch back to Local AI anytime.
               </p>
             </div>
@@ -220,14 +220,14 @@ export function MissingKeyModal({
             type="button"
             onClick={onClose}
             aria-label="Close API key modal"
-            className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-md border border-[var(--wb-border)] bg-[var(--wb-surface)] text-[var(--wb-ink-2)] hover:bg-[var(--wb-bg)] hover:text-[var(--wb-ink)]"
+            className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-[4px] bg-transparent text-[var(--wb-ink-2)] hover:bg-[var(--wb-hover-fill)] hover:text-[var(--wb-ink)]"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
 
         <div className="p-4 sm:p-5">
-          <div className="rounded-md border border-[var(--wb-warn-border)] bg-[var(--wb-warn-bg)] p-3 text-xs leading-relaxed text-[var(--wb-warn-ink)]">
+          <div className="border-l-2 border-[var(--wb-warn-border)] bg-[var(--wb-warn-bg)] px-3 py-2 text-xs leading-relaxed text-[var(--wb-warn-ink)]">
             <div className="flex items-start gap-2">
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               <span>
@@ -241,7 +241,7 @@ export function MissingKeyModal({
           {localError && (
             <div
               role="alert"
-              className="mt-3 rounded-md border border-[var(--wb-fail-border)] bg-[var(--wb-fail-bg)] px-3 py-2 text-xs font-semibold text-[var(--wb-fail-ink)]"
+              className="mt-3 border-l-2 border-[var(--wb-fail-border)] bg-[var(--wb-fail-bg)] px-3 py-2 text-xs font-medium text-[var(--wb-fail-ink)]"
             >
               {localError}
             </div>
@@ -249,7 +249,7 @@ export function MissingKeyModal({
 
           {reason === "consent_required" ? (
             <div className="mt-4 space-y-4">
-              <label className="ft-well flex cursor-pointer items-start gap-2.5 rounded-md p-3 text-xs text-[var(--wb-ink)]">
+              <label className="flex cursor-pointer items-start gap-2.5 bg-[var(--wb-surface)] px-3 py-2.5 text-xs text-[var(--wb-ink)]">
                 <input
                   type="checkbox"
                   checked={consentChecked}
@@ -373,7 +373,7 @@ export function MissingKeyModal({
                 />
               </div>
 
-              <label className="ft-well flex cursor-pointer items-start gap-2.5 rounded-md p-3 text-xs text-[var(--wb-ink)]">
+              <label className="flex cursor-pointer items-start gap-2.5 bg-[var(--wb-surface)] px-3 py-2.5 text-xs text-[var(--wb-ink)]">
                 <input
                   type="checkbox"
                   checked={consentChecked}

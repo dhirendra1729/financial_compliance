@@ -766,11 +766,11 @@ export function JurisdictionPacksView({
   }, [activeTab, canManagePacks, canManageSubscriptions]);
 
   return (
-    <div className="wb-view-enter space-y-4">
+    <div className="wb-view-enter divide-y divide-[var(--wb-hairline)]">
       {/* Top IDE ViewToolbar */}
-      <div className="overflow-hidden rounded-md border border-[var(--wb-border)] bg-[var(--wb-surface)]">
+      <div className="bg-[var(--wb-surface)]">
         <ViewToolbar
-          className="border-b-0 py-0"
+          className="py-0"
           left={
             <UnderlineTabs<PacksSubTab>
               ariaLabel="Jurisdiction packs sections"
@@ -841,7 +841,7 @@ export function JurisdictionPacksView({
         <div
           role="status"
           aria-live="polite"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--wb-pass-border)] bg-[var(--wb-pass-bg)] px-3.5 py-2 text-xs font-medium text-[var(--wb-pass-ink)]"
+          className="flex flex-wrap items-center justify-between gap-2 border-l-2 border-l-[var(--wb-pass-border)] bg-[var(--wb-pass-bg)] px-3.5 py-2 text-xs font-medium text-[var(--wb-pass-ink)]"
         >
           <span className="flex items-center gap-2">
             <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />

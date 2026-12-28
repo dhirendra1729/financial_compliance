@@ -245,9 +245,9 @@ export function BatchMappingView({ onError, onDataChanged }: Props) {
   const focusedCounts = focusedBatch ? parseVerdictCounts(focusedBatch.verdictCountsJson) : [];
 
   return (
-    <div className="wb-view-enter space-y-4">
+    <div className="wb-view-enter divide-y divide-[var(--wb-hairline)]">
       <ViewToolbar
-        className="rounded-md border border-[var(--wb-border)] py-0"
+        className="py-0"
         left={
           <UnderlineTabs<"csv" | "csv-file" | "json">
             ariaLabel="Batch ingestion mode"
@@ -389,7 +389,7 @@ export function BatchMappingView({ onError, onDataChanged }: Props) {
                             onClick={() =>
                               setMappingRows((prev) => prev.filter((_, i) => i !== idx))
                             }
-                            className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-md border border-[var(--wb-border)] bg-[var(--wb-surface)] text-[var(--wb-ink-2)] hover:border-[var(--wb-fail-border)] hover:bg-[var(--wb-fail-bg)] hover:text-[var(--wb-fail-ink)]"
+                            className="inline-flex h-8 w-8 cursor-pointer items-center justify-center bg-[var(--wb-surface)]/60 text-[var(--wb-ink-2)] hover:border-[var(--wb-fail-border)] hover:bg-[var(--wb-fail-bg)] hover:text-[var(--wb-fail-ink)]"
                           >
                             <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                           </button>
@@ -632,7 +632,7 @@ export function BatchMappingView({ onError, onDataChanged }: Props) {
                                   <button
                                     type="button"
                                     onClick={() => void inspectQuarantine(b.batchId)}
-                                    className="signal-transition inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border border-[var(--wb-warn-border)] bg-[var(--wb-warn-bg)] px-2 text-[11px] font-semibold text-[var(--wb-warn-ink)] hover:brightness-110"
+                                    className="signal-transition inline-flex h-7 cursor-pointer items-center gap-1 border-l-2 border-l-[var(--wb-warn-border)] bg-[var(--wb-warn-bg)] px-2 text-[11px] font-semibold text-[var(--wb-warn-ink)] hover:brightness-110"
                                   >
                                     <AlertTriangle className="h-3 w-3" aria-hidden="true" />
                                     <span>View Skipped</span>
@@ -683,7 +683,7 @@ export function BatchMappingView({ onError, onDataChanged }: Props) {
             >
               <div className="space-y-4">
                 {focusedBatch && (
-                  <div className="rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] px-3.5 py-2.5">
+                  <div className="bg-[var(--wb-surface)]/40 px-3.5 py-2.5">
                     <KeyValueList
                       items={[
                         {
@@ -706,7 +706,7 @@ export function BatchMappingView({ onError, onDataChanged }: Props) {
                 )}
 
                 {focusedCounts.length > 0 && (
-                  <div className="grid grid-cols-2 gap-2.5">
+                  <div className="grid grid-cols-2 gap-px bg-[var(--wb-hairline)]">
                     {focusedCounts.map(([verdict, count]) => (
                       <StatTile
                         key={verdict}
@@ -738,7 +738,7 @@ export function BatchMappingView({ onError, onDataChanged }: Props) {
                       {quarantineRows.map((q, idx) => (
                         <li
                           key={q.quarantineId ?? `${q.rowNumber}-${idx}`}
-                          className="wb-item-enter rounded-md border border-[var(--wb-warn-border)] bg-[var(--wb-warn-bg)] p-3 text-[var(--wb-warn-ink)]"
+                          className="wb-item-enter border-l-2 border-l-[var(--wb-warn-border)] bg-[var(--wb-warn-bg)] p-3 text-[var(--wb-warn-ink)]"
                         >
                           <div className="flex flex-wrap items-baseline gap-1.5">
                             <span className="font-mono font-semibold">Row {q.rowNumber}</span>

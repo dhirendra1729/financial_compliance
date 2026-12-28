@@ -353,10 +353,10 @@ export function AsyncJobsView({ onError, onDataChanged }: AsyncJobsViewProps) {
     : "Auto-poll paused · showing latest 50 background jobs.";
 
   return (
-    <div className="wb-view-enter space-y-4">
-      <div className="overflow-hidden rounded-md border border-[var(--wb-border)] bg-[var(--wb-surface)]">
+    <div className="wb-view-enter divide-y divide-[var(--wb-hairline)]">
+      <div className="bg-[var(--wb-surface)]">
         <ViewToolbar
-          className="border-b-0"
+          className=""
           left={
             <div className="flex flex-wrap items-center gap-3 text-xs">
               <div className="flex items-center gap-1.5">
@@ -398,7 +398,7 @@ export function AsyncJobsView({ onError, onDataChanged }: AsyncJobsViewProps) {
               <span className="text-[var(--wb-border)]" aria-hidden="true">
                 |
               </span>
-              <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] px-2.5 text-xs font-medium text-[var(--wb-ink-2)] select-none hover:border-[var(--wb-input-border-hover)] hover:text-[var(--wb-ink)]">
+              <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 bg-[var(--wb-surface)]/40 px-2.5 text-xs font-medium text-[var(--wb-ink-2)] select-none hover:border-[var(--wb-input-border-hover)] hover:text-[var(--wb-ink)]">
                 <input
                   type="checkbox"
                   checked={autoPoll}
@@ -604,7 +604,7 @@ export function AsyncJobsView({ onError, onDataChanged }: AsyncJobsViewProps) {
                   {(selectedJob.errorCode || selectedJob.errorMessage) && (
                     <div
                       role="alert"
-                      className="rounded-md border border-[var(--wb-fail-border)] bg-[var(--wb-fail-bg)] p-3 text-xs text-[var(--wb-fail-ink)]"
+                      className="border-l-2 border-l-[var(--wb-fail-border)] bg-[var(--wb-fail-bg)] p-3 text-xs text-[var(--wb-fail-ink)]"
                     >
                       <div className="flex items-center gap-1.5 font-semibold">
                         <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -618,7 +618,7 @@ export function AsyncJobsView({ onError, onDataChanged }: AsyncJobsViewProps) {
                     </div>
                   )}
 
-                  <div className="rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] p-3">
+                  <div className="bg-[var(--wb-surface)]/40 p-3">
                     <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-[var(--wb-ink-3)]">
                       Timestamps & Worker Lease
                     </p>
@@ -681,7 +681,7 @@ export function AsyncJobsView({ onError, onDataChanged }: AsyncJobsViewProps) {
                   </div>
 
                   <TraceDisclosure label="Payload JSON (payloadJson)" badge="Input">
-                    <pre className="scroll-thin max-h-64 overflow-auto rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] p-2.5 font-mono text-[11px] leading-relaxed text-[var(--wb-ink)]">
+                    <pre className="scroll-thin max-h-64 overflow-auto bg-[var(--wb-surface)]/40 p-2.5 font-mono text-[11px] leading-relaxed text-[var(--wb-ink)]">
                       {prettyJson(selectedJob.payloadJson) || "{}"}
                     </pre>
                   </TraceDisclosure>
@@ -692,7 +692,7 @@ export function AsyncJobsView({ onError, onDataChanged }: AsyncJobsViewProps) {
                     badgeTone={selectedJob.resultJson ? "pass" : "slate"}
                   >
                     {selectedJob.resultJson ? (
-                      <pre className="scroll-thin max-h-64 overflow-auto rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] p-2.5 font-mono text-[11px] leading-relaxed text-[var(--wb-ink)]">
+                      <pre className="scroll-thin max-h-64 overflow-auto bg-[var(--wb-surface)]/40 p-2.5 font-mono text-[11px] leading-relaxed text-[var(--wb-ink)]">
                         {prettyJson(selectedJob.resultJson)}
                       </pre>
                     ) : (
@@ -753,7 +753,7 @@ export function AsyncJobsView({ onError, onDataChanged }: AsyncJobsViewProps) {
           {!canMutate && (
             <div
               role="note"
-              className="flex items-start gap-2 rounded-md border border-[var(--wb-warn-border)] bg-[var(--wb-warn-bg)] px-3 py-2 text-xs text-[var(--wb-warn-ink)]"
+              className="flex items-start gap-2 border-l-2 border-l-[var(--wb-warn-border)] bg-[var(--wb-warn-bg)] px-3 py-2 text-xs text-[var(--wb-warn-ink)]"
             >
               <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <span>
@@ -842,7 +842,7 @@ export function AsyncJobsView({ onError, onDataChanged }: AsyncJobsViewProps) {
             {(submitError || payloadValidation.error || !maxAttemptsValid) && (
               <p
                 role="alert"
-                className="flex items-center gap-1.5 rounded-md border border-[var(--wb-fail-border)] bg-[var(--wb-fail-bg)] px-3 py-2 text-xs font-medium text-[var(--wb-fail-ink)]"
+                className="flex items-center gap-1.5 border-l-2 border-l-[var(--wb-fail-border)] bg-[var(--wb-fail-bg)] px-3 py-2 text-xs font-medium text-[var(--wb-fail-ink)]"
               >
                 <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 <span>

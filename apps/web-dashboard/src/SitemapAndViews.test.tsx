@@ -86,6 +86,7 @@ describe("Complete 15-route sitemap & Stage 1 backend-to-frontend wiring", () =>
     window.localStorage.clear();
     window.sessionStorage.clear();
     window.scrollTo = vi.fn();
+    window.HTMLElement.prototype.scrollIntoView = vi.fn();
     setAuthToken(null);
     window.location.hash = "#rules";
   });
@@ -761,5 +762,89 @@ describe("Complete 15-route sitemap & Stage 1 backend-to-frontend wiring", () =>
       expect(screen.queryByRole("dialog")).toBeNull();
     });
     expect(document.activeElement).toBe(newSubBtn);
+  });
+
+  it("renders non-collapsible top-left dropdown menus, editor tab bar, and collapsible bottom & right panels", async () => {
+    window.location.hash = "#gate";
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const auth = mockDevAuth(url, init);
+        if (auth) return auth;
+        const base = baseHealthResponses(url);
+        if (base) return base;
+        return new Response(JSON.stringify([]), { status: 200 });
+      })
+    );
+
+    const { container } = render(<App />);
+    await waitFor(() => {
+      expect(
+        screen.getByRole("heading", { name: /Pre-Disbursal Decision Gate/i })
+      ).toBeInTheDocument();
+    });
+
+    const shell = container.querySelector(".wb-shell");
+    expect(shell).toHaveAttribute("data-theme", "dark");
+    expect(shell).toHaveAttribute("data-wb-theme", "dark");
+
+    // 1. Top Editor Tab Bar renders role="tablist" with active role="tab"
+    const tabBar = screen.getByRole("tablist", { name: "Open workspace tabs" });
+    expect(within(tabBar).getByRole("tab", { name: /Decision Gate/i })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    );
+
+    // 2. Top-left non-collapsible menu opens floating dropdown and navigates
+    const menubar = screen.getByRole("menubar", { name: "Workbench menu" });
+    const rulesMenuTrigger = within(menubar).getByRole("menuitem", { name: "Rules" });
+    fireEvent.click(rulesMenuTrigger);
+    const rulesMenu = await screen.findByRole("menu", { name: "Rules menu" });
+    fireEvent.click(within(rulesMenu).getByRole("menuitem", { name: /Policy Q&A Chat/i }));
+
+    await waitFor(() => {
+      expect(window.location.hash).toBe("#qa");
+      expect(screen.queryByRole("menu", { name: "Rules menu" })).toBeNull();
+    });
+    expect(within(tabBar).getByRole("tab", { name: /Policy Chat/i })).toHaveAttribute(
+      "aria-selected",
+      "true"
+    );
+
+    // 3. Bottom Utility Panel toggles via top-right button & Ctrl+J shortcut
+    const bottomToggle = screen.getByRole("button", { name: /Expand bottom panel/i });
+    expect(bottomToggle).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(bottomToggle);
+    expect(
+      screen.getByRole("button", { name: /Collapse bottom panel/i })
+    ).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("region", { name: "Bottom utility panel" })).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: "j", ctrlKey: true });
+    await waitFor(() => {
+      expect(screen.queryByRole("region", { name: "Bottom utility panel" })).toBeNull();
+    });
+
+    // 4. Right Inspector Panel toggles via button & Ctrl+\ shortcut
+    const rightCollapse = screen.getByRole("button", { name: /Collapse right panel/i });
+    expect(rightCollapse).toHaveAttribute("aria-expanded", "true");
+    fireEvent.click(rightCollapse);
+    expect(
+      screen.getByRole("button", { name: /Expand right panel/i })
+    ).toHaveAttribute("aria-expanded", "false");
+
+    fireEvent.keyDown(window, { key: "\\", ctrlKey: true });
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: /Collapse right panel/i })
+      ).toHaveAttribute("aria-expanded", "true");
+    });
+
+    // 5. Collapse primary sidebar — top-left menu remains visible and usable
+    fireEvent.click(screen.getByRole("button", { name: /Collapse sidebar/i }));
+    expect(screen.queryByRole("navigation", { name: "Compliance workspaces" })).toBeNull();
+    expect(screen.getByRole("menubar", { name: "Workbench menu" })).toBeInTheDocument();
   });
 });

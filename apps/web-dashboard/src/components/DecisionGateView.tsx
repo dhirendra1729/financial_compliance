@@ -123,7 +123,7 @@ function TraceNodeTree({ node, depth = 0 }: { node: TraceNodeDto; depth?: number
   }
   return (
     <div
-      className={`rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] p-2.5 text-xs ${
+      className={`bg-[var(--wb-surface)]/40 p-2.5 text-xs ${
         depth > 0 ? "mt-2 ml-3 border-l-2 border-l-[var(--wb-accent)]" : ""
       }`}
     >
@@ -400,7 +400,7 @@ export function DecisionGateView({
       {lookupNotFound && (
         <div
           role="status"
-          className="rounded-md border border-[var(--wb-warn-border)] bg-[var(--wb-warn-bg)] px-3 py-2 text-xs font-medium text-[var(--wb-warn-ink)]"
+          className="border-l-2 border-l-[var(--wb-warn-border)] bg-[var(--wb-warn-bg)] px-3 py-2 text-xs font-medium text-[var(--wb-warn-ink)]"
         >
           {lookupNotFound}
         </div>
@@ -408,7 +408,7 @@ export function DecisionGateView({
       {lookupSuccessNote && (
         <div
           role="status"
-          className="rounded-md border border-[var(--wb-pass-border)] bg-[var(--wb-pass-bg)] px-3 py-2 text-xs font-medium text-[var(--wb-pass-ink)]"
+          className="border-l-2 border-l-[var(--wb-pass-border)] bg-[var(--wb-pass-bg)] px-3 py-2 text-xs font-medium text-[var(--wb-pass-ink)]"
         >
           {lookupSuccessNote}
         </div>
@@ -417,9 +417,9 @@ export function DecisionGateView({
   );
 
   return (
-    <div className="wb-view-enter space-y-4">
+    <div className="wb-view-enter divide-y divide-[var(--wb-hairline)]">
       <ViewToolbar
-        className="rounded-md border border-[var(--wb-border)] py-0"
+        className="py-0"
         left={
           <UnderlineTabs<GatePaneMode>
             ariaLabel="Decision gate workspace mode"
@@ -442,7 +442,7 @@ export function DecisionGateView({
         right={
           <div className="flex flex-wrap items-center gap-2 py-1.5">
             {!canMutate && (
-              <span className="inline-flex items-center gap-1 rounded-md border border-[var(--wb-warn-border)] bg-[var(--wb-warn-bg)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--wb-warn-ink)]">
+              <span className="inline-flex items-center gap-1 border-l-2 border-l-[var(--wb-warn-border)] bg-[var(--wb-warn-bg)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--wb-warn-ink)]">
                 <Lock className="h-3 w-3" aria-hidden="true" />
                 <span>Read-Only ({session?.primaryRole ?? "UNAUTHENTICATED"})</span>
               </span>
@@ -490,7 +490,7 @@ export function DecisionGateView({
                 {!canMutate && (
                   <div
                     role="note"
-                    className="mb-3.5 flex items-start gap-2 rounded-md border border-[var(--wb-warn-border)] bg-[var(--wb-warn-bg)] px-3 py-2 text-xs text-[var(--wb-warn-ink)]"
+                    className="mb-3.5 flex items-start gap-2 border-l-2 border-l-[var(--wb-warn-border)] bg-[var(--wb-warn-bg)] px-3 py-2 text-xs text-[var(--wb-warn-ink)]"
                   >
                     <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                     <span>
@@ -811,7 +811,7 @@ export function DecisionGateView({
                 <SectionEmpty message="Submit a pre-disbursal evaluation or look up an idempotency receipt to inspect its verdict, waiver links, and rule-by-rule trace." />
               ) : (
                 <div className="wb-item-enter space-y-4">
-                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                  <div className="grid grid-cols-1 gap-px border-y border-[var(--wb-hairline)] bg-[var(--wb-hairline)] sm:grid-cols-3">
                     <StatTile
                       label="Execution Mode"
                       value={decision.replayed ? "Replay" : "Live"}
@@ -833,7 +833,7 @@ export function DecisionGateView({
                     />
                   </div>
 
-                  <div className="rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] px-3.5 py-2.5">
+                  <div className="bg-[var(--wb-surface)]/40 px-3.5 py-2.5">
                     <KeyValueList
                       items={[
                         {
@@ -868,7 +868,7 @@ export function DecisionGateView({
                   </div>
 
                   {hasCrossModuleLinks && (
-                    <div className="space-y-2.5 rounded-md border border-[var(--wb-border)] bg-[var(--wb-surface-2)]/50 p-3">
+                    <div className="space-y-2.5 bg-[var(--wb-surface)]/50 p-3">
                       <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--wb-ink-3)]">
                         Cross-Module Links
                       </p>
@@ -954,7 +954,7 @@ export function DecisionGateView({
                     {decision.results.length === 0 ? (
                       <SectionEmpty message="No rule evaluation traces to display yet." />
                     ) : (
-                      <div className="divide-y divide-[var(--wb-border-subtle)] overflow-hidden rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)]">
+                      <div className="divide-y divide-[var(--wb-hairline)] overflow-hidden bg-[var(--wb-surface)]/40">
                         {decision.results.map((result, idx) => (
                           <article
                             key={`${result.ruleVersionId}-${idx}`}
@@ -1021,7 +1021,7 @@ export function DecisionGateView({
                                   <p className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-[var(--wb-ink-3)]">
                                     Raw Trace JSON
                                   </p>
-                                  <pre className="scroll-thin max-h-64 overflow-auto rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] p-3 font-mono text-[11px] leading-relaxed text-[var(--wb-ink)]">
+                                  <pre className="scroll-thin max-h-64 overflow-auto bg-[var(--wb-surface)]/40 p-3 font-mono text-[11px] leading-relaxed text-[var(--wb-ink)]">
                                     {formatJson({
                                       applicability: result.applicability,
                                       trace: result.trace,

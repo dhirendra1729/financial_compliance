@@ -67,7 +67,7 @@ export function SigningKeysTab({
         {sectionError && (
           <div
             role="alert"
-            className="rounded-md border border-[var(--wb-fail-border)] bg-[var(--wb-fail-bg)] px-3 py-2 text-xs font-medium text-[var(--wb-fail-ink)]"
+            className="border-l-2 border-l-[var(--wb-fail-border)] bg-[var(--wb-fail-bg)] px-3 py-2 text-xs font-medium text-[var(--wb-fail-ink)]"
           >
             Signing keys unavailable: {sectionError}
           </div>
@@ -225,7 +225,7 @@ export function SigningKeysTab({
       >
         <div className="space-y-4">
           {!canManagePacks && (
-            <div className="flex items-center gap-2 rounded-md border border-[var(--wb-warn-border)] bg-[var(--wb-warn-bg)] px-3 py-2 text-xs text-[var(--wb-warn-ink)]">
+            <div className="flex items-center gap-2 border-l-2 border-l-[var(--wb-warn-border)] bg-[var(--wb-warn-bg)] px-3 py-2 text-xs text-[var(--wb-warn-ink)]">
               <Lock className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>
                 Read-only access. Registering keys requires{" "}

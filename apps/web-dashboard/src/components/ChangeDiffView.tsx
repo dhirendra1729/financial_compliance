@@ -161,10 +161,10 @@ export function ChangeDiffView({ onError, onDataChanged }: Props) {
   const changedItemsCount = items.filter((it) => it.changed).length;
 
   return (
-    <div className="wb-view-enter space-y-4">
-      <div className="overflow-hidden rounded-md border border-[var(--wb-border)] bg-[var(--wb-surface)]">
+    <div className="wb-view-enter divide-y divide-[var(--wb-hairline)]">
+      <div className="bg-[var(--wb-surface)]">
         <ViewToolbar
-          className="border-b-0 py-0"
+          className="py-0"
           left={
             <UnderlineTabs
               ariaLabel="Change-diff and Z3 analysis modes"
@@ -298,7 +298,7 @@ export function ChangeDiffView({ onError, onDataChanged }: Props) {
                   <div
                     role="listbox"
                     aria-label="Past rule change-diffs"
-                    className="divide-y divide-[var(--wb-border-subtle)]"
+                    className="divide-y divide-[var(--wb-hairline)]"
                   >
                     {diffs.map((d) => {
                       const active = d.diffId === selectedDiffId;
@@ -417,7 +417,7 @@ export function ChangeDiffView({ onError, onDataChanged }: Props) {
                         "Completed formal Z3 equivalence and conflict analysis across rule versions."}
                     </p>
 
-                    <div className="rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] p-3">
+                    <div className="bg-[var(--wb-surface)]/40 p-3">
                       <KeyValueList
                         items={[
                           {
@@ -535,7 +535,7 @@ export function ChangeDiffView({ onError, onDataChanged }: Props) {
                   )}
 
                   {Object.keys(remediateRes.recommendedChanges ?? {}).length > 0 && (
-                    <div className="rounded-md border border-[var(--wb-pass-border)] bg-[var(--wb-pass-bg)] p-3 text-xs text-[var(--wb-pass-ink)]">
+                    <div className="border-l-2 border-l-[var(--wb-pass-border)] bg-[var(--wb-pass-bg)] p-3 text-xs text-[var(--wb-pass-ink)]">
                       <p className="font-semibold">Recommended Fact Adjustments</p>
                       <ul className="mt-1.5 space-y-1 font-mono text-[11px]">
                         {Object.entries(remediateRes.recommendedChanges).map(
@@ -550,7 +550,7 @@ export function ChangeDiffView({ onError, onDataChanged }: Props) {
                     </div>
                   )}
 
-                  <div className="overflow-hidden rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)]">
+                  <div className="overflow-hidden bg-[var(--wb-surface)]/40">
                     <div className="border-b border-[var(--wb-border)] bg-[var(--wb-surface-2)] px-3 py-1.5 font-mono text-[11px] font-semibold text-[var(--wb-ink-2)]">
                       Witness Model &amp; Remediated Facts JSON
                     </div>

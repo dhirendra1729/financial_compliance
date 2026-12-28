@@ -59,7 +59,7 @@ export class ViewErrorBoundary extends Component<
       return (
         <div
           role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-[var(--wb-fail-border)] bg-[var(--wb-fail-bg)] p-4 text-xs text-[var(--wb-fail-ink)]"
+          className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--wb-hairline)] border-l-2 border-l-[var(--wb-fail-border)] bg-[var(--wb-fail-bg)] px-4 py-3 text-xs text-[var(--wb-fail-ink)]"
         >
           <div>
             <strong className="block font-semibold">Workspace failed to render response</strong>
@@ -188,7 +188,7 @@ export function VerdictPill({
 
   if (isPass) {
     return (
-      <span className="inline-flex items-center gap-1 rounded-md border border-[var(--wb-pass-border)] bg-[var(--wb-pass-bg)] px-2 py-0.5 font-mono text-[11px] font-semibold tracking-tight text-[var(--wb-pass-ink)]">
+      <span className="inline-flex items-center gap-1 rounded-[3px] bg-[var(--wb-pass-bg)] px-1.5 py-0.5 font-mono text-[11px] font-medium tracking-tight text-[var(--wb-pass-ink)]">
         <CheckCircle2 className="h-3 w-3 shrink-0" aria-hidden="true" />
         <span>{label}</span>
       </span>
@@ -196,7 +196,7 @@ export function VerdictPill({
   }
   if (isFail) {
     return (
-      <span className="inline-flex items-center gap-1 rounded-md border border-[var(--wb-fail-border)] bg-[var(--wb-fail-bg)] px-2 py-0.5 font-mono text-[11px] font-semibold tracking-tight text-[var(--wb-fail-ink)]">
+      <span className="inline-flex items-center gap-1 rounded-[3px] bg-[var(--wb-fail-bg)] px-1.5 py-0.5 font-mono text-[11px] font-medium tracking-tight text-[var(--wb-fail-ink)]">
         <ShieldX className="h-3 w-3 shrink-0" aria-hidden="true" />
         <span>{label}</span>
       </span>
@@ -204,14 +204,14 @@ export function VerdictPill({
   }
   if (isWarn) {
     return (
-      <span className="inline-flex items-center gap-1 rounded-md border border-[var(--wb-warn-border)] bg-[var(--wb-warn-bg)] px-2 py-0.5 font-mono text-[11px] font-semibold tracking-tight text-[var(--wb-warn-ink)]">
+      <span className="inline-flex items-center gap-1 rounded-[3px] bg-[var(--wb-warn-bg)] px-1.5 py-0.5 font-mono text-[11px] font-medium tracking-tight text-[var(--wb-warn-ink)]">
         <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
         <span>{label}</span>
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1 rounded-md border border-[var(--wb-border)] bg-[var(--wb-surface-2)] px-2 py-0.5 font-mono text-[11px] font-semibold tracking-tight text-[var(--wb-ink-2)]">
+    <span className="inline-flex items-center gap-1 rounded-[3px] bg-[var(--wb-active-fill)] px-1.5 py-0.5 font-mono text-[11px] font-medium tracking-tight text-[var(--wb-ink-2)]">
       <Clock3 className="h-3 w-3 shrink-0" aria-hidden="true" />
       <span>{label}</span>
     </span>
@@ -233,24 +233,24 @@ export function PanelHeader({
   dark?: boolean;
 }) {
   return (
-    <header className="flex flex-col gap-2 border-b border-[var(--wb-border)] bg-[var(--wb-surface-2)] px-4 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+    <header className="flex flex-col gap-2 border-b border-[var(--wb-hairline)] bg-[var(--wb-surface)]/60 px-4 py-2 sm:flex-row sm:items-center sm:justify-between">
       <div className="min-w-0">
         <h2 className="flex items-center gap-2 text-[13px] font-semibold tracking-tight text-[var(--wb-ink)]">
           {titleIcon && (
-            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] text-[var(--wb-accent-hover)]">
+            <span className="flex h-4 w-4 shrink-0 items-center justify-center text-[var(--wb-ink-2)]">
               {titleIcon}
             </span>
           )}
           <span className="truncate">{title}</span>
         </h2>
         {subtitle && (
-          <p className="mt-0.5 max-w-[70ch] text-[11px] font-normal text-[var(--wb-ink-2)]">
+          <p className="mt-0.5 max-w-[70ch] text-[12px] font-normal text-[var(--wb-ink-3)]">
             {subtitle}
           </p>
         )}
       </div>
       {actions && (
-        <div className="flex flex-wrap items-center gap-1.5 sm:shrink-0 sm:justify-end">
+        <div className="flex flex-wrap items-center gap-1 sm:shrink-0 sm:justify-end">
           {actions}
         </div>
       )}
@@ -275,42 +275,42 @@ export function TraceDisclosure({
 }) {
   const badgeCls =
     badgeTone === "pass"
-      ? "border border-[var(--wb-pass-border)] bg-[var(--wb-pass-bg)] text-[var(--wb-pass-ink)]"
+      ? "bg-[var(--wb-pass-bg)] text-[var(--wb-pass-ink)]"
       : badgeTone === "fail"
-      ? "border border-[var(--wb-fail-border)] bg-[var(--wb-fail-bg)] text-[var(--wb-fail-ink)]"
-      : "border border-[var(--wb-border)] bg-[var(--wb-surface-2)] text-[var(--wb-ink-2)]";
+      ? "bg-[var(--wb-fail-bg)] text-[var(--wb-fail-ink)]"
+      : "bg-[var(--wb-active-fill)] text-[var(--wb-ink-2)]";
 
   return (
     <details
       open={defaultOpen}
-      className="group rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] open:bg-[var(--wb-surface)]"
+      className="group border-b border-[var(--wb-hairline)]"
     >
-      <summary className="flex min-h-[36px] cursor-pointer list-none items-center justify-between gap-2 px-3 py-1.5 text-xs font-medium text-[var(--wb-ink)] select-none [&::-webkit-details-marker]:hidden">
+      <summary className="flex min-h-[32px] cursor-pointer list-none items-center justify-between gap-2 px-2 py-1 text-xs font-medium text-[var(--wb-ink)] select-none hover:bg-[var(--wb-hover-fill)] [&::-webkit-details-marker]:hidden">
         <span className="flex items-center gap-2">
           <ChevronDown
-            className="h-3.5 w-3.5 shrink-0 text-[var(--wb-ink-2)] transition-transform duration-150 group-open:rotate-180"
+            className="h-3.5 w-3.5 shrink-0 text-[var(--wb-ink-3)] transition-transform duration-150 group-open:rotate-180"
             aria-hidden="true"
           />
           <span>{label}</span>
         </span>
         {badge && (
-          <span className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold ${badgeCls}`}>
+          <span className={`rounded-[3px] px-1.5 py-0.5 font-mono text-[11px] font-medium ${badgeCls}`}>
             {badge}
           </span>
         )}
       </summary>
-      <div className="border-t border-[var(--wb-border)] p-3">{children}</div>
+      <div className="ml-3 border-l border-[var(--wb-hairline)] py-2 pl-3 pr-1">{children}</div>
     </details>
   );
 }
 
 export function TableSkeleton({ rows = 3 }: { rows?: number }) {
   return (
-    <div className="space-y-2 py-2" aria-busy="true" aria-label="Loading records">
+    <div className="divide-y divide-[var(--wb-hairline)] py-1" aria-busy="true" aria-label="Loading records">
       {Array.from({ length: rows }).map((_, i) => (
         <div
           key={i}
-          className="h-9 w-full rounded-md border border-[var(--wb-border-subtle)] bg-[var(--wb-surface-2)] animate-pulse"
+          className="h-9 w-full bg-[var(--wb-surface)] animate-pulse motion-reduce:animate-none"
         />
       ))}
     </div>
@@ -328,7 +328,7 @@ export function SectionEmpty({
   dark?: boolean;
 }) {
   return (
-    <div className="ft-well flex flex-wrap items-center justify-between gap-3 rounded-md px-3.5 py-3 text-xs text-[var(--wb-ink-2)]">
+    <div className="flex flex-wrap items-center justify-between gap-3 border-l-2 border-[var(--wb-hairline)] bg-[var(--wb-surface)] px-4 py-3 text-xs text-[var(--wb-ink-2)]">
       <p className="max-w-[65ch] leading-relaxed">{message}</p>
       {actionLabel && onAction && (
         <button type="button" onClick={onAction} className={BTN_PRIMARY}>
@@ -359,7 +359,7 @@ export function SurfaceCard({
   children: ReactNode;
 }) {
   return (
-    <section className={`ft-card overflow-hidden rounded-md ${className}`}>
+    <section className={`min-w-0 bg-transparent ${className}`}>
       <PanelHeader
         title={title}
         highlightWord={highlightWord}
@@ -391,9 +391,9 @@ export function WorkspaceSplit({
       : ["lg:col-span-7", "lg:col-span-5"];
 
   return (
-    <div className="wb-view-enter grid grid-cols-1 gap-4 lg:grid-cols-12">
-      <div className={`space-y-4 ${cols[0]}`}>{primary}</div>
-      <div className={`space-y-4 ${cols[1]}`}>{secondary}</div>
+    <div className="wb-view-enter grid grid-cols-1 divide-y divide-[var(--wb-hairline)] lg:grid-cols-12 lg:divide-x lg:divide-y-0">
+      <div className={`min-w-0 divide-y divide-[var(--wb-hairline)] ${cols[0]}`}>{primary}</div>
+      <div className={`min-w-0 divide-y divide-[var(--wb-hairline)] ${cols[1]}`}>{secondary}</div>
     </div>
   );
 }
@@ -418,7 +418,7 @@ export function FieldGroup({
           {label}
         </label>
         {badge && (
-          <span className="rounded border border-[var(--wb-border)] bg-[var(--wb-surface-2)] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--wb-ink-2)]">
+          <span className="rounded-[3px] bg-[var(--wb-active-fill)] px-1.5 py-0.5 font-mono text-[11px] font-medium text-[var(--wb-ink-2)]">
             {badge}
           </span>
         )}
@@ -441,25 +441,25 @@ export function StatTile({
   action?: ReactNode;
 }) {
   return (
-    <div className="ft-well flex flex-col justify-between rounded-md p-3.5">
+    <div className="flex flex-col justify-between bg-[var(--wb-surface)] px-4 py-3">
       <div>
-        <p className="text-[11px] font-semibold uppercase tracking-wider text-[var(--wb-ink-3)]">
+        <p className="text-[11px] font-medium text-[var(--wb-ink-3)]">
           {label}
         </p>
         <p className="mt-1 font-mono text-xl font-semibold tracking-tight text-[var(--wb-ink)] tabular-nums">
           {value}
         </p>
         {hint && (
-          <p className="mt-1 text-[11px] leading-relaxed text-[var(--wb-ink-2)]">{hint}</p>
+          <p className="mt-1 text-[12px] leading-relaxed text-[var(--wb-ink-2)]">{hint}</p>
         )}
       </div>
-      {action && <div className="mt-2.5 pt-1">{action}</div>}
+      {action && <div className="mt-2 pt-0.5">{action}</div>}
     </div>
   );
 }
 
 /* ============================================================================
-   New IDE Workbench Primitives (Wave 1 Foundation for Waves 2 & 3)
+   Boxless IDE Workbench Primitives
    ============================================================================ */
 
 export function WorkbenchPane({
@@ -485,12 +485,12 @@ export function WorkbenchPane({
 }) {
   return (
     <section
-      className={`flex flex-col overflow-hidden rounded-md border border-[var(--wb-border)] bg-[var(--wb-surface)] ${className}`}
+      className={`flex min-w-0 flex-col bg-transparent ${className}`}
     >
-      <header className="flex min-h-[38px] flex-wrap items-center justify-between gap-2 border-b border-[var(--wb-border)] bg-[var(--wb-surface-2)]/75 px-3.5 py-1.5">
+      <header className="flex min-h-[36px] flex-wrap items-center justify-between gap-2 border-b border-[var(--wb-hairline)] bg-[var(--wb-surface)]/50 px-4 py-1.5">
         <div className="flex min-w-0 items-center gap-2">
           {icon && (
-            <span className="flex h-5 w-5 shrink-0 items-center justify-center text-[var(--wb-ink-2)]">
+            <span className="flex h-4 w-4 shrink-0 items-center justify-center text-[var(--wb-ink-2)]">
               {icon}
             </span>
           )}
@@ -500,21 +500,21 @@ export function WorkbenchPane({
                 {title}
               </h2>
               {count !== undefined && (
-                <span className="rounded border border-[var(--wb-border)] bg-[var(--wb-bg)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--wb-ink-2)] tabular-nums">
+                <span className="rounded-[3px] bg-[var(--wb-active-fill)] px-1.5 py-0.5 font-mono text-[11px] font-medium text-[var(--wb-ink-2)] tabular-nums">
                   {count}
                 </span>
               )}
             </div>
             {subtitle && (
-              <p className="truncate text-[11px] text-[var(--wb-ink-2)]">{subtitle}</p>
+              <p className="truncate text-[12px] text-[var(--wb-ink-3)]">{subtitle}</p>
             )}
           </div>
         </div>
-        {actions && <div className="flex flex-wrap items-center gap-1.5">{actions}</div>}
+        {actions && <div className="flex flex-wrap items-center gap-1">{actions}</div>}
       </header>
       <div className={`scroll-thin flex-1 ${bodyClassName}`}>{children}</div>
       {footer && (
-        <footer className="border-t border-[var(--wb-border)] bg-[var(--wb-surface-2)]/60 px-3.5 py-2">
+        <footer className="border-t border-[var(--wb-hairline)] bg-[var(--wb-surface)]/40 px-4 py-2">
           {footer}
         </footer>
       )}
@@ -545,9 +545,11 @@ export function SplitPaneLayout({
       : ["lg:col-span-6", "lg:col-span-6"];
 
   return (
-    <div className={`wb-view-enter grid grid-cols-1 gap-4 lg:grid-cols-12 ${className}`}>
-      <div className={`min-w-0 space-y-4 ${cols[0]}`}>{left}</div>
-      <div className={`min-w-0 space-y-4 ${cols[1]}`}>{right}</div>
+    <div
+      className={`wb-view-enter grid grid-cols-1 divide-y divide-[var(--wb-hairline)] lg:grid-cols-12 lg:divide-x lg:divide-y-0 ${className}`}
+    >
+      <div className={`min-w-0 divide-y divide-[var(--wb-hairline)] ${cols[0]}`}>{left}</div>
+      <div className={`min-w-0 divide-y divide-[var(--wb-hairline)] ${cols[1]}`}>{right}</div>
     </div>
   );
 }
@@ -563,10 +565,10 @@ export function ViewToolbar({
 }) {
   return (
     <div
-      className={`flex min-h-[42px] flex-wrap items-center justify-between gap-2 border-b border-[var(--wb-border)] bg-[var(--wb-surface)] px-4 py-1.5 ${className}`}
+      className={`flex min-h-[38px] flex-wrap items-center justify-between gap-2 border-b border-[var(--wb-hairline)] bg-[var(--wb-surface)] px-4 py-1 ${className}`}
     >
       <div className="flex flex-wrap items-center gap-2">{left}</div>
-      <div className="flex flex-wrap items-center gap-2">{right}</div>
+      <div className="flex flex-wrap items-center gap-1.5">{right}</div>
     </div>
   );
 }
@@ -608,7 +610,7 @@ export function UnderlineTabs<T extends string>({
     <div
       role="tablist"
       aria-label={ariaLabel}
-      className="flex items-center gap-1 overflow-x-auto border-b border-[var(--wb-border)]"
+      className="flex items-center overflow-x-auto border-b border-[var(--wb-hairline)]"
     >
       {tabs.map((tab, idx) => {
         const active = tab.id === activeTab;
@@ -624,16 +626,16 @@ export function UnderlineTabs<T extends string>({
             tabIndex={active ? 0 : -1}
             onClick={() => onChange(tab.id)}
             onKeyDown={(e) => handleTabKeyDown(e, idx)}
-            className={`signal-transition -mb-px inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 border-b-2 px-3 text-xs whitespace-nowrap ${
+            className={`signal-transition -mb-px inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 border-b-2 px-3 text-[12px] whitespace-nowrap active:bg-[var(--wb-active-fill)] ${
               active
                 ? "border-[var(--wb-accent)] font-semibold text-[var(--wb-ink)]"
-                : "border-transparent font-medium text-[var(--wb-ink-2)] hover:border-[var(--wb-border)] hover:text-[var(--wb-ink)]"
+                : "border-transparent font-medium text-[var(--wb-ink-2)] hover:bg-[var(--wb-hover-fill)] hover:text-[var(--wb-ink)]"
             }`}
           >
             {tab.icon && <span className="shrink-0">{tab.icon}</span>}
             <span>{tab.label}</span>
             {tab.count !== undefined && (
-              <span className="rounded bg-[var(--wb-surface-2)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--wb-ink-2)] tabular-nums">
+              <span className="rounded-[3px] bg-[var(--wb-active-fill)] px-1.5 py-0.5 font-mono text-[11px] font-medium text-[var(--wb-ink-2)] tabular-nums">
                 {tab.count}
               </span>
             )}
@@ -726,7 +728,7 @@ export function SlideOverDrawer({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-black/55 backdrop-blur-[1px]"
+      className="fixed inset-0 z-50 flex justify-end bg-[var(--wb-scrim)]"
       role="dialog"
       aria-modal="true"
       aria-labelledby={titleId}
@@ -737,22 +739,22 @@ export function SlideOverDrawer({
       <div
         ref={panelRef}
         tabIndex={-1}
-        className={`flex h-full w-full ${widthClass} flex-col border-l border-[var(--wb-border)] bg-[var(--wb-surface)] text-[var(--wb-ink)] shadow-2xl focus:outline-none`}
+        className={`wb-overlay flex h-full w-full ${widthClass} flex-col focus:outline-none`}
       >
-        <header className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-[var(--wb-border)] bg-[var(--wb-surface-2)] px-4 py-3">
+        <header className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-[var(--wb-hairline)] bg-[var(--wb-surface-2)] px-4 py-3">
           <div className="min-w-0">
-            <h2 id={titleId} className="truncate text-sm font-semibold text-[var(--wb-ink)]">
+            <h2 id={titleId} className="truncate text-[13px] font-semibold text-[var(--wb-ink)]">
               {title}
             </h2>
             {subtitle && (
-              <p className="mt-0.5 truncate text-xs text-[var(--wb-ink-2)]">{subtitle}</p>
+              <p className="mt-0.5 truncate text-[12px] text-[var(--wb-ink-2)]">{subtitle}</p>
             )}
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close drawer"
-            className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md border border-[var(--wb-border)] bg-[var(--wb-surface)] text-[var(--wb-ink-2)] hover:bg-[var(--wb-bg)] hover:text-[var(--wb-ink)]"
+            className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-[4px] bg-transparent text-[var(--wb-ink-2)] hover:bg-[var(--wb-hover-fill)] hover:text-[var(--wb-ink)] active:bg-[var(--wb-active-fill)]"
           >
             <X className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
@@ -761,7 +763,7 @@ export function SlideOverDrawer({
         <div className="scroll-thin flex-1 overflow-y-auto p-4">{children}</div>
 
         {footer && (
-          <footer className="sticky bottom-0 z-10 flex flex-wrap items-center justify-end gap-2 border-t border-[var(--wb-border)] bg-[var(--wb-surface-2)] px-4 py-2.5">
+          <footer className="sticky bottom-0 z-10 flex flex-wrap items-center justify-end gap-2 border-t border-[var(--wb-hairline)] bg-[var(--wb-surface-2)] px-4 py-2.5">
             {footer}
           </footer>
         )}
@@ -808,24 +810,24 @@ export function CodeEditorField({
 
   return (
     <div>
-      <div className="overflow-hidden rounded-md border border-[var(--wb-input-border)] bg-[var(--wb-input-bg)] transition focus-within:border-[var(--wb-accent)] focus-within:ring-2 focus-within:ring-[var(--wb-accent-soft)]">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--wb-border)] bg-[var(--wb-surface-2)] px-3 py-1.5">
+      <div className="overflow-hidden rounded-[4px] border border-[var(--wb-input-border)] bg-[var(--wb-input-bg)] focus-within:border-[var(--wb-accent)]">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--wb-hairline)] bg-[var(--wb-surface-2)] px-3 py-1">
           <div className="flex flex-wrap items-center gap-2">
-            <label htmlFor={id} className="text-[11px] font-semibold text-[var(--wb-ink-2)]">
+            <label htmlFor={id} className="text-[11px] font-medium text-[var(--wb-ink-2)]">
               {label}
             </label>
             {language && (
-              <span className="rounded border border-[var(--wb-border)] bg-[var(--wb-bg)] px-1.5 py-0.5 font-mono text-[10px] font-medium uppercase text-[var(--wb-ink-2)]">
+              <span className="rounded-[3px] bg-[var(--wb-active-fill)] px-1.5 py-0.5 font-mono text-[11px] font-medium text-[var(--wb-ink-2)]">
                 {language}
               </span>
             )}
             {statusText && (
-              <span className={`font-mono text-[10px] font-medium ${statusCls}`}>
+              <span className={`font-mono text-[11px] font-medium ${statusCls}`}>
                 {statusText}
               </span>
             )}
           </div>
-          {actions && <div className="flex flex-wrap items-center gap-1.5">{actions}</div>}
+          {actions && <div className="flex flex-wrap items-center gap-1">{actions}</div>}
         </div>
         <textarea
           id={id}
@@ -836,7 +838,7 @@ export function CodeEditorField({
           disabled={disabled}
           readOnly={readOnly}
           spellCheck={false}
-          className="scroll-thin block w-full resize-y bg-[var(--wb-input-bg)] px-3 py-2 font-mono text-xs leading-relaxed text-[var(--wb-ink)] placeholder:text-[var(--wb-ink-3)] focus:bg-[var(--wb-input-focus-bg)] focus:outline-none disabled:cursor-not-allowed disabled:opacity-55"
+          className="scroll-thin block w-full resize-y bg-[var(--wb-input-bg)] px-3 py-2 font-mono text-[12px] leading-relaxed text-[var(--wb-ink)] placeholder:text-[var(--wb-ink-3)] focus:bg-[var(--wb-input-focus-bg)] focus:outline-none disabled:cursor-not-allowed disabled:opacity-55"
         />
       </div>
       {hint && <p className="mt-1 text-[11px] text-[var(--wb-ink-3)]">{hint}</p>}
@@ -850,16 +852,16 @@ export function KeyValueList({
   items: Array<{ label: string; value: ReactNode; mono?: boolean }>;
 }) {
   return (
-    <dl className="divide-y divide-[var(--wb-border-subtle)] text-xs">
+    <dl className="divide-y divide-[var(--wb-hairline)] text-xs">
       {items.map((item, idx) => (
         <div
           key={`${item.label}-${idx}`}
           className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-1.5 first:pt-0 last:pb-0"
         >
-          <dt className="font-medium text-[var(--wb-ink-2)]">{item.label}</dt>
+          <dt className="font-medium text-[var(--wb-ink-3)]">{item.label}</dt>
           <dd
             className={`text-right text-[var(--wb-ink)] ${
-              item.mono ? "font-mono text-[11px] tabular-nums" : "font-medium"
+              item.mono ? "font-mono text-[12px] tabular-nums" : "font-medium"
             }`}
           >
             {item.value}
@@ -871,32 +873,32 @@ export function KeyValueList({
 }
 
 /* ============================================================================
-   Input & Button Token Classes (Crisp 6px Rectangular IDE Controls)
+   Input & Ghost Button Token Classes (Boxless Antigravity / VS Code Density)
    ============================================================================ */
 
 export const INPUT_CLS =
-  "wb-input w-full rounded-md px-3 py-1.5 text-[13px] font-normal text-[var(--wb-ink)] placeholder:text-[var(--wb-ink-3)] disabled:cursor-not-allowed disabled:opacity-55";
+  "wb-input w-full rounded-[4px] px-2.5 py-1 text-[13px] leading-[1.4] font-normal text-[var(--wb-ink)] placeholder:text-[var(--wb-ink-3)] disabled:cursor-not-allowed disabled:opacity-55";
 
 export const SELECT_CLS =
-  "wb-input w-full cursor-pointer rounded-md px-2.5 py-1.5 text-[13px] font-normal text-[var(--wb-ink)] disabled:cursor-not-allowed disabled:opacity-55";
+  "wb-input w-full cursor-pointer rounded-[4px] px-2.5 py-1 text-[13px] leading-[1.4] font-normal text-[var(--wb-ink)] disabled:cursor-not-allowed disabled:opacity-55";
 
 export const TEXTAREA_CLS =
-  "wb-input scroll-thin w-full rounded-md px-3 py-2 text-[13px] font-normal leading-relaxed text-[var(--wb-ink)] placeholder:text-[var(--wb-ink-3)] disabled:cursor-not-allowed disabled:opacity-55";
+  "wb-input scroll-thin w-full rounded-[4px] px-2.5 py-1.5 text-[13px] leading-[1.4] font-normal text-[var(--wb-ink)] placeholder:text-[var(--wb-ink-3)] disabled:cursor-not-allowed disabled:opacity-55";
 
 export const BTN_PRIMARY =
-  "signal-transition inline-flex h-8 min-h-[32px] w-fit cursor-pointer items-center justify-center gap-1.5 rounded-md bg-[var(--wb-accent)] px-3 py-1 text-xs font-semibold text-white hover:bg-[var(--wb-accent-btn-hover)] disabled:cursor-not-allowed disabled:opacity-45";
+  "signal-transition inline-flex h-7 min-h-[28px] w-fit cursor-pointer items-center justify-center gap-1.5 rounded-[4px] bg-[var(--wb-accent)] px-2.5 py-1 text-[12px] font-medium whitespace-nowrap text-[var(--wb-accent-ink)] hover:bg-[var(--wb-accent-btn-hover)] active:opacity-90 disabled:cursor-not-allowed disabled:opacity-45";
 
 export const BTN_SECONDARY =
-  "signal-transition inline-flex h-8 min-h-[32px] w-fit cursor-pointer items-center justify-center gap-1.5 rounded-md border border-[var(--wb-border)] bg-[var(--wb-surface)] px-3 py-1 text-xs font-medium text-[var(--wb-ink)] hover:border-[var(--wb-input-border-hover)] hover:bg-[var(--wb-surface-2)] disabled:cursor-not-allowed disabled:opacity-45";
+  "signal-transition inline-flex h-7 min-h-[28px] w-fit cursor-pointer items-center justify-center gap-1.5 rounded-[4px] bg-transparent px-2 py-1 text-[12px] font-medium whitespace-nowrap text-[var(--wb-ink)] hover:bg-[var(--wb-hover-fill)] active:bg-[var(--wb-active-fill)] disabled:cursor-not-allowed disabled:opacity-45";
 
 export const BTN_ACCENT_SOFT =
-  "signal-transition inline-flex h-8 min-h-[32px] w-fit cursor-pointer items-center justify-center gap-1.5 rounded-md border border-[var(--wb-accent)]/35 bg-[var(--wb-accent-soft)] px-3 py-1 text-xs font-semibold text-[var(--wb-accent-hover)] hover:border-[var(--wb-accent)]/60 disabled:cursor-not-allowed disabled:opacity-50";
+  "signal-transition inline-flex h-7 min-h-[28px] w-fit cursor-pointer items-center justify-center gap-1.5 rounded-[4px] bg-[var(--wb-accent-soft)] px-2 py-1 text-[12px] font-medium whitespace-nowrap text-[var(--wb-accent-hover)] hover:brightness-110 active:opacity-85 disabled:cursor-not-allowed disabled:opacity-50";
 
 export const BTN_SUBTLE =
-  "signal-transition inline-flex h-8 min-h-[32px] w-fit cursor-pointer items-center justify-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium text-[var(--wb-ink-2)] hover:bg-[var(--wb-surface-2)] hover:text-[var(--wb-ink)] disabled:cursor-not-allowed disabled:opacity-45";
+  "signal-transition inline-flex h-7 min-h-[28px] w-fit cursor-pointer items-center justify-center gap-1.5 rounded-[4px] bg-transparent px-2 py-1 text-[12px] font-medium whitespace-nowrap text-[var(--wb-ink-2)] hover:bg-[var(--wb-hover-fill)] hover:text-[var(--wb-ink)] active:bg-[var(--wb-active-fill)] disabled:cursor-not-allowed disabled:opacity-45";
 
 export const BTN_DANGER =
-  "signal-transition inline-flex h-8 min-h-[32px] w-fit cursor-pointer items-center justify-center gap-1.5 rounded-md border border-[var(--wb-fail-border)] bg-[var(--wb-fail-bg)] px-3 py-1 text-xs font-semibold text-[var(--wb-fail-ink)] hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-45";
+  "signal-transition inline-flex h-7 min-h-[28px] w-fit cursor-pointer items-center justify-center gap-1.5 rounded-[4px] bg-[var(--wb-fail-bg)] px-2 py-1 text-[12px] font-medium whitespace-nowrap text-[var(--wb-fail-ink)] hover:brightness-110 active:opacity-85 disabled:cursor-not-allowed disabled:opacity-45";
 
 export const DARK_PILL_BTN_CLS = BTN_PRIMARY;
 export const SOFT_PILL_BTN_CLS = BTN_SECONDARY;

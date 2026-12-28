@@ -184,11 +184,11 @@ export function HealthView({
   ];
 
   return (
-    <div className="wb-view-enter space-y-4">
+    <div className="wb-view-enter divide-y divide-[var(--wb-hairline)]">
       <WorkbenchPane
         title="Service Health"
         subtitle="Live status of core services, PostgreSQL storage, AI runtime, and Tessera proof log."
-        icon={<Activity className="h-4 w-4 text-[var(--wb-accent-hover)]" aria-hidden="true" />}
+        icon={<Activity className="h-4 w-4 text-[var(--wb-accent)]" aria-hidden="true" />}
         actions={
           <button
             type="button"
@@ -197,19 +197,19 @@ export function HealthView({
             className={BTN_SECONDARY}
           >
             <RefreshCw
-              className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`}
+              className={`h-3.5 w-3.5 ${refreshing ? "animate-spin motion-reduce:animate-none" : ""}`}
               aria-hidden="true"
             />
             <span>{refreshing ? "Refreshing…" : "Refresh Status"}</span>
           </button>
         }
-        bodyClassName="p-4"
+        bodyClassName="p-0"
         footer={
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-semibold text-[var(--wb-ink-2)]">Active AI Mode:</span>
+              <span className="font-medium text-[var(--wb-ink-2)]">Active AI Mode:</span>
               <VerdictPill status={isByok ? "BYOK_API" : "LOCAL_OLLAMA"} />
-              <span className="font-mono text-[11px] font-medium text-[var(--wb-ink)]">
+              <span className="font-mono text-[12px] font-medium text-[var(--wb-ink)]">
                 {isByok
                   ? activeKey
                     ? `${activeKey.label} (${activeKey.providerDialect} · ${activeKey.modelId})`
@@ -220,7 +220,7 @@ export function HealthView({
             <button
               type="button"
               onClick={() => onNavigate("settings")}
-              className="inline-flex cursor-pointer items-center gap-1 text-xs font-semibold text-[var(--wb-accent-hover)] hover:underline"
+              className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-[var(--wb-accent-hover)] hover:underline"
             >
               <span>Manage AI &amp; Keys</span>
               <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -228,31 +228,32 @@ export function HealthView({
           </div>
         }
       >
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid grid-cols-1 gap-px bg-[var(--wb-hairline)] sm:grid-cols-2 xl:grid-cols-4">
           {serviceCards.map((svc) => {
             const Icon = svc.icon;
             return (
               <div
                 key={svc.name}
-                className="ft-well flex flex-col justify-between gap-3 rounded-md p-3.5"
+                className="flex flex-col justify-between gap-3 bg-[var(--wb-surface)] px-4 py-3.5"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex min-w-0 items-start gap-2.5">
-                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[var(--wb-border)] bg-[var(--wb-surface-2)] text-[var(--wb-accent-hover)]">
-                      <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-                    </span>
+                    <Icon
+                      className="mt-0.5 h-4 w-4 shrink-0 text-[var(--wb-ink-2)]"
+                      aria-hidden="true"
+                    />
                     <div className="min-w-0">
-                      <h3 className="truncate text-xs font-semibold text-[var(--wb-ink)]">
+                      <h3 className="truncate text-[13px] font-semibold text-[var(--wb-ink)]">
                         {svc.name}
                       </h3>
-                      <p className="mt-0.5 text-[11px] leading-snug text-[var(--wb-ink-2)]">
+                      <p className="mt-0.5 text-[12px] leading-snug text-[var(--wb-ink-3)]">
                         {svc.role}
                       </p>
                     </div>
                   </div>
                   <VerdictPill status={svc.status} />
                 </div>
-                <p className="truncate rounded border border-[var(--wb-border-subtle)] bg-[var(--wb-surface)] px-2.5 py-1 font-mono text-[11px] text-[var(--wb-ink)]">
+                <p className="truncate font-mono text-[12px] text-[var(--wb-ink-2)]">
                   {svc.detail}
                 </p>
               </div>
@@ -265,9 +266,9 @@ export function HealthView({
         title="Workspace Telemetry"
         count={telemetryMetrics.length}
         subtitle="Operational counts across rules, exceptions, signed packs, queues, and audit logs."
-        bodyClassName="space-y-4 p-4"
+        bodyClassName="p-0"
       >
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-5">
+        <div className="grid grid-cols-1 gap-px bg-[var(--wb-hairline)] sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-5">
           {telemetryMetrics.map((item) => (
             <StatTile
               key={item.label}
@@ -278,7 +279,7 @@ export function HealthView({
                 <button
                   type="button"
                   onClick={() => onNavigate(item.tab)}
-                  className="inline-flex cursor-pointer items-center gap-1 text-xs font-semibold text-[var(--wb-accent-hover)] hover:underline"
+                  className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-[var(--wb-accent-hover)] hover:underline"
                 >
                   <span>{item.cta}</span>
                   <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -288,47 +289,49 @@ export function HealthView({
           ))}
         </div>
 
-        <TraceDisclosure label="Technical diagnostics (for support)" badge="JSON">
-          <div className="grid gap-3 lg:grid-cols-2">
-            <div>
-              <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--wb-ink-3)]">
-                Proof Log Checkpoint
-              </p>
-              <pre className="scroll-thin max-h-52 overflow-auto rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] p-3 font-mono text-[11px] text-[var(--wb-ink)]">
-                {checkpoint
-                  ? JSON.stringify(
-                      {
-                        origin: checkpoint.origin,
-                        treeSize: checkpoint.treeSize,
-                        rootHashHex: checkpoint.rootHashHex,
-                        verifierKey: checkpoint.verifierKey,
-                      },
-                      null,
-                      2
-                    )
-                  : "No checkpoint available."}
-              </pre>
+        <div className="border-t border-[var(--wb-hairline)] px-4 py-2">
+          <TraceDisclosure label="Technical diagnostics (for support)" badge="JSON">
+            <div className="grid gap-4 lg:grid-cols-2">
+              <div>
+                <p className="mb-1.5 text-[11px] font-medium text-[var(--wb-ink-3)]">
+                  Proof Log Checkpoint
+                </p>
+                <pre className="scroll-thin max-h-52 overflow-auto bg-[var(--wb-surface)] p-3 font-mono text-[12px] text-[var(--wb-ink)]">
+                  {checkpoint
+                    ? JSON.stringify(
+                        {
+                          origin: checkpoint.origin,
+                          treeSize: checkpoint.treeSize,
+                          rootHashHex: checkpoint.rootHashHex,
+                          verifierKey: checkpoint.verifierKey,
+                        },
+                        null,
+                        2
+                      )
+                    : "No checkpoint available."}
+                </pre>
+              </div>
+              <div>
+                <p className="mb-1.5 text-[11px] font-medium text-[var(--wb-ink-3)]">
+                  System Health Details
+                </p>
+                <pre className="scroll-thin max-h-52 overflow-auto bg-[var(--wb-surface)] p-3 font-mono text-[12px] text-[var(--wb-ink)]">
+                  {health ? JSON.stringify(health, null, 2) : "Core service offline."}
+                </pre>
+              </div>
+              <div className="lg:col-span-2">
+                <p className="mb-1.5 text-[11px] font-medium text-[var(--wb-ink-3)]">
+                  Tessera Service Health
+                </p>
+                <pre className="scroll-thin max-h-52 overflow-auto bg-[var(--wb-surface)] p-3 font-mono text-[12px] text-[var(--wb-ink)]">
+                  {tesseraHealth
+                    ? JSON.stringify(tesseraHealth, null, 2)
+                    : "Tessera health endpoint unavailable."}
+                </pre>
+              </div>
             </div>
-            <div>
-              <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--wb-ink-3)]">
-                System Health Details
-              </p>
-              <pre className="scroll-thin max-h-52 overflow-auto rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] p-3 font-mono text-[11px] text-[var(--wb-ink)]">
-                {health ? JSON.stringify(health, null, 2) : "Core service offline."}
-              </pre>
-            </div>
-            <div className="lg:col-span-2">
-              <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--wb-ink-3)]">
-                Tessera Service Health
-              </p>
-              <pre className="scroll-thin max-h-52 overflow-auto rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] p-3 font-mono text-[11px] text-[var(--wb-ink)]">
-                {tesseraHealth
-                  ? JSON.stringify(tesseraHealth, null, 2)
-                  : "Tessera health endpoint unavailable."}
-              </pre>
-            </div>
-          </div>
-        </TraceDisclosure>
+          </TraceDisclosure>
+        </div>
       </WorkbenchPane>
     </div>
   );

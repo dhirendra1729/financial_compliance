@@ -357,10 +357,10 @@ export function CasesWaiversView({
     canMutate;
 
   return (
-    <div className="wb-view-enter space-y-4">
-      <div className="overflow-hidden rounded-md border border-[var(--wb-border)] bg-[var(--wb-surface)]">
+    <div className="wb-view-enter divide-y divide-[var(--wb-hairline)]">
+      <div className="bg-[var(--wb-surface)]">
         <ViewToolbar
-          className="border-b-0 py-0"
+          className="py-0"
           left={
             <UnderlineTabs
               ariaLabel="Exceptions and waivers sub-views"
@@ -414,7 +414,7 @@ export function CasesWaiversView({
                     <option value="MEDIUM">MEDIUM</option>
                     <option value="LOW">LOW</option>
                   </select>
-                  <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] px-2.5 text-xs font-medium text-[var(--wb-ink-2)] hover:text-[var(--wb-ink)]">
+                  <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 bg-[var(--wb-surface)]/40 px-2.5 text-xs font-medium text-[var(--wb-ink-2)] hover:text-[var(--wb-ink)]">
                     <input
                       type="checkbox"
                       checked={slaBreachedOnly}
@@ -472,7 +472,7 @@ export function CasesWaiversView({
           }
         />
 
-        <div className="grid grid-cols-3 divide-x divide-[var(--wb-border-subtle)] border-t border-[var(--wb-border)] bg-[var(--wb-bg)] text-xs">
+        <div className="grid grid-cols-3 divide-x divide-[var(--wb-hairline)] border-t border-[var(--wb-border)] bg-[var(--wb-bg)] text-xs">
           <div className="flex items-baseline justify-between gap-2 px-4 py-2">
             <span className="font-medium text-[var(--wb-ink-2)]">Open Cases</span>
             <span className="font-mono text-sm font-semibold text-[var(--wb-ink)] tabular-nums">
@@ -653,7 +653,7 @@ export function CasesWaiversView({
                 <div
                   role="listbox"
                   aria-label="Exception cases queue"
-                  className="divide-y divide-[var(--wb-border-subtle)]"
+                  className="divide-y divide-[var(--wb-hairline)]"
                 >
                   {cases.map((item) => {
                     const sla = formatSlaCountdown(item.slaDueAt, item.status);
@@ -749,7 +749,7 @@ export function CasesWaiversView({
               ) : (
                 <>
                   {/* Case Summary & Metadata */}
-                  <div className="space-y-3 rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] p-3.5">
+                  <div className="space-y-3 bg-[var(--wb-surface)]/40 p-3.5">
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div className="min-w-0">
                         <h3 className="font-mono text-sm font-semibold text-[var(--wb-ink)]">
@@ -797,7 +797,7 @@ export function CasesWaiversView({
                   {!activeCase.waivable && (
                     <div
                       role="alert"
-                      className="flex items-start gap-2.5 rounded-md border border-[var(--wb-fail-border)] bg-[var(--wb-fail-bg)] p-3 text-xs font-medium text-[var(--wb-fail-ink)]"
+                      className="flex items-start gap-2.5 border-l-2 border-l-[var(--wb-fail-border)] bg-[var(--wb-fail-bg)] p-3 text-xs font-medium text-[var(--wb-fail-ink)]"
                     >
                       <Lock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                       <div>
@@ -809,7 +809,7 @@ export function CasesWaiversView({
 
                   {/* Pinned Active / Pending Waivers — always 1-click accessible for reviewers */}
                   {detail && detail.waivers.length > 0 && (
-                    <div className="space-y-2 rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] p-3.5">
+                    <div className="space-y-2 bg-[var(--wb-surface)]/40 p-3.5">
                       <div className="flex items-center justify-between gap-2">
                         <h3 className="text-xs font-semibold text-[var(--wb-ink)]">
                           Dual-Control Waivers ({detail.waivers.length})
@@ -826,7 +826,7 @@ export function CasesWaiversView({
                           return (
                             <div
                               key={w.waiverId}
-                              className="rounded-md border border-[var(--wb-border)] bg-[var(--wb-surface)] p-3 text-xs"
+                              className="bg-[var(--wb-surface)]/60 p-3 text-xs"
                             >
                               <div className="flex flex-wrap items-center justify-between gap-2">
                                 <VerdictPill status={w.status} />
@@ -930,7 +930,7 @@ export function CasesWaiversView({
                       <div className="space-y-3">
                         {activeCase.status !== "REMEDIATED_CLOSED" && canMutate ? (
                           <>
-                            <div className="space-y-2 rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] p-3">
+                            <div className="space-y-2 bg-[var(--wb-surface)]/40 p-3">
                               <FieldGroup
                                 label="Assign Case Owner"
                                 htmlFor="case-assignee-input"
@@ -957,7 +957,7 @@ export function CasesWaiversView({
                               </FieldGroup>
                             </div>
 
-                            <div className="space-y-2.5 rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] p-3">
+                            <div className="space-y-2.5 bg-[var(--wb-surface)]/40 p-3">
                               <CodeEditorField
                                 id="z3-facts-json"
                                 label="Current Facts JSON (for Z3 Fix)"
@@ -989,7 +989,7 @@ export function CasesWaiversView({
                         )}
 
                         {activeCase.z3RemediationJson && (
-                          <div className="overflow-hidden rounded-md border border-[var(--wb-pass-border)] bg-[var(--wb-bg)]">
+                          <div className="overflow-hidden border-l-2 border-l-[var(--wb-pass-border)] bg-[var(--wb-surface)]/50">
                             <div className="border-b border-[var(--wb-border)] bg-[var(--wb-surface-2)] px-3 py-1.5 font-mono text-[11px] font-semibold text-[var(--wb-pass-ink)]">
                               Z3 Minimal Fix Output
                             </div>
@@ -1005,7 +1005,7 @@ export function CasesWaiversView({
                       <div className="space-y-3">
                         {activeCase.status !== "REMEDIATED_CLOSED" && canMutate ? (
                           <>
-                            <div className="space-y-2.5 rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] p-3">
+                            <div className="space-y-2.5 bg-[var(--wb-surface)]/40 p-3">
                               <p className="text-xs font-semibold text-[var(--wb-ink)]">
                                 Attach Remediation Evidence
                               </p>
@@ -1039,7 +1039,7 @@ export function CasesWaiversView({
                               </button>
                             </div>
 
-                            <div className="space-y-2.5 rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] p-3">
+                            <div className="space-y-2.5 bg-[var(--wb-surface)]/40 p-3">
                               <p className="text-xs font-semibold text-[var(--wb-ink)]">
                                 Verified Closure Sign-Off
                               </p>
@@ -1079,7 +1079,7 @@ export function CasesWaiversView({
                     {inspectorTab === "activity" && (
                       <div className="space-y-2">
                         {detail && detail.activity.length > 0 ? (
-                          <div className="divide-y divide-[var(--wb-border-subtle)] rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)]">
+                          <div className="divide-y divide-[var(--wb-hairline)] bg-[var(--wb-surface)]/40">
                             {detail.activity.map((ev) => (
                               <div key={ev.activityId} className="px-3 py-2 text-xs">
                                 <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px]">
@@ -1144,7 +1144,7 @@ export function CasesWaiversView({
         }
       >
         <div className="space-y-4">
-          <div className="rounded-md border border-[var(--wb-warn-border)] bg-[var(--wb-warn-bg)] p-3 text-xs text-[var(--wb-warn-ink)]">
+          <div className="border-l-2 border-l-[var(--wb-warn-border)] bg-[var(--wb-warn-bg)] p-3 text-xs text-[var(--wb-warn-ink)]">
             Dual-control 4-eyes enforcement: the requester cannot approve their own waiver.
             Waivers automatically expire at TTL.
           </div>

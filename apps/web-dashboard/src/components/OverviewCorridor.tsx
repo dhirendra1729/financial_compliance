@@ -1,13 +1,17 @@
+import { useEffect, useRef, useState } from "react";
 import {
+  ChevronDown,
   Moon,
-  PanelLeftClose,
-  PanelLeftOpen,
+  PanelBottom,
+  PanelLeft,
+  PanelRight,
   RefreshCw,
+  Scale,
   Search,
   Sun,
 } from "lucide-react";
 import type { LlmRuntimeMode, LlmSettingsViewDto } from "../lib/api";
-import type { WorkbenchTabId } from "./ui";
+import type { RouteView, WorkbenchTabId } from "./ui";
 
 export interface OverviewMetrics {
   activeRulesCount: number;
@@ -40,8 +44,17 @@ const TAB_META: Record<WorkbenchTabId, { group: string; title: string }> = {
   settings: { group: "Trust & Ops", title: "AI & API Keys" },
 };
 
+type MenuKey = "workspace" | "checks" | "rules" | "view" | "help";
+
+interface MenuItem {
+  label: string;
+  shortcut?: string;
+  onSelect: () => void;
+}
+
 interface Props {
   activeTab?: WorkbenchTabId;
+  onNavigate?: (route: RouteView) => void;
   onQuickLoadPacks: () => void;
   onRefresh: () => void;
   loadingOverview: boolean;
@@ -50,6 +63,10 @@ interface Props {
   llmSwitching?: boolean;
   sidebarCollapsed?: boolean;
   onToggleSidebar?: () => void;
+  bottomPanelOpen?: boolean;
+  onToggleBottomPanel?: () => void;
+  rightPanelOpen?: boolean;
+  onToggleRightPanel?: () => void;
   theme?: "dark" | "light";
   onToggleTheme?: () => void;
   onOpenPalette?: () => void;
@@ -57,6 +74,7 @@ interface Props {
 
 export function OverviewCorridor({
   activeTab = "rules",
+  onNavigate,
   onQuickLoadPacks,
   onRefresh,
   loadingOverview,
@@ -65,21 +83,233 @@ export function OverviewCorridor({
   llmSwitching = false,
   sidebarCollapsed = false,
   onToggleSidebar,
+  bottomPanelOpen = false,
+  onToggleBottomPanel,
+  rightPanelOpen = true,
+  onToggleRightPanel,
   theme = "dark",
   onToggleTheme,
   onOpenPalette,
 }: Props) {
   const meta = TAB_META[activeTab] ?? TAB_META.rules;
   const activeMode = llmSettings?.activeMode ?? "LOCAL_OLLAMA";
+  const [openMenu, setOpenMenu] = useState<MenuKey | null>(null);
+  const menuBarRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!openMenu) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      if (menuBarRef.current && !menuBarRef.current.contains(e.target as Node)) {
+        setOpenMenu(null);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setOpenMenu(null);
+      }
+    };
+    window.addEventListener("mousedown", handlePointerDown);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("mousedown", handlePointerDown);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [openMenu]);
+
+  const navigate = (route: RouteView) => {
+    onNavigate?.(route);
+  };
+
+  const menus: Array<{ key: MenuKey; label: string; items: MenuItem[] }> = [
+    {
+      key: "workspace",
+      label: "Workspace",
+      items: [
+        { label: "Home Overview", onSelect: () => navigate("home") },
+        { label: "Practice Sandbox", onSelect: () => navigate("demo") },
+        { label: "Load Built-in Rule Packs", onSelect: onQuickLoadPacks },
+        { label: "Refresh Workspace Data", onSelect: onRefresh },
+        { label: "AI & Keys Settings", onSelect: () => navigate("settings") },
+      ],
+    },
+    {
+      key: "checks",
+      label: "Checks",
+      items: [
+        { label: "Pre-Disbursal Gate", onSelect: () => navigate("gate") },
+        { label: "Document Checks", onSelect: () => navigate("docs") },
+        { label: "Spreadsheet Batch", onSelect: () => navigate("batches") },
+        { label: "Exceptions & Waivers", onSelect: () => navigate("cases") },
+        { label: "Rule Impact & Changes", onSelect: () => navigate("diff") },
+      ],
+    },
+    {
+      key: "rules",
+      label: "Rules",
+      items: [
+        { label: "Rules & Approval Queue", onSelect: () => navigate("rules") },
+        { label: "Jurisdiction Packs", onSelect: () => navigate("packs") },
+        { label: "Policy Q&A Chat", onSelect: () => navigate("qa") },
+        { label: "Logs & Privacy Vault", onSelect: () => navigate("trust") },
+        { label: "Webhooks & Dead-Letter", onSelect: () => navigate("webhooks") },
+        { label: "Background Jobs", onSelect: () => navigate("jobs") },
+      ],
+    },
+    {
+      key: "view",
+      label: "View",
+      items: [
+        {
+          label: sidebarCollapsed ? "Show Primary Sidebar" : "Hide Primary Sidebar",
+          shortcut: "⌘B",
+          onSelect: () => onToggleSidebar?.(),
+        },
+        {
+          label: bottomPanelOpen ? "Hide Bottom Panel" : "Show Bottom Panel",
+          shortcut: "⌘J",
+          onSelect: () => onToggleBottomPanel?.(),
+        },
+        {
+          label: rightPanelOpen ? "Hide Right Inspector" : "Show Right Inspector",
+          shortcut: "⌘\\",
+          onSelect: () => onToggleRightPanel?.(),
+        },
+        {
+          label: theme === "dark" ? "Switch to Crisp Light" : "Switch to IDE Dark",
+          onSelect: () => onToggleTheme?.(),
+        },
+        {
+          label: "Open Command Palette",
+          shortcut: "⌘K",
+          onSelect: () => onOpenPalette?.(),
+        },
+      ],
+    },
+    {
+      key: "help",
+      label: "Help",
+      items: [
+        { label: "Service Health", onSelect: () => navigate("health") },
+        { label: "CLI Reference", onSelect: () => onToggleBottomPanel?.() },
+        { label: "Try Rule Sandbox", onSelect: () => navigate("demo") },
+      ],
+    },
+  ];
+
+  const iconBtnCls = (active?: boolean) =>
+    `inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-[4px] bg-transparent transition-colors hover:bg-[var(--wb-hover-fill)] active:bg-[var(--wb-active-fill)] ${
+      active ? "text-[var(--wb-accent)]" : "text-[var(--wb-ink-2)] hover:text-[var(--wb-ink)]"
+    }`;
 
   return (
     <section
       id="overview-interchange"
       aria-label="Workspace Header Bar"
-      className="sticky top-0 z-20 flex min-h-[44px] flex-wrap items-center justify-between gap-2 border-b border-[var(--wb-border)] bg-[var(--wb-surface)] px-3 py-1.5 sm:px-4"
+      className="sticky top-0 z-30 flex min-h-[36px] shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--wb-hairline)] bg-[var(--wb-surface-2)] px-2 py-0.5"
     >
-      {/* Left: Sidebar toggle + Breadcrumb */}
-      <div className="flex min-w-0 items-center gap-2">
+      {/* Top-Left: Always visible, non-collapsible Brand + Dropdown Menu + Active View Title */}
+      <div className="flex min-w-0 items-center gap-1">
+        <button
+          type="button"
+          onClick={() => navigate("home")}
+          aria-label="Code-as-Auditor Home"
+          title="Back to landing page"
+          className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-[4px] bg-transparent px-1.5 text-[12px] font-semibold whitespace-nowrap text-[var(--wb-ink)] hover:bg-[var(--wb-hover-fill)]"
+        >
+          <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-[3px] bg-[var(--wb-accent)] text-[var(--wb-accent-ink)]">
+            <Scale className="h-3 w-3" aria-hidden="true" />
+          </span>
+          <span className="hidden sm:inline">Code-as-Auditor</span>
+        </button>
+
+        {/* Non-collapsible Top-Left Menu Bar */}
+        <div
+          ref={menuBarRef}
+          role="menubar"
+          aria-label="Workbench menu"
+          className="flex items-center gap-0.5"
+        >
+          {menus.map((menu) => {
+            const isOpen = openMenu === menu.key;
+            return (
+              <div key={menu.key} className="relative">
+                <button
+                  type="button"
+                  role="menuitem"
+                  aria-haspopup="menu"
+                  aria-expanded={isOpen}
+                  onClick={() => setOpenMenu((prev) => (prev === menu.key ? null : menu.key))}
+                  className={`inline-flex h-6 cursor-pointer items-center gap-0.5 rounded-[4px] px-2 text-[12px] font-medium whitespace-nowrap transition-colors ${
+                    isOpen
+                      ? "bg-[var(--wb-active-fill)] text-[var(--wb-ink)]"
+                      : "bg-transparent text-[var(--wb-ink-2)] hover:bg-[var(--wb-hover-fill)] hover:text-[var(--wb-ink)]"
+                  }`}
+                >
+                  <span>{menu.label}</span>
+                  <ChevronDown className="h-3 w-3 opacity-60" aria-hidden="true" />
+                </button>
+
+                {isOpen && (
+                  <div
+                    role="menu"
+                    aria-label={`${menu.label} menu`}
+                    className="wb-overlay absolute top-full left-0 z-50 mt-1 min-w-[216px] rounded-[4px] py-1"
+                  >
+                    {menu.items.map((item) => (
+                      <button
+                        key={item.label}
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setOpenMenu(null);
+                          item.onSelect();
+                        }}
+                        className="flex h-7 w-full cursor-pointer items-center justify-between gap-4 bg-transparent px-3 text-left text-[12px] text-[var(--wb-ink)] hover:bg-[var(--wb-accent-soft)] hover:text-[var(--wb-ink)]"
+                      >
+                        <span className="truncate">{item.label}</span>
+                        {item.shortcut && (
+                          <kbd className="shrink-0 font-mono text-[11px] text-[var(--wb-ink-3)]">
+                            {item.shortcut}
+                          </kbd>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        <span
+          className="mx-1 hidden h-3.5 w-px bg-[var(--wb-hairline)] lg:inline-block"
+          aria-hidden="true"
+        />
+        <h1 className="hidden truncate text-[12px] font-medium text-[var(--wb-ink-2)] lg:block">
+          {meta.title}
+        </h1>
+      </div>
+
+      {/* Center: Compact Command Palette Trigger */}
+      {onOpenPalette && (
+        <button
+          type="button"
+          onClick={onOpenPalette}
+          aria-label="Open command palette"
+          className="hidden h-6 w-52 cursor-pointer items-center justify-between gap-2 rounded-[4px] bg-[var(--wb-hover-fill)] px-2 text-[12px] whitespace-nowrap text-[var(--wb-ink-3)] transition-colors hover:bg-[var(--wb-active-fill)] hover:text-[var(--wb-ink-2)] xl:inline-flex"
+        >
+          <span className="flex min-w-0 items-center gap-1.5 truncate">
+            <Search className="h-3 w-3 shrink-0" aria-hidden="true" />
+            <span className="truncate">Search commands…</span>
+          </span>
+          <kbd className="shrink-0 font-mono text-[11px] leading-none text-[var(--wb-ink-3)]">
+            ⌘K
+          </kbd>
+        </button>
+      )}
+
+      {/* Top-Right: Panel Toggles + Runtime Engine Switch + Refresh + Load Packs + Theme */}
+      <div className="flex flex-wrap items-center gap-1">
         {onToggleSidebar && (
           <button
             type="button"
@@ -87,65 +317,58 @@ export function OverviewCorridor({
             aria-expanded={!sidebarCollapsed}
             aria-controls="workbench-sidebar"
             aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-            title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-            className="hidden h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] text-[var(--wb-ink-2)] transition hover:border-[var(--wb-input-border-hover)] hover:text-[var(--wb-ink)] lg:inline-flex"
+            title={sidebarCollapsed ? "Expand sidebar (⌘B)" : "Collapse sidebar (⌘B)"}
+            className={iconBtnCls(!sidebarCollapsed)}
           >
-            {sidebarCollapsed ? (
-              <PanelLeftOpen className="h-3.5 w-3.5" aria-hidden="true" />
-            ) : (
-              <PanelLeftClose className="h-3.5 w-3.5" aria-hidden="true" />
-            )}
+            <PanelLeft className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
         )}
 
-        <div className="flex min-w-0 items-center gap-1.5 text-xs">
-          <span className="hidden font-medium text-[var(--wb-ink-3)] sm:inline">
-            {meta.group}
-          </span>
-          <span className="hidden text-[var(--wb-ink-3)] sm:inline" aria-hidden="true">
-            /
-          </span>
-          <h1 className="truncate text-[13px] font-semibold tracking-tight text-[var(--wb-ink)]">
-            {meta.title}
-          </h1>
-        </div>
-      </div>
+        {onToggleBottomPanel && (
+          <button
+            type="button"
+            onClick={onToggleBottomPanel}
+            aria-expanded={bottomPanelOpen}
+            aria-controls="workbench-bottom-panel"
+            aria-label={bottomPanelOpen ? "Collapse bottom panel" : "Expand bottom panel"}
+            title={bottomPanelOpen ? "Hide bottom panel (⌘J)" : "Show bottom panel (⌘J)"}
+            className={iconBtnCls(bottomPanelOpen)}
+          >
+            <PanelBottom className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        )}
 
-      {/* Center: Command Palette Quick Jump Trigger */}
-      {onOpenPalette && (
-        <button
-          type="button"
-          onClick={onOpenPalette}
-          aria-label="Open command palette"
-          className="hidden h-7 w-56 cursor-pointer items-center justify-between gap-2 rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] px-2.5 text-xs text-[var(--wb-ink-3)] transition hover:border-[var(--wb-input-border-hover)] hover:text-[var(--wb-ink-2)] md:inline-flex lg:w-72"
-        >
-          <span className="flex min-w-0 items-center gap-1.5 truncate">
-            <Search className="h-3 w-3 shrink-0" aria-hidden="true" />
-            <span className="truncate">Jump to view or action…</span>
-          </span>
-          <kbd className="shrink-0 rounded border border-[var(--wb-border)] bg-[var(--wb-surface)] px-1 py-0.5 font-mono text-[10px] leading-none text-[var(--wb-ink-2)]">
-            ⌘K
-          </kbd>
-        </button>
-      )}
+        {onToggleRightPanel && (
+          <button
+            type="button"
+            onClick={onToggleRightPanel}
+            aria-expanded={rightPanelOpen}
+            aria-controls="workbench-right-panel"
+            aria-label={rightPanelOpen ? "Collapse right panel" : "Expand right panel"}
+            title={rightPanelOpen ? "Hide inspector panel (⌘\\)" : "Show inspector panel (⌘\\)"}
+            className={iconBtnCls(rightPanelOpen)}
+          >
+            <PanelRight className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        )}
 
-      {/* Right: AI Engine Switch + Refresh + Load Rule Packs + Theme Toggle */}
-      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="mx-0.5 h-3.5 w-px bg-[var(--wb-hairline)]" aria-hidden="true" />
+
         {onSwitchLlmMode && (
           <div
             role="group"
             aria-label="Runtime LLM engine"
-            className="inline-flex items-center rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] p-0.5"
+            className="inline-flex items-center rounded-[4px] bg-[var(--wb-hover-fill)] p-0.5"
           >
             <button
               type="button"
               disabled={llmSwitching}
               onClick={() => onSwitchLlmMode("LOCAL_OLLAMA")}
               aria-pressed={activeMode === "LOCAL_OLLAMA"}
-              className={`h-6 cursor-pointer rounded px-2 text-[11px] font-semibold transition ${
+              className={`h-5 cursor-pointer rounded-[3px] px-2 text-[11px] font-medium whitespace-nowrap transition-colors ${
                 activeMode === "LOCAL_OLLAMA"
-                  ? "bg-[var(--wb-accent)] text-white"
-                  : "text-[var(--wb-ink-2)] hover:text-[var(--wb-ink)]"
+                  ? "bg-[var(--wb-active-fill)] text-[var(--wb-ink)]"
+                  : "bg-transparent text-[var(--wb-ink-3)] hover:text-[var(--wb-ink)]"
               }`}
             >
               Local LLM
@@ -155,10 +378,10 @@ export function OverviewCorridor({
               disabled={llmSwitching}
               onClick={() => onSwitchLlmMode("BYOK_API")}
               aria-pressed={activeMode === "BYOK_API"}
-              className={`h-6 cursor-pointer rounded px-2 text-[11px] font-semibold transition ${
+              className={`h-5 cursor-pointer rounded-[3px] px-2 text-[11px] font-medium whitespace-nowrap transition-colors ${
                 activeMode === "BYOK_API"
-                  ? "bg-[var(--wb-accent)] text-white"
-                  : "text-[var(--wb-ink-2)] hover:text-[var(--wb-ink)]"
+                  ? "bg-[var(--wb-active-fill)] text-[var(--wb-ink)]"
+                  : "bg-transparent text-[var(--wb-ink-3)] hover:text-[var(--wb-ink)]"
               }`}
             >
               API Key
@@ -171,10 +394,10 @@ export function OverviewCorridor({
           onClick={onRefresh}
           aria-label="Refresh workspace telemetry"
           title="Refresh workspace telemetry"
-          className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] text-[var(--wb-ink-2)] transition hover:border-[var(--wb-input-border-hover)] hover:text-[var(--wb-ink)]"
+          className={iconBtnCls(false)}
         >
           <RefreshCw
-            className={`h-3.5 w-3.5 ${loadingOverview ? "animate-spin" : ""}`}
+            className={`h-3.5 w-3.5 ${loadingOverview ? "animate-spin motion-reduce:animate-none" : ""}`}
             aria-hidden="true"
           />
         </button>
@@ -184,7 +407,7 @@ export function OverviewCorridor({
           type="button"
           onClick={onQuickLoadPacks}
           disabled={loadingOverview}
-          className="signal-transition inline-flex h-7 shrink-0 cursor-pointer items-center justify-center rounded-md bg-[var(--wb-accent)] px-2.5 text-[11px] font-semibold whitespace-nowrap text-white hover:bg-[var(--wb-accent-btn-hover)] disabled:cursor-not-allowed disabled:opacity-45"
+          className="signal-transition inline-flex h-6 shrink-0 cursor-pointer items-center justify-center rounded-[4px] bg-[var(--wb-accent)] px-2.5 text-[11px] font-medium whitespace-nowrap text-[var(--wb-accent-ink)] hover:bg-[var(--wb-accent-btn-hover)] active:opacity-90 disabled:cursor-not-allowed disabled:opacity-45"
         >
           {loadingOverview ? "Loading…" : "+ Load Rule Packs"}
         </button>
@@ -196,7 +419,7 @@ export function OverviewCorridor({
             aria-label="Toggle color theme"
             aria-pressed={theme === "dark"}
             title={theme === "dark" ? "Switch to Crisp Light theme" : "Switch to IDE Dark theme"}
-            className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] text-[var(--wb-ink-2)] transition hover:border-[var(--wb-input-border-hover)] hover:text-[var(--wb-ink)]"
+            className={iconBtnCls(false)}
           >
             {theme === "dark" ? (
               <Sun className="h-3.5 w-3.5" aria-hidden="true" />

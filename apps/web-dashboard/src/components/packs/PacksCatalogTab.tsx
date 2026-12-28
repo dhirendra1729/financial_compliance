@@ -183,7 +183,7 @@ export function PacksCatalogTab({
               {sectionErrorPacks && (
                 <div
                   role="alert"
-                  className="rounded-md border border-[var(--wb-fail-border)] bg-[var(--wb-fail-bg)] px-3 py-2 text-xs font-medium text-[var(--wb-fail-ink)]"
+                  className="border-l-2 border-l-[var(--wb-fail-border)] bg-[var(--wb-fail-bg)] px-3 py-2 text-xs font-medium text-[var(--wb-fail-ink)]"
                 >
                   Packs unavailable: {sectionErrorPacks}
                 </div>
@@ -284,7 +284,7 @@ export function PacksCatalogTab({
               {sectionErrorCatalog && (
                 <div
                   role="alert"
-                  className="rounded-md border border-[var(--wb-fail-border)] bg-[var(--wb-fail-bg)] px-3 py-2 text-xs font-medium text-[var(--wb-fail-ink)]"
+                  className="border-l-2 border-l-[var(--wb-fail-border)] bg-[var(--wb-fail-bg)] px-3 py-2 text-xs font-medium text-[var(--wb-fail-ink)]"
                 >
                   Catalog unavailable: {sectionErrorCatalog}
                 </div>
@@ -488,7 +488,7 @@ export function PacksCatalogTab({
                     label="Manifest JCS JSON"
                     badge={`${selectedPackDetail.rulesCount} rules`}
                   >
-                    <pre className="scroll-thin max-h-60 overflow-auto rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] p-3 font-mono text-[11px] leading-relaxed text-[var(--wb-ink)]">
+                    <pre className="scroll-thin max-h-60 overflow-auto bg-[var(--wb-surface)]/40 p-3 font-mono text-[11px] leading-relaxed text-[var(--wb-ink)]">
                       {prettyJson(selectedPackDetail.manifestJcsJson)}
                     </pre>
                   </TraceDisclosure>
@@ -567,7 +567,7 @@ export function PacksCatalogTab({
                   </div>
 
                   {/* Golden Fixtures Verifier */}
-                  <div className="space-y-3 rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] p-3">
+                  <div className="space-y-3 bg-[var(--wb-surface)]/40 p-3">
                     <CodeEditorField
                       id="pack-golden-fixtures"
                       label="Golden Fixtures Verifier"
@@ -627,7 +627,7 @@ export function PacksCatalogTab({
 
                     {fixtureReport && (
                       <div className="space-y-2.5 pt-1">
-                        <div className="grid grid-cols-3 gap-2">
+                        <div className="grid grid-cols-3 gap-px bg-[var(--wb-hairline)]">
                           <StatTile
                             label="Passed"
                             value={`${fixtureReport.passedFixtures} / ${fixtureReport.totalFixtures}`}
@@ -648,7 +648,7 @@ export function PacksCatalogTab({
                               {fixtureReport.failures.map((f, idx) => (
                                 <li
                                   key={`${f.fixtureId}-${f.targetRuleId}-${idx}`}
-                                  className="rounded-md border border-[var(--wb-fail-border)] bg-[var(--wb-fail-bg)] p-2.5 text-xs"
+                                  className="border-l-2 border-l-[var(--wb-fail-border)] bg-[var(--wb-fail-bg)] p-2.5 text-xs"
                                 >
                                   <div className="flex flex-wrap items-center justify-between gap-2">
                                     <span className="font-mono font-semibold text-[var(--wb-fail-ink)]">
@@ -669,7 +669,7 @@ export function PacksCatalogTab({
                             </ul>
                           </div>
                         ) : fixtureReport.totalFixtures > 0 ? (
-                          <p className="rounded-md border border-[var(--wb-pass-border)] bg-[var(--wb-pass-bg)] px-3 py-2 text-xs font-medium text-[var(--wb-pass-ink)]">
+                          <p className="border-l-2 border-l-[var(--wb-pass-border)] bg-[var(--wb-pass-bg)] px-3 py-2 text-xs font-medium text-[var(--wb-pass-ink)]">
                             100% golden fixtures passed. Safe to run fail-closed install.
                           </p>
                         ) : null}
@@ -678,7 +678,7 @@ export function PacksCatalogTab({
                   </div>
 
                   {/* Safe Pack Installer */}
-                  <div className="space-y-3 rounded-md border border-[var(--wb-accent)]/40 bg-[var(--wb-accent-soft)] p-3.5">
+                  <div className="space-y-3 border-l-2 border-l-[var(--wb-accent)] bg-[var(--wb-accent-soft)] p-3.5">
                     <div className="space-y-1">
                       <h4 className="text-xs font-semibold text-[var(--wb-ink)]">
                         Safe Pack Installer
@@ -719,7 +719,7 @@ export function PacksCatalogTab({
                     </div>
 
                     {installResult && (
-                      <div className="space-y-2.5 rounded-md border border-[var(--wb-pass-border)] bg-[var(--wb-pass-bg)] p-3 text-xs text-[var(--wb-pass-ink)]">
+                      <div className="space-y-2.5 border-l-2 border-l-[var(--wb-pass-border)] bg-[var(--wb-pass-bg)] p-3 text-xs text-[var(--wb-pass-ink)]">
                         <p className="font-semibold">
                           Installed {installResult.packId} v
                           {installResult.packVersion} —{" "}
@@ -802,7 +802,7 @@ export function PacksCatalogTab({
       >
         <div className="space-y-4">
           {!canManagePacks && (
-            <div className="flex items-center gap-2 rounded-md border border-[var(--wb-warn-border)] bg-[var(--wb-warn-bg)] px-3 py-2 text-xs text-[var(--wb-warn-ink)]">
+            <div className="flex items-center gap-2 border-l-2 border-l-[var(--wb-warn-border)] bg-[var(--wb-warn-bg)] px-3 py-2 text-xs text-[var(--wb-warn-ink)]">
               <Lock className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>
                 Read-only access. Registering signed packs requires{" "}
@@ -813,7 +813,7 @@ export function PacksCatalogTab({
           )}
 
           {prefillNotice && (
-            <div className="rounded-md border border-[var(--wb-accent)]/40 bg-[var(--wb-accent-soft)] px-3 py-2 text-xs text-[var(--wb-ink)]">
+            <div className="border-l-2 border-l-[var(--wb-accent)] bg-[var(--wb-accent-soft)] px-3 py-2 text-xs text-[var(--wb-ink)]">
               {prefillNotice}
             </div>
           )}

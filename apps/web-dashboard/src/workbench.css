@@ -1,0 +1,353 @@
+/* Hallmark · shape: app screen · genre: modern-minimal · theme: antigravity-boxless (by request) · accent: #3B82F6 · v2.0.0 */
+/* Hallmark · pre-emit critique: P5 H5 E5 S5 R5 V5 · weakest: E, existing 14 views used boxed cards; flattened primitives, toolbars, and split panes to single-axis hairlines */
+
+:root {
+  color-scheme: dark;
+
+  /* Core Boxless Surface Hierarchy (Dark Mode Default) */
+  --wb-bg: #0E0F12;
+  --wb-surface: #13151A;
+  --wb-surface-2: #181A20;
+  --wb-overlay-bg: #1A1D24;
+  --wb-scrim: rgba(0, 0, 0, 0.58);
+
+  /* Hover / Active Row Fills & Hairline Dividers */
+  --wb-hover-fill: rgba(255, 255, 255, 0.04);
+  --wb-active-fill: rgba(255, 255, 255, 0.08);
+  --wb-hairline: rgba(255, 255, 255, 0.07);
+
+  /* Floating Overlay Borders & Elevation */
+  --wb-border: rgba(255, 255, 255, 0.14);
+  --wb-border-subtle: rgba(255, 255, 255, 0.07);
+  --wb-overlay-shadow: 0 18px 48px rgba(0, 0, 0, 0.58), 0 2px 8px rgba(0, 0, 0, 0.36);
+
+  /* Recessed Inputs (>= 3.2:1 contrast border) */
+  --wb-input-bg: #0A0B0E;
+  --wb-input-focus-bg: #07080B;
+  --wb-input-border: #5C6378;
+  --wb-input-border-hover: #7D859B;
+  --wb-input-inset: rgba(0, 0, 0, 0.24);
+
+  /* Text Hierarchy */
+  --wb-ink: #E4E6EB;
+  --wb-ink-2: #A6ACB9;
+  --wb-ink-3: #7D8290;
+
+  /* Single Sharp Accent */
+  --wb-accent: #3B82F6;
+  --wb-accent-btn-hover: #2563EB;
+  --wb-accent-hover: #60A5FA;
+  --wb-accent-soft: rgba(59, 130, 246, 0.14);
+  --wb-accent-ink: #FFFFFF;
+
+  /* Semantic Status Tokens */
+  --wb-pass-ink: #4ADE80;
+  --wb-pass-bg: rgba(74, 222, 128, 0.12);
+  --wb-pass-border: rgba(74, 222, 128, 0.45);
+
+  --wb-fail-ink: #FF8080;
+  --wb-fail-bg: rgba(248, 113, 113, 0.14);
+  --wb-fail-border: rgba(248, 113, 113, 0.48);
+
+  --wb-warn-ink: #FBBF24;
+  --wb-warn-bg: rgba(251, 191, 36, 0.12);
+  --wb-warn-border: rgba(251, 191, 36, 0.45);
+
+  /* Typography */
+  --wb-font-sans: "Inter", "Geist", "Public Sans", system-ui, -apple-system, sans-serif;
+  --wb-font-mono: "JetBrains Mono", "Geist Mono", ui-monospace, monospace;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+
+  --wb-bg: #FFFFFF;
+  --wb-surface: #F5F6F8;
+  --wb-surface-2: #ECEEF2;
+  --wb-overlay-bg: #FFFFFF;
+  --wb-scrim: rgba(14, 15, 18, 0.36);
+
+  --wb-hover-fill: rgba(14, 15, 18, 0.04);
+  --wb-active-fill: rgba(14, 15, 18, 0.08);
+  --wb-hairline: rgba(14, 15, 18, 0.09);
+
+  --wb-border: rgba(14, 15, 18, 0.16);
+  --wb-border-subtle: rgba(14, 15, 18, 0.09);
+  --wb-overlay-shadow: 0 16px 40px rgba(14, 15, 18, 0.16), 0 2px 6px rgba(14, 15, 18, 0.08);
+
+  --wb-input-bg: #FFFFFF;
+  --wb-input-focus-bg: #FFFFFF;
+  --wb-input-border: #6B7280;
+  --wb-input-border-hover: #374151;
+  --wb-input-inset: rgba(14, 15, 18, 0.04);
+
+  --wb-ink: #111318;
+  --wb-ink-2: #4B5160;
+  --wb-ink-3: #5E6474;
+
+  --wb-accent: #2563EB;
+  --wb-accent-btn-hover: #1D4ED8;
+  --wb-accent-hover: #1D4ED8;
+  --wb-accent-soft: rgba(37, 99, 235, 0.10);
+  --wb-accent-ink: #FFFFFF;
+
+  --wb-pass-ink: #166534;
+  --wb-pass-bg: rgba(22, 163, 74, 0.10);
+  --wb-pass-border: rgba(22, 163, 74, 0.45);
+
+  --wb-fail-ink: #B91C1C;
+  --wb-fail-bg: rgba(220, 38, 38, 0.10);
+  --wb-fail-border: rgba(220, 38, 38, 0.45);
+
+  --wb-warn-ink: #92400E;
+  --wb-warn-bg: rgba(217, 119, 6, 0.11);
+  --wb-warn-border: rgba(217, 119, 6, 0.45);
+}
+
+/* ============================================================================
+   Boxless IDE Shell Base & Typography (Strictly scoped under .wb-shell)
+   Leaves #home (LandingPage.tsx) outside .wb-shell completely untouched.
+   ============================================================================ */
+
+.wb-shell {
+  background-color: var(--wb-bg);
+  color: var(--wb-ink);
+  font-family: var(--wb-font-sans);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.wb-shell ::selection {
+  background: var(--wb-accent-soft);
+  color: var(--wb-ink);
+}
+
+.wb-shell :focus-visible {
+  outline: 2px solid var(--wb-accent);
+  outline-offset: 1px;
+  box-shadow: none;
+}
+
+.wb-shell input,
+.wb-shell textarea,
+.wb-shell select {
+  caret-color: var(--wb-accent);
+}
+
+.wb-shell input[type="checkbox"] {
+  accent-color: var(--wb-accent);
+}
+
+.wb-shell .scroll-thin {
+  scrollbar-width: thin;
+  scrollbar-color: var(--wb-border) transparent;
+}
+
+/* Floating Overlays (ONLY surfaces with 4-sided borders & elevation) */
+.wb-overlay {
+  background-color: var(--wb-overlay-bg);
+  border: 1px solid var(--wb-border);
+  box-shadow: var(--wb-overlay-shadow);
+  color: var(--wb-ink);
+}
+
+/* Collapsible Sidebar Section Header (11px uppercase tracked-out muted text) */
+.wb-sidebar-section-header {
+  display: flex;
+  width: 100%;
+  cursor: pointer;
+  list-style: none;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.4rem 0.75rem;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--wb-ink-3);
+  user-select: none;
+}
+
+.wb-sidebar-section-header::-webkit-details-marker {
+  display: none;
+}
+
+.wb-sidebar-section-header:hover {
+  background-color: var(--wb-hover-fill);
+  color: var(--wb-ink-2);
+}
+
+/* Single-Axis 1px Pane Resize Handles */
+.wb-resize-v {
+  position: relative;
+  width: 1px;
+  flex-shrink: 0;
+  cursor: col-resize;
+  background-color: var(--wb-hairline);
+  touch-action: none;
+}
+
+.wb-resize-v::after {
+  content: "";
+  position: absolute;
+  inset: 0 -3px;
+  z-index: 10;
+}
+
+.wb-resize-v:hover,
+.wb-resize-v[data-dragging="true"] {
+  background-color: var(--wb-accent);
+}
+
+.wb-resize-h {
+  position: relative;
+  height: 1px;
+  flex-shrink: 0;
+  cursor: row-resize;
+  background-color: var(--wb-hairline);
+  touch-action: none;
+}
+
+.wb-resize-h::after {
+  content: "";
+  position: absolute;
+  inset: -3px 0;
+  z-index: 10;
+}
+
+.wb-resize-h:hover,
+.wb-resize-h[data-dragging="true"] {
+  background-color: var(--wb-accent);
+}
+
+/* Boxless Surface & Ledger Table Primitives */
+.wb-shell .ft-card {
+  background-color: transparent;
+  border: 0;
+  border-radius: 0;
+  color: var(--wb-ink);
+}
+
+.wb-shell .ft-card-interactive:hover {
+  transform: none;
+  background-color: var(--wb-hover-fill);
+}
+
+.wb-shell .ft-well {
+  background-color: var(--wb-surface);
+  border: 0;
+  border-radius: 0;
+  color: var(--wb-ink);
+}
+
+.wb-shell .ft-table-wrap {
+  background-color: transparent;
+  border: 0;
+  border-radius: 0;
+  overflow-x: auto;
+}
+
+.wb-shell .ft-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--wb-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.wb-shell .ft-table thead tr {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  border-bottom: 1px solid var(--wb-hairline);
+  background-color: var(--wb-surface-2);
+  color: var(--wb-ink-3);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+.wb-shell .ft-table th,
+.wb-shell .ft-table td {
+  padding: 0.45rem 0.75rem;
+  vertical-align: top;
+}
+
+.wb-shell .ft-table tbody tr + tr {
+  border-top: 1px solid var(--wb-hairline);
+}
+
+.wb-shell .ft-table tbody tr:hover {
+  background-color: var(--wb-hover-fill);
+}
+
+/* Crisp Recessed Input Primitive (NO box-shadow transition per Gate 15) */
+.wb-shell .wb-input {
+  background-color: var(--wb-input-bg);
+  border: 1px solid var(--wb-input-border);
+  color: var(--wb-ink);
+  box-shadow: inset 0 1px 0 var(--wb-input-inset);
+  transition-property: border-color, background-color;
+  transition-duration: 140ms;
+  transition-timing-function: ease;
+}
+
+.wb-shell .wb-input::placeholder {
+  color: var(--wb-ink-3);
+}
+
+.wb-shell .wb-input:hover:not(:disabled):not(:focus) {
+  border-color: var(--wb-input-border-hover);
+}
+
+.wb-shell .wb-input:focus {
+  background-color: var(--wb-input-focus-bg);
+  border-color: var(--wb-accent);
+  outline: 2px solid var(--wb-accent);
+  outline-offset: -1px;
+  box-shadow: none;
+}
+
+/* Dark-mode utility bridge for legacy Tailwind utility classes inside views */
+.wb-shell[data-wb-theme="dark"] .bg-white {
+  background-color: var(--wb-surface);
+}
+
+.wb-shell[data-wb-theme="dark"] .bg-slate-50,
+.wb-shell[data-wb-theme="dark"] .bg-slate-100 {
+  background-color: var(--wb-surface-2);
+}
+
+.wb-shell[data-wb-theme="dark"] .text-slate-900,
+.wb-shell[data-wb-theme="dark"] .text-slate-800 {
+  color: var(--wb-ink);
+}
+
+.wb-shell[data-wb-theme="dark"] .text-slate-700,
+.wb-shell[data-wb-theme="dark"] .text-slate-600,
+.wb-shell[data-wb-theme="dark"] .text-slate-500 {
+  color: var(--wb-ink-2);
+}
+
+.wb-shell[data-wb-theme="dark"] .text-slate-400 {
+  color: var(--wb-ink-3);
+}
+
+.wb-shell[data-wb-theme="dark"] .border-slate-100,
+.wb-shell[data-wb-theme="dark"] .border-slate-200,
+.wb-shell[data-wb-theme="dark"] .border-slate-300 {
+  border-color: var(--wb-hairline);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wb-shell *,
+  .wb-shell *::before,
+  .wb-shell *::after {
+    animation-duration: 0.001ms !important;
+    transition-duration: 0.001ms !important;
+  }
+}

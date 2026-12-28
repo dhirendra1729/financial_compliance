@@ -291,8 +291,8 @@ export function RuleDemoView({
   );
 
   return (
-    <div className="wb-view-enter space-y-4">
-      <div className="overflow-hidden rounded-md border border-[var(--wb-border)] bg-[var(--wb-surface)]">
+    <div className="wb-view-enter divide-y divide-[var(--wb-hairline)]">
+      <div className="bg-[var(--wb-surface)]">
         <ViewToolbar
           className="py-0"
           left={
@@ -436,7 +436,7 @@ export function RuleDemoView({
             ) : (
               <>
                 {scalarEntries.length > 0 && (
-                  <div className="rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] p-3.5">
+                  <div className="bg-[var(--wb-surface)]/40 p-3.5">
                     <div className="mb-2.5 flex items-center justify-between gap-2">
                       <span className="text-xs font-semibold text-[var(--wb-ink)]">
                         Quick Scenario Controls
@@ -557,7 +557,7 @@ export function RuleDemoView({
             ) : !result.supported ? (
               <div
                 role="alert"
-                className="wb-item-enter rounded-md border border-[var(--wb-warn-border)] bg-[var(--wb-warn-bg)] p-3.5 text-xs leading-relaxed text-[var(--wb-warn-ink)]"
+                className="wb-item-enter border-l-2 border-l-[var(--wb-warn-border)] bg-[var(--wb-warn-bg)] p-3.5 text-xs leading-relaxed text-[var(--wb-warn-ink)]"
               >
                 <div className="flex items-start gap-2 font-semibold">
                   <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
@@ -577,7 +577,7 @@ export function RuleDemoView({
             ) : (
               <div className="wb-item-enter space-y-4">
                 {result.backTranslation && (
-                  <div className="rounded-md border border-[var(--wb-accent)]/35 bg-[var(--wb-accent-soft)] p-3">
+                  <div className="border-l-2 border-l-[var(--wb-accent)] bg-[var(--wb-accent-soft)] p-3">
                     <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-semibold uppercase tracking-wider text-[var(--wb-accent-hover)]">
                       <span>Rule Back-Translation</span>
                       <span className="font-mono">{result.modelUsed}</span>
@@ -589,7 +589,7 @@ export function RuleDemoView({
                 )}
 
                 {result.verdict === "PASS" && result.failingClauses.length === 0 && (
-                  <div className="flex items-start gap-2.5 rounded-md border border-[var(--wb-pass-border)] bg-[var(--wb-pass-bg)] p-3.5 text-xs leading-relaxed text-[var(--wb-pass-ink)]">
+                  <div className="flex items-start gap-2.5 border-l-2 border-l-[var(--wb-pass-border)] bg-[var(--wb-pass-bg)] p-3.5 text-xs leading-relaxed text-[var(--wb-pass-ink)]">
                     <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                     <div>
                       <p className="font-semibold">All Clauses Passed</p>
@@ -601,7 +601,7 @@ export function RuleDemoView({
                 )}
 
                 {result.missingFields.length > 0 && (
-                  <div className="rounded-md border border-[var(--wb-warn-border)] bg-[var(--wb-warn-bg)] p-3 text-xs text-[var(--wb-warn-ink)]">
+                  <div className="border-l-2 border-l-[var(--wb-warn-border)] bg-[var(--wb-warn-bg)] p-3 text-xs text-[var(--wb-warn-ink)]">
                     <span className="font-semibold">Missing Required Fields: </span>
                     <span className="font-mono">{result.missingFields.join(", ")}</span>
                   </div>
@@ -615,7 +615,7 @@ export function RuleDemoView({
                     {result.failingClauses.map((fc) => (
                       <div
                         key={`${fc.nodeId}-${fc.op}`}
-                        className="wb-item-enter rounded-md border border-[var(--wb-fail-border)] bg-[var(--wb-fail-bg)] p-3.5 text-xs text-[var(--wb-ink)]"
+                        className="wb-item-enter border-l-2 border-l-[var(--wb-fail-border)] bg-[var(--wb-fail-bg)] p-3.5 text-xs text-[var(--wb-ink)]"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="flex items-center gap-1.5 font-semibold text-[var(--wb-fail-ink)]">
@@ -628,7 +628,7 @@ export function RuleDemoView({
                         </div>
 
                         <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                          <div className="rounded-md border border-[var(--wb-border)] bg-[var(--wb-surface)] p-2.5">
+                          <div className="bg-[var(--wb-surface)]/60 p-2.5">
                             <span className="block font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--wb-ink-3)]">
                               Observed
                             </span>
@@ -636,7 +636,7 @@ export function RuleDemoView({
                               {fc.observedSummary}
                             </span>
                           </div>
-                          <div className="rounded-md border border-[var(--wb-accent)]/35 bg-[var(--wb-surface)] p-2.5">
+                          <div className="border-l-2 border-l-[var(--wb-accent)] bg-[var(--wb-surface)]/60 p-2.5">
                             <span className="block font-mono text-[10px] font-semibold uppercase tracking-wider text-[var(--wb-accent-hover)]">
                               Expected
                             </span>

@@ -256,16 +256,16 @@ export function EmployeeQaView({ onError }: Props) {
   const activeCitations = activeAssistantTurn?.citations ?? [];
 
   return (
-    <div className="wb-view-enter space-y-4">
-      <div className="overflow-hidden rounded-md border border-[var(--wb-border)] bg-[var(--wb-surface)]">
+    <div className="wb-view-enter divide-y divide-[var(--wb-hairline)]">
+      <div className="bg-[var(--wb-surface)]">
         <ViewToolbar
-          className="border-b-0"
+          className=""
           left={
             <div className="flex flex-wrap items-center gap-2">
               {session ? (
                 <div
                   aria-label="Verified workspace scope"
-                  className="inline-flex h-8 items-center gap-2 rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] px-2.5 text-xs"
+                  className="inline-flex h-8 items-center gap-2 bg-[var(--wb-surface)]/40 px-2.5 text-xs"
                 >
                   <Lock
                     className="h-3.5 w-3.5 shrink-0 text-[var(--wb-pass-ink)]"
@@ -325,7 +325,7 @@ export function EmployeeQaView({ onError }: Props) {
                 />
               </div>
 
-              <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] px-2.5 text-xs font-medium text-[var(--wb-ink-2)] hover:text-[var(--wb-ink)]">
+              <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 bg-[var(--wb-surface)]/40 px-2.5 text-xs font-medium text-[var(--wb-ink-2)] hover:text-[var(--wb-ink)]">
                 <input
                   type="checkbox"
                   checked={includeHistory}
@@ -392,7 +392,7 @@ export function EmployeeQaView({ onError }: Props) {
                         type="button"
                         disabled={busy}
                         onClick={() => void sendMessage(prompt)}
-                        className="signal-transition cursor-pointer rounded-md border border-[var(--wb-border)] bg-[var(--wb-surface-2)] px-3 py-1.5 text-left text-xs font-medium text-[var(--wb-ink-2)] hover:border-[var(--wb-accent)] hover:bg-[var(--wb-accent-soft)] hover:text-[var(--wb-ink)] disabled:cursor-not-allowed disabled:opacity-45"
+                        className="signal-transition cursor-pointer bg-[var(--wb-surface)]/70 px-3 py-1.5 text-left text-xs font-medium text-[var(--wb-ink-2)] hover:border-[var(--wb-accent)] hover:bg-[var(--wb-accent-soft)] hover:text-[var(--wb-ink)] disabled:cursor-not-allowed disabled:opacity-45"
                       >
                         {prompt}
                       </button>
@@ -405,7 +405,7 @@ export function EmployeeQaView({ onError }: Props) {
                     return (
                       <div
                         key={msg.id}
-                        className="wb-item-enter rounded-md border border-[var(--wb-border)] border-l-2 border-l-[var(--wb-accent)] bg-[var(--wb-surface-2)] px-3.5 py-2.5 text-[13px] text-[var(--wb-ink)]"
+                        className="wb-item-enter border-l-2 border-l-[var(--wb-accent)] bg-[var(--wb-surface)] px-3.5 py-2.5 text-[13px] text-[var(--wb-ink)]"
                       >
                         <div className="mb-1 flex items-center justify-between gap-2 text-[10px] font-semibold uppercase tracking-wider text-[var(--wb-ink-3)]">
                           <span>You · {role}</span>
@@ -487,7 +487,7 @@ export function EmployeeQaView({ onError }: Props) {
               )}
 
               {busy && (
-                <div className="wb-item-enter inline-flex items-center gap-2 rounded-md border border-[var(--wb-border)] bg-[var(--wb-surface-2)] px-3 py-2 text-xs font-medium text-[var(--wb-ink-2)]">
+                <div className="wb-item-enter inline-flex items-center gap-2 bg-[var(--wb-surface)]/70 px-3 py-2 text-xs font-medium text-[var(--wb-ink-2)]">
                   <span
                     className="h-2 w-2 animate-pulse rounded-full bg-[var(--wb-accent)]"
                     aria-hidden="true"
@@ -643,7 +643,7 @@ export function EmployeeQaView({ onError }: Props) {
                       {chunks.map((chunk) => (
                         <li
                           key={chunk.chunkId}
-                          className="rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] p-3"
+                          className="bg-[var(--wb-surface)]/40 p-3"
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <span className="font-semibold text-[var(--wb-ink)]">
@@ -740,7 +740,7 @@ export function EmployeeQaView({ onError }: Props) {
                   {policySavedMsg && (
                     <p
                       role="status"
-                      className="rounded-md border border-[var(--wb-pass-border)] bg-[var(--wb-pass-bg)] px-3 py-2 text-xs font-semibold text-[var(--wb-pass-ink)]"
+                      className="border-l-2 border-l-[var(--wb-pass-border)] bg-[var(--wb-pass-bg)] px-3 py-2 text-xs font-semibold text-[var(--wb-pass-ink)]"
                     >
                       {policySavedMsg}
                     </p>

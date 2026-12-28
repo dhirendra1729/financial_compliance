@@ -791,7 +791,7 @@ function EvaluateRulesPane({
                 return (
                   <li
                     key={`${res.ruleVersionId}-v${res.versionNum}`}
-                    className="rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] p-3 text-xs"
+                    className="bg-[var(--wb-surface)]/40 p-3 text-xs"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="font-mono text-xs font-semibold text-[var(--wb-ink)]">
@@ -1017,7 +1017,7 @@ function ReviewQueuePane({
             return (
               <li
                 key={r.ruleVersionId}
-                className="wb-item-enter rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] p-3.5 text-xs text-[var(--wb-ink)]"
+                className="wb-item-enter bg-[var(--wb-surface)]/40 p-3.5 text-xs text-[var(--wb-ink)]"
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0">
@@ -1048,7 +1048,7 @@ function ReviewQueuePane({
                 {isSelfAuthored && (
                   <p
                     role="note"
-                    className="mt-2.5 flex items-center gap-1.5 rounded-md border border-[var(--wb-warn-border)] bg-[var(--wb-warn-bg)] px-2.5 py-1.5 text-[11px] font-medium text-[var(--wb-warn-ink)]"
+                    className="mt-2.5 flex items-center gap-1.5 border-l-2 border-l-[var(--wb-warn-border)] bg-[var(--wb-warn-bg)] px-2.5 py-1.5 text-[11px] font-medium text-[var(--wb-warn-ink)]"
                   >
                     <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                     <span>Switch to an Approver account to approve your own draft.</span>
@@ -1065,7 +1065,7 @@ function ReviewQueuePane({
                         {metricPairs.map(([label, val]) => (
                           <div
                             key={label}
-                            className="rounded-md border border-[var(--wb-border)] bg-[var(--wb-surface)] px-2.5 py-1.5"
+                            className="bg-[var(--wb-surface)]/60 px-2.5 py-1.5"
                           >
                             <dt className="text-[10px] font-semibold uppercase tracking-wide text-[var(--wb-ink-3)]">
                               {label}
@@ -1427,9 +1427,9 @@ export function RulesView({
   }
 
   return (
-    <div className="wb-view-enter space-y-4">
+    <div className="wb-view-enter divide-y divide-[var(--wb-hairline)]">
       <ViewToolbar
-        className="rounded-md border border-[var(--wb-border)]"
+        className=""
         left={
           <UnderlineTabs
             ariaLabel="Rule workspace mode"
@@ -1459,7 +1459,7 @@ export function RulesView({
           <>
             <div
               aria-label="Verified reviewer identity"
-              className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] px-2.5 py-1 text-[11px] text-[var(--wb-ink-2)]"
+              className="inline-flex max-w-full items-center gap-1.5 bg-[var(--wb-surface)]/40 px-2.5 py-1 text-[11px] text-[var(--wb-ink-2)]"
             >
               <ShieldCheck
                 className="h-3.5 w-3.5 shrink-0 text-[var(--wb-accent-hover)]"
@@ -1502,7 +1502,7 @@ export function RulesView({
       {notice && (
         <div
           role="status"
-          className="wb-item-enter flex flex-wrap items-center justify-between gap-3 rounded-md border border-[var(--wb-pass-border)] bg-[var(--wb-pass-bg)] px-3.5 py-2 text-xs font-medium text-[var(--wb-pass-ink)]"
+          className="wb-item-enter flex flex-wrap items-center justify-between gap-3 border-l-2 border-l-[var(--wb-pass-border)] bg-[var(--wb-pass-bg)] px-3.5 py-2 text-xs font-medium text-[var(--wb-pass-ink)]"
         >
           <span className="flex items-center gap-2">
             <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />

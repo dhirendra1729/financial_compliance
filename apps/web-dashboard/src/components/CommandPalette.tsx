@@ -13,6 +13,9 @@ import {
   MessageSquare,
   Moon,
   Package,
+  PanelBottom,
+  PanelLeft,
+  PanelRight,
   Scale,
   Search,
   Settings,
@@ -44,6 +47,9 @@ export interface CommandPaletteProps {
   onNavigate: (route: RouteView) => void;
   theme: "dark" | "light";
   onToggleTheme: () => void;
+  onToggleSidebar?: () => void;
+  onToggleBottomPanel?: () => void;
+  onToggleRightPanel?: () => void;
   activeLlmMode: LlmRuntimeMode;
   onSwitchLlmMode: (mode: LlmRuntimeMode) => void;
   authMode?: AuthMode;
@@ -189,6 +195,9 @@ export function CommandPalette({
   onNavigate,
   theme,
   onToggleTheme,
+  onToggleSidebar,
+  onToggleBottomPanel,
+  onToggleRightPanel,
   activeLlmMode,
   onSwitchLlmMode,
   authMode,
@@ -223,6 +232,42 @@ export function CommandPalette({
       icon: theme === "dark" ? Sun : Moon,
       onSelect: onToggleTheme,
     });
+
+    if (onToggleSidebar) {
+      list.push({
+        id: "toggle-sidebar",
+        label: "Toggle Primary Sidebar",
+        section: "Preferences",
+        hint: "⌘B",
+        keywords: "toggle hide show collapse sidebar explorer left panel",
+        icon: PanelLeft,
+        onSelect: onToggleSidebar,
+      });
+    }
+
+    if (onToggleBottomPanel) {
+      list.push({
+        id: "toggle-bottom-panel",
+        label: "Toggle Bottom Output Panel",
+        section: "Preferences",
+        hint: "⌘J",
+        keywords: "toggle hide show collapse bottom output terminal console panel",
+        icon: PanelBottom,
+        onSelect: onToggleBottomPanel,
+      });
+    }
+
+    if (onToggleRightPanel) {
+      list.push({
+        id: "toggle-right-panel",
+        label: "Toggle Right Inspector Panel",
+        section: "Preferences",
+        hint: "⌘\\",
+        keywords: "toggle hide show collapse right inspector panel",
+        icon: PanelRight,
+        onSelect: onToggleRightPanel,
+      });
+    }
 
     list.push(
       {
@@ -269,6 +314,9 @@ export function CommandPalette({
     onNavigate,
     theme,
     onToggleTheme,
+    onToggleSidebar,
+    onToggleBottomPanel,
+    onToggleRightPanel,
     activeLlmMode,
     onSwitchLlmMode,
     authMode,
@@ -348,7 +396,7 @@ export function CommandPalette({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/60 px-4 pt-[12vh] backdrop-blur-[1px]"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-[var(--wb-scrim)] px-4 pt-[12vh]"
       role="dialog"
       aria-modal="true"
       aria-label="Command palette"
@@ -356,8 +404,8 @@ export function CommandPalette({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-[560px] overflow-hidden rounded-md border border-[var(--wb-border)] bg-[var(--wb-surface)] text-[var(--wb-ink)] shadow-2xl">
-        <div className="flex items-center gap-2.5 border-b border-[var(--wb-border)] bg-[var(--wb-bg)] px-3.5 py-2.5">
+      <div className="wb-overlay w-full max-w-[560px] overflow-hidden rounded-[6px]">
+        <div className="flex items-center gap-2.5 border-b border-[var(--wb-hairline)] bg-[var(--wb-input-bg)] px-3.5 py-2.5">
           <Search className="h-4 w-4 shrink-0 text-[var(--wb-ink-3)]" aria-hidden="true" />
           <input
             ref={inputRef}
@@ -376,15 +424,15 @@ export function CommandPalette({
             aria-label="Search commands"
             className="w-full bg-transparent text-[13px] text-[var(--wb-ink)] placeholder:text-[var(--wb-ink-3)] focus:outline-none"
           />
-          <kbd className="rounded border border-[var(--wb-border)] bg-[var(--wb-surface)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--wb-ink-3)]">
-            ESC
+          <kbd className="rounded-[3px] bg-[var(--wb-active-fill)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--wb-ink-3)]">
+            Esc
           </kbd>
         </div>
 
         <div
           id={listboxId}
           aria-label="Command results"
-          className="scroll-thin max-h-[360px] overflow-y-auto p-1.5"
+          className="scroll-thin max-h-[360px] overflow-y-auto p-1"
           role="listbox"
         >
           {filtered.length === 0 ? (
@@ -400,7 +448,7 @@ export function CommandPalette({
               return (
                 <div key={item.id}>
                   {showSection && (
-                    <div className="px-2.5 pt-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--wb-ink-3)]">
+                    <div className="px-2.5 pt-2 pb-1 text-[11px] font-medium text-[var(--wb-ink-3)]">
                       {item.section}
                     </div>
                   )}
@@ -415,10 +463,10 @@ export function CommandPalette({
                       item.onSelect();
                       onClose();
                     }}
-                    className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 py-2 text-left text-xs transition ${
+                    className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-[4px] px-2.5 py-1.5 text-left text-[12px] transition-colors ${
                       isSelected
                         ? "bg-[var(--wb-accent-soft)] text-[var(--wb-ink)]"
-                        : "text-[var(--wb-ink-2)] hover:bg-[var(--wb-surface-2)] hover:text-[var(--wb-ink)]"
+                        : "bg-transparent text-[var(--wb-ink-2)] hover:bg-[var(--wb-hover-fill)] hover:text-[var(--wb-ink)]"
                     }`}
                   >
                     <span className="flex min-w-0 items-center gap-2.5">
@@ -432,12 +480,12 @@ export function CommandPalette({
                         {item.label}
                       </span>
                       {item.active && (
-                        <span className="rounded border border-[var(--wb-pass-border)] bg-[var(--wb-pass-bg)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--wb-pass-ink)]">
+                        <span className="rounded-[3px] bg-[var(--wb-pass-bg)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--wb-pass-ink)]">
                           Current
                         </span>
                       )}
                     </span>
-                    <span className="flex shrink-0 items-center gap-2 font-mono text-[10px] text-[var(--wb-ink-3)]">
+                    <span className="flex shrink-0 items-center gap-2 font-mono text-[11px] text-[var(--wb-ink-3)]">
                       {item.hint && <span>{item.hint}</span>}
                       {isSelected && <CornerDownLeft className="h-3 w-3" aria-hidden="true" />}
                     </span>
@@ -448,8 +496,8 @@ export function CommandPalette({
           )}
         </div>
 
-        <div className="flex items-center justify-between border-t border-[var(--wb-border)] bg-[var(--wb-surface-2)] px-3.5 py-1.5 font-mono text-[10px] text-[var(--wb-ink-3)]">
-          <span>↑↓ navigate · ↵ select</span>
+        <div className="flex items-center justify-between border-t border-[var(--wb-hairline)] bg-[var(--wb-surface-2)] px-3.5 py-1.5 font-mono text-[11px] text-[var(--wb-ink-3)]">
+          <span>↑↓ navigate / ↵ select</span>
           <span>⌘K / Ctrl+K</span>
         </div>
       </div>

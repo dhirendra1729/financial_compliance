@@ -233,9 +233,9 @@ export function DocumentAuditView({ onError, onDataChanged }: Props) {
   const ruleRows = latest ? (latest.ruleResults ?? latest.results ?? []) : [];
 
   return (
-    <div className="wb-view-enter space-y-4">
+    <div className="wb-view-enter divide-y divide-[var(--wb-hairline)]">
       <ViewToolbar
-        className="rounded-md border border-[var(--wb-border)] py-0"
+        className="py-0"
         left={
           <UnderlineTabs<"text" | "upload">
             ariaLabel="Document audit input mode"
@@ -542,7 +542,7 @@ export function DocumentAuditView({ onError, onDataChanged }: Props) {
                     (latest.unverifiedFields?.length ?? 0) > 0) && (
                     <div
                       role="alert"
-                      className="rounded-md border border-[var(--wb-fail-border)] bg-[var(--wb-fail-bg)] p-3 text-[var(--wb-fail-ink)]"
+                      className="border-l-2 border-l-[var(--wb-fail-border)] bg-[var(--wb-fail-bg)] p-3 text-[var(--wb-fail-ink)]"
                     >
                       {(latest.ipiFlags?.length ?? 0) > 0 && (
                         <span className="flex items-center gap-1.5 font-semibold">
@@ -561,7 +561,7 @@ export function DocumentAuditView({ onError, onDataChanged }: Props) {
                   {(latest.missingFields?.length ?? 0) > 0 && (
                     <div
                       role="status"
-                      className="rounded-md border border-[var(--wb-warn-border)] bg-[var(--wb-warn-bg)] p-3 text-[var(--wb-warn-ink)]"
+                      className="border-l-2 border-l-[var(--wb-warn-border)] bg-[var(--wb-warn-bg)] p-3 text-[var(--wb-warn-ink)]"
                     >
                       <span className="block font-semibold">
                         Missing Information ({latest.missingFields.length})
@@ -592,7 +592,7 @@ export function DocumentAuditView({ onError, onDataChanged }: Props) {
                     {ruleRows.length === 0 ? (
                       <SectionEmpty message="No individual rule trace entries recorded for this run." />
                     ) : (
-                      <ul className="scroll-thin max-h-[420px] divide-y divide-[var(--wb-border-subtle)] overflow-y-auto rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)]">
+                      <ul className="scroll-thin max-h-[420px] divide-y divide-[var(--wb-hairline)] overflow-y-auto bg-[var(--wb-surface)]/40">
                         {ruleRows.map((r) => {
                           const detail =
                             r.trace?.detail ??

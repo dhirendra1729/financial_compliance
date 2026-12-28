@@ -263,16 +263,16 @@ export function LlmSettingsView({
   const activeKey = keys.find((k) => k.keyId === settings?.activeKeyId);
 
   return (
-    <div className="wb-view-enter space-y-4">
-      <div className="overflow-hidden rounded-md border border-[var(--wb-border)] bg-[var(--wb-surface)]">
+    <div className="wb-view-enter divide-y divide-[var(--wb-hairline)]">
+      <div className="bg-[var(--wb-surface)]">
         <ViewToolbar
-          className="border-b-0"
+          className=""
           left={
             <div className="flex flex-wrap items-center gap-2.5">
               <div
                 role="group"
                 aria-label="Active AI runtime mode"
-                className="inline-flex items-center rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] p-0.5"
+                className="inline-flex items-center bg-[var(--wb-surface)]/40 p-0.5"
               >
                 <button
                   type="button"
@@ -302,7 +302,7 @@ export function LlmSettingsView({
                 </button>
               </div>
 
-              <span className="inline-flex items-center gap-1.5 rounded-md border border-[var(--wb-border)] bg-[var(--wb-bg)] px-2.5 py-1 text-[11px] text-[var(--wb-ink-2)]">
+              <span className="inline-flex items-center gap-1.5 bg-[var(--wb-surface)]/40 px-2.5 py-1 text-[11px] text-[var(--wb-ink-2)]">
                 <ShieldCheck
                   className={`h-3.5 w-3.5 ${
                     settings?.consentAccepted
@@ -357,7 +357,7 @@ export function LlmSettingsView({
       {confirmRevokeAll && keys.length > 0 && (
         <div
           role="alert"
-          className="wb-item-enter flex flex-wrap items-center justify-between gap-3 rounded-md border border-[var(--wb-fail-border)] bg-[var(--wb-fail-bg)] px-4 py-3 text-xs text-[var(--wb-fail-ink)]"
+          className="wb-item-enter flex flex-wrap items-center justify-between gap-3 border-l-2 border-l-[var(--wb-fail-border)] bg-[var(--wb-fail-bg)] px-4 py-3 text-xs text-[var(--wb-fail-ink)]"
         >
           <p className="font-semibold">
             Revoke all {keys.length} saved API {keys.length === 1 ? "key" : "keys"} and switch back
@@ -383,7 +383,7 @@ export function LlmSettingsView({
         </div>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-[var(--wb-border)] bg-[var(--wb-surface-2)] px-4 py-2.5 text-xs text-[var(--wb-ink-2)]">
+      <div className="flex flex-wrap items-center justify-between gap-3 bg-[var(--wb-surface)]/70 px-4 py-2.5 text-xs text-[var(--wb-ink-2)]">
         <div className="flex min-w-0 items-start gap-2.5">
           {isByok ? (
             <KeyRound
