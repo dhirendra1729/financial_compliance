@@ -1,5 +1,6 @@
 package com.kfs.client;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
 import java.util.Map;
 import org.springframework.core.io.Resource;
@@ -288,4 +289,62 @@ public interface PythonLlmClient {
 
     @PostExchange("/v1/internal/demo/parse")
     DemoParseResponse parseDemoRule(@RequestBody DemoParseRequest request);
+
+    record AgentHistoryTurn(
+            @JsonProperty("role") String role,
+            @JsonProperty("content") String content
+    ) {}
+
+    record AgentAttachmentSummary(
+            @JsonProperty("filename") String filename,
+            @JsonProperty("kind") String kind,
+            @JsonProperty("size_bytes") long sizeBytes,
+            @JsonProperty("preview_text") String previewText
+    ) {}
+
+    record AgentToolSchema(
+            @JsonProperty("name") String name,
+            @JsonProperty("description") String description,
+            @JsonProperty("category") String category,
+            @JsonProperty("risk_level") String riskLevel,
+            @JsonProperty("input_schema") Map<String, Object> inputSchema
+    ) {}
+
+    record AgentObservation(
+            @JsonProperty("tool_name") String toolName,
+            @JsonProperty("arguments") Map<String, Object> arguments,
+            @JsonProperty("ok") boolean ok,
+            @JsonProperty("result_summary") String resultSummary
+    ) {}
+
+    record AgentDeepLink(
+            @JsonProperty("label") String label,
+            @JsonProperty("route") String route,
+            @JsonProperty("entity_id") String entityId
+    ) {}
+
+    record AgentStepRequest(
+            @JsonProperty("user_message") String userMessage,
+            @JsonProperty("mode") String mode,
+            @JsonProperty("tenant_id") String tenantId,
+            @JsonProperty("role") String role,
+            @JsonProperty("history") List<AgentHistoryTurn> history,
+            @JsonProperty("attachment") AgentAttachmentSummary attachment,
+            @JsonProperty("tools") List<AgentToolSchema> tools,
+            @JsonProperty("observations") List<AgentObservation> observations
+    ) {}
+
+    record AgentStepResponse(
+            @JsonProperty("action") String action,
+            @JsonProperty("tool_name") String toolName,
+            @JsonProperty("arguments") Map<String, Object> arguments,
+            @JsonProperty("reasoning") String reasoning,
+            @JsonProperty("answer") String answer,
+            @JsonProperty("suggested_follow_ups") List<String> suggestedFollowUps,
+            @JsonProperty("deep_links") List<AgentDeepLink> deepLinks,
+            @JsonProperty("model_used") String modelUsed
+    ) {}
+
+    @PostExchange("/v1/internal/agent/step")
+    AgentStepResponse agentStep(@RequestBody AgentStepRequest request);
 }
