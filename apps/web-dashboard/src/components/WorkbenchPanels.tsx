@@ -8,6 +8,7 @@ import {
   Search,
   Settings,
   Shield,
+  Sparkles,
   Terminal,
   X,
   Zap,
@@ -15,6 +16,8 @@ import {
 import type { LlmRuntimeMode } from "../lib/api";
 import type { OverviewMetrics } from "./OverviewCorridor";
 import { KeyValueList, type WorkbenchTabId } from "./ui";
+
+export type RightDockTab = "inspector" | "agent";
 
 export interface ActivityLogEntry {
   id: string;
@@ -228,6 +231,9 @@ export function EditorTabBar({
 
 export function RightInspectorPanel({
   width,
+  dockTab = "inspector",
+  onSelectDockTab,
+  agentContent,
   activeLabel,
   activeGroupLabel,
   backendOnline,
@@ -243,6 +249,9 @@ export function RightInspectorPanel({
   className = "",
 }: {
   width: number;
+  dockTab?: RightDockTab;
+  onSelectDockTab?: (tab: RightDockTab) => void;
+  agentContent?: ReactNode;
   activeLabel: string;
   activeGroupLabel: string;
   backendOnline: boolean;
@@ -257,27 +266,66 @@ export function RightInspectorPanel({
   onOpenSandbox: () => void;
   className?: string;
 }) {
+  const dockTabCls = (active: boolean) =>
+    `inline-flex h-full cursor-pointer items-center gap-1.5 border-b-2 bg-transparent px-3 text-[12px] whitespace-nowrap transition-colors ${
+      active
+        ? "border-b-[var(--wb-accent)] font-semibold text-[var(--wb-ink)]"
+        : "border-b-transparent font-medium text-[var(--wb-ink-3)] hover:bg-[var(--wb-hover-fill)] hover:text-[var(--wb-ink)]"
+    }`;
+
   return (
     <aside
       id="workbench-right-panel"
-      aria-label="Inspector panel"
+      aria-label={dockTab === "agent" ? "Compliance Agent panel" : "Inspector panel"}
       style={{ width }}
       className={`shrink-0 flex-col bg-[var(--wb-surface)] ${className}`}
     >
-      <div className="flex h-9 shrink-0 items-center justify-between border-b border-[var(--wb-hairline)] bg-[var(--wb-surface-2)] px-3">
-        <span className="text-[12px] font-semibold text-[var(--wb-ink)]">Inspector</span>
+      <div className="flex h-9 shrink-0 items-center justify-between border-b border-[var(--wb-hairline)] bg-[var(--wb-surface-2)] pr-2">
+        {onSelectDockTab ? (
+          <div role="tablist" aria-label="Right dock tabs" className="flex h-full items-stretch">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={dockTab === "agent"}
+              onClick={() => onSelectDockTab("agent")}
+              className={dockTabCls(dockTab === "agent")}
+            >
+              <Sparkles
+                className={`h-3.5 w-3.5 shrink-0 ${
+                  dockTab === "agent" ? "text-[var(--wb-accent)]" : "text-[var(--wb-ink-3)]"
+                }`}
+                aria-hidden="true"
+              />
+              <span>Agent</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={dockTab === "inspector"}
+              onClick={() => onSelectDockTab("inspector")}
+              className={dockTabCls(dockTab === "inspector")}
+            >
+              <span>Inspector</span>
+            </button>
+          </div>
+        ) : (
+          <span className="px-3 text-[12px] font-semibold text-[var(--wb-ink)]">Inspector</span>
+        )}
         <button
           type="button"
           onClick={onClose}
           aria-label="Close inspector panel"
-          title="Close inspector (⌘\)"
+          title="Close right panel (⌘\)"
           className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-[4px] bg-transparent text-[var(--wb-ink-3)] hover:bg-[var(--wb-hover-fill)] hover:text-[var(--wb-ink)]"
         >
           <X className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
       </div>
 
-      <div className="scroll-thin flex-1 divide-y divide-[var(--wb-hairline)] overflow-y-auto">
+      {dockTab === "agent" && agentContent ? (
+        agentContent
+      ) : (
+        <div className="scroll-thin flex-1 divide-y divide-[var(--wb-hairline)] overflow-y-auto">
         <details open className="group">
           <summary className="wb-sidebar-section-header">
             <ChevronRight
@@ -381,7 +429,8 @@ export function RightInspectorPanel({
             </button>
           </div>
         </details>
-      </div>
+        </div>
+      )}
     </aside>
   );
 }

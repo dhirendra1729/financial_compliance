@@ -32,6 +32,7 @@ import {
   type TesseraCheckpoint,
 } from "./lib/api";
 import { AuthProvider, useAuth } from "./lib/auth";
+import { AgentChatPanel } from "./components/AgentChatPanel";
 import { CommandPalette } from "./components/CommandPalette";
 import { LandingPage } from "./components/LandingPage";
 import { MissingKeyModal } from "./components/MissingKeyModal";
@@ -42,6 +43,7 @@ import {
   BottomUtilityPanel,
   EditorTabBar,
   type NavGroupKey,
+  type RightDockTab,
   RightInspectorPanel,
   type TabDescriptor,
 } from "./components/WorkbenchPanels";
@@ -225,6 +227,7 @@ function AppShell() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [sidebarWidth, setSidebarWidth] = useState(248);
   const [rightPanelOpen, setRightPanelOpen] = useState(true);
+  const [rightDockTab, setRightDockTab] = useState<RightDockTab>("inspector");
   const [rightPanelWidth, setRightPanelWidth] = useState(256);
   const [bottomPanelOpen, setBottomPanelOpen] = useState(false);
   const [bottomPanelHeight, setBottomPanelHeight] = useState(184);
@@ -322,6 +325,15 @@ function AppShell() {
     return () => window.removeEventListener("hashchange", handleHashChange);
   }, []);
 
+  const toggleAgent = useCallback(() => {
+    if (rightPanelOpen && rightDockTab === "agent") {
+      setRightPanelOpen(false);
+    } else {
+      setRightDockTab("agent");
+      setRightPanelOpen(true);
+    }
+  }, [rightPanelOpen, rightDockTab]);
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const mod = e.metaKey || e.ctrlKey;
@@ -339,6 +351,9 @@ function AppShell() {
       } else if (key === "j") {
         e.preventDefault();
         setBottomPanelOpen((prev) => !prev);
+      } else if (key === "i") {
+        e.preventDefault();
+        toggleAgent();
       } else if (e.key === "\\") {
         e.preventDefault();
         setRightPanelOpen((prev) => !prev);
@@ -346,12 +361,17 @@ function AppShell() {
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, []);
+  }, [toggleAgent]);
+
+  const activeRightPanelWidth =
+    rightDockTab === "agent"
+      ? clamp(Math.max(rightPanelWidth, 360), 320, 560)
+      : rightPanelWidth;
 
   const startResize = useCallback(
     (kind: "left" | "right" | "bottom", startClientX: number, startClientY: number) => {
       const startLeft = sidebarWidth;
-      const startRight = rightPanelWidth;
+      const startRight = activeRightPanelWidth;
       const startBottom = bottomPanelHeight;
       setDraggingHandle(kind);
 
@@ -359,7 +379,7 @@ function AppShell() {
         if (kind === "left") {
           setSidebarWidth(clamp(startLeft + (ev.clientX - startClientX), 200, 360));
         } else if (kind === "right") {
-          setRightPanelWidth(clamp(startRight + (startClientX - ev.clientX), 220, 380));
+          setRightPanelWidth(clamp(startRight + (startClientX - ev.clientX), 220, 560));
         } else {
           setBottomPanelHeight(clamp(startBottom + (startClientY - ev.clientY), 130, 360));
         }
@@ -374,7 +394,7 @@ function AppShell() {
       window.addEventListener("mousemove", handleMove);
       window.addEventListener("mouseup", handleUp);
     },
-    [sidebarWidth, rightPanelWidth, bottomPanelHeight]
+    [sidebarWidth, activeRightPanelWidth, bottomPanelHeight]
   );
 
   const refreshOverview = useCallback(async () => {
@@ -590,6 +610,7 @@ function AppShell() {
         onToggleSidebar={() => setSidebarCollapsed((c) => !c)}
         onToggleBottomPanel={() => setBottomPanelOpen((o) => !o)}
         onToggleRightPanel={() => setRightPanelOpen((o) => !o)}
+        onToggleAgent={toggleAgent}
         activeLlmMode={activeMode}
         onSwitchLlmMode={(mode) => void handleSwitchLlmMode(mode)}
         authMode={authMode}
@@ -967,6 +988,8 @@ function AppShell() {
         onToggleBottomPanel={() => setBottomPanelOpen((o) => !o)}
         rightPanelOpen={rightPanelOpen}
         onToggleRightPanel={() => setRightPanelOpen((o) => !o)}
+        agentOpen={rightPanelOpen && rightDockTab === "agent"}
+        onToggleAgent={toggleAgent}
         theme={theme}
         onToggleTheme={toggleTheme}
         onOpenPalette={() => setPaletteOpen(true)}
@@ -1313,7 +1336,7 @@ function AppShell() {
           )}
         </div>
 
-        {/* Collapsible & Resizable Right Inspector Panel */}
+        {/* Collapsible & Resizable Right Dock Panel (Agent | Inspector) */}
         {rightPanelOpen && (
           <>
             <div
@@ -1325,7 +1348,26 @@ function AppShell() {
               className="wb-resize-v hidden xl:block"
             />
             <RightInspectorPanel
-              width={rightPanelWidth}
+              width={activeRightPanelWidth}
+              dockTab={rightDockTab}
+              onSelectDockTab={setRightDockTab}
+              agentContent={
+                rightDockTab === "agent" ? (
+                  <AgentChatPanel
+                    backendOnline={health !== null}
+                    onNavigate={selectRoute}
+                    onOpenCase={(caseId) => {
+                      setFocusedCaseId(caseId);
+                      selectRoute("cases");
+                    }}
+                    onOpenChain={(chainId) => {
+                      setFocusedChainId(chainId);
+                      selectRoute("trust");
+                    }}
+                    onDataChanged={() => void refreshOverview()}
+                  />
+                ) : undefined
+              }
               activeLabel={activeTabMeta.label}
               activeGroupLabel={activeGroupLabel}
               backendOnline={health !== null}
@@ -1338,7 +1380,11 @@ function AppShell() {
               onToggleBottomPanel={() => setBottomPanelOpen((o) => !o)}
               onOpenPalette={() => setPaletteOpen(true)}
               onOpenSandbox={() => selectRoute("demo")}
-              className="hidden xl:flex"
+              className={
+                rightDockTab === "agent"
+                  ? "fixed inset-y-9 right-0 z-30 flex border-l border-[var(--wb-hairline)] xl:static xl:z-auto xl:border-l-0"
+                  : "hidden xl:flex"
+              }
             />
           </>
         )}
@@ -1404,9 +1450,23 @@ function AppShell() {
           </button>
           <button
             type="button"
+            onClick={toggleAgent}
+            className={`cursor-pointer rounded-[3px] px-1.5 py-0.25 text-[11px] transition-colors hover:bg-[var(--wb-hover-fill)] hover:text-[var(--wb-ink)] ${
+              rightPanelOpen && rightDockTab === "agent"
+                ? "text-[var(--wb-accent)]"
+                : "text-[var(--wb-ink-3)]"
+            }`}
+            title="Toggle Compliance Agent (⌘I)"
+          >
+            Agent ⌘I
+          </button>
+          <button
+            type="button"
             onClick={() => setRightPanelOpen((o) => !o)}
             className={`cursor-pointer rounded-[3px] px-1.5 py-0.25 text-[11px] transition-colors hover:bg-[var(--wb-hover-fill)] hover:text-[var(--wb-ink)] ${
-              rightPanelOpen ? "text-[var(--wb-accent)]" : "text-[var(--wb-ink-3)]"
+              rightPanelOpen && rightDockTab === "inspector"
+                ? "text-[var(--wb-accent)]"
+                : "text-[var(--wb-ink-3)]"
             }`}
             title="Toggle right inspector (⌘\)"
           >

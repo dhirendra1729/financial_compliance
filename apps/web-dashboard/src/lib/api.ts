@@ -1587,4 +1587,123 @@ export const complianceApi = {
       method: "POST",
       body: JSON.stringify(cmd),
     }),
+
+  // Compliance Agent & MCP Tools
+  listAgentTools: () => listAgentTools(),
+  sendAgentTurn: (request: AgentTurnRequest) => sendAgentTurn(request),
+  sendAgentTurnMultipart: (request: AgentTurnRequest, file?: File | null) =>
+    sendAgentTurnMultipart(request, file),
+  approveAgentAction: (request: AgentApproveRequest) => approveAgentAction(request),
 };
+
+/* ============================================================================
+   Compliance Agent DTOs & Client (matches com.kfs.agent.AgentDtos byte-for-byte)
+   ============================================================================ */
+
+export type AgentMode = "AGENT_CONFIRM_WRITES" | "ASK_ONLY";
+
+export type AgentRiskLevel = "READ_ONLY" | "SAFE_WRITE" | "HIGH_IMPACT_WRITE";
+
+export type AgentTurnStatus = "COMPLETED" | "AWAITING_APPROVAL" | "CANCELLED" | "ERROR";
+
+export interface AgentToolCatalogEntry {
+  name: string;
+  description: string;
+  category: string;
+  riskLevel: AgentRiskLevel | string;
+  inputSchema: Record<string, unknown>;
+}
+
+export interface AgentChatTurn {
+  role: "user" | "assistant" | string;
+  content: string;
+}
+
+export interface AgentDeepLink {
+  label: string;
+  route: string;
+  entityId: string | null;
+}
+
+export interface AgentToolTraceStep {
+  toolName: string;
+  riskLevel: AgentRiskLevel | string;
+  arguments: Record<string, unknown>;
+  ok: boolean;
+  latencyMs: number;
+  summary: string;
+}
+
+export interface AgentPendingApproval {
+  approvalToken: string;
+  toolName: string;
+  category: string;
+  riskLevel: AgentRiskLevel | string;
+  arguments: Record<string, unknown>;
+  reasoning: string;
+  expiresAt: string;
+  attachmentFilename: string | null;
+}
+
+export interface AgentTurnRequest {
+  message: string;
+  mode: AgentMode;
+  history: AgentChatTurn[];
+}
+
+export interface AgentApproveRequest {
+  approvalToken: string;
+  approve: boolean;
+  history: AgentChatTurn[];
+  mode: AgentMode;
+}
+
+export interface AgentTurnResponse {
+  status: AgentTurnStatus | string;
+  answer: string;
+  reasoning: string;
+  modelUsed: string;
+  steps: AgentToolTraceStep[];
+  pendingApproval: AgentPendingApproval | null;
+  deepLinks: AgentDeepLink[];
+  suggestedFollowUps: string[];
+}
+
+export function listAgentTools(): Promise<AgentToolCatalogEntry[]> {
+  return apiJson<AgentToolCatalogEntry[]>("/api/v1/agent/tools");
+}
+
+export function sendAgentTurn(request: AgentTurnRequest): Promise<AgentTurnResponse> {
+  return apiJson<AgentTurnResponse>("/api/v1/agent/turn", {
+    method: "POST",
+    body: JSON.stringify(request),
+  });
+}
+
+export async function sendAgentTurnMultipart(
+  request: AgentTurnRequest,
+  file?: File | null
+): Promise<AgentTurnResponse> {
+  const formData = new FormData();
+  formData.append("request", JSON.stringify(request));
+  if (file) {
+    formData.append("file", file);
+  }
+  const headers = buildRequestHeaders(undefined, false, true);
+  const res = await fetch(`${API_BASE}/api/v1/agent/turn/multipart`, {
+    method: "POST",
+    headers,
+    body: formData,
+  });
+  if (!res.ok) {
+    await throwApiError(res, true);
+  }
+  return res.json() as Promise<AgentTurnResponse>;
+}
+
+export function approveAgentAction(request: AgentApproveRequest): Promise<AgentTurnResponse> {
+  return apiJson<AgentTurnResponse>("/api/v1/agent/approve", {
+    method: "POST",
+    body: JSON.stringify(request),
+  });
+}

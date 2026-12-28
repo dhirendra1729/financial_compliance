@@ -8,6 +8,7 @@ import {
   RefreshCw,
   Scale,
   Search,
+  Sparkles,
   Sun,
 } from "lucide-react";
 import type { LlmRuntimeMode, LlmSettingsViewDto } from "../lib/api";
@@ -67,6 +68,8 @@ interface Props {
   onToggleBottomPanel?: () => void;
   rightPanelOpen?: boolean;
   onToggleRightPanel?: () => void;
+  agentOpen?: boolean;
+  onToggleAgent?: () => void;
   theme?: "dark" | "light";
   onToggleTheme?: () => void;
   onOpenPalette?: () => void;
@@ -87,6 +90,8 @@ export function OverviewCorridor({
   onToggleBottomPanel,
   rightPanelOpen = true,
   onToggleRightPanel,
+  agentOpen = false,
+  onToggleAgent,
   theme = "dark",
   onToggleTheme,
   onOpenPalette,
@@ -174,6 +179,15 @@ export function OverviewCorridor({
           shortcut: "⌘\\",
           onSelect: () => onToggleRightPanel?.(),
         },
+        ...(onToggleAgent
+          ? [
+              {
+                label: agentOpen ? "Hide Compliance Agent" : "Show Compliance Agent",
+                shortcut: "⌘I",
+                onSelect: () => onToggleAgent(),
+              },
+            ]
+          : []),
         {
           label: theme === "dark" ? "Switch to Crisp Light" : "Switch to IDE Dark",
           onSelect: () => onToggleTheme?.(),
@@ -349,6 +363,26 @@ export function OverviewCorridor({
             className={iconBtnCls(rightPanelOpen)}
           >
             <PanelRight className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        )}
+
+        {onToggleAgent && (
+          <button
+            type="button"
+            onClick={onToggleAgent}
+            aria-expanded={agentOpen}
+            aria-pressed={agentOpen}
+            aria-controls="workbench-right-panel"
+            aria-label="Toggle compliance agent"
+            title="Toggle Compliance Agent (⌘I)"
+            className={`inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-[4px] px-2 text-[11px] font-medium whitespace-nowrap transition-colors ${
+              agentOpen
+                ? "bg-[var(--wb-accent-soft)] text-[var(--wb-accent-hover)]"
+                : "bg-transparent text-[var(--wb-ink-2)] hover:bg-[var(--wb-hover-fill)] hover:text-[var(--wb-ink)]"
+            }`}
+          >
+            <Sparkles className="h-3 w-3 shrink-0" aria-hidden="true" />
+            <span>Agent</span>
           </button>
         )}
 

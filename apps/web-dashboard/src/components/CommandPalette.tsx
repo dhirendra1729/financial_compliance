@@ -21,6 +21,7 @@ import {
   Settings,
   Shield,
   ShieldAlert,
+  Sparkles,
   Sun,
   UserCheck,
   Webhook,
@@ -50,6 +51,7 @@ export interface CommandPaletteProps {
   onToggleSidebar?: () => void;
   onToggleBottomPanel?: () => void;
   onToggleRightPanel?: () => void;
+  onToggleAgent?: () => void;
   activeLlmMode: LlmRuntimeMode;
   onSwitchLlmMode: (mode: LlmRuntimeMode) => void;
   authMode?: AuthMode;
@@ -198,6 +200,7 @@ export function CommandPalette({
   onToggleSidebar,
   onToggleBottomPanel,
   onToggleRightPanel,
+  onToggleAgent,
   activeLlmMode,
   onSwitchLlmMode,
   authMode,
@@ -269,6 +272,18 @@ export function CommandPalette({
       });
     }
 
+    if (onToggleAgent) {
+      list.push({
+        id: "toggle-agent",
+        label: "Toggle Compliance Agent (⌘I)",
+        section: "Preferences",
+        hint: "⌘I",
+        keywords: "toggle hide show compliance agent copilot mcp chat assistant ai",
+        icon: Sparkles,
+        onSelect: onToggleAgent,
+      });
+    }
+
     list.push(
       {
         id: "llm-local",
@@ -317,6 +332,7 @@ export function CommandPalette({
     onToggleSidebar,
     onToggleBottomPanel,
     onToggleRightPanel,
+    onToggleAgent,
     activeLlmMode,
     onSwitchLlmMode,
     authMode,
